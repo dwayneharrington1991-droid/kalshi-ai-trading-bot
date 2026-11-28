@@ -23,7 +23,7 @@ TARGETS = {"opening_final": "Opening → final settlement", "first6": "FIRST 6 M
            "minute6_final": "MINUTE-6 → final settlement"}
 
 
-def summarise(target, counts, spec_path, records_path, now):
+def summarise(target, counts, spec_path, records_path, now, labels=None):
     spec = json.loads(spec_path.read_text())
     row = {"title": TARGETS[target], **counts, "eval_start": spec["eval_start"], "eval_end": spec["eval_end"],
            "status": "COLLECTING DATA", "models": {}}
@@ -38,7 +38,7 @@ def summarise(target, counts, spec_path, records_path, now):
         return row
     row["status"] = "RESEARCH ONLY — NOT VALIDATED"
     row["scored"] = scored
-    for name, label in LABELS.items():
+    for name, label in (labels or LABELS).items():
         m = rep["metrics"][name]
         c = rep["comparisons"].get(name) or {}
         row["models"][name] = {"label": label, "correct": m["correct"], "wrong": m["wrong"], "wait": m["wait"],

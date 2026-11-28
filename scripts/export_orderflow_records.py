@@ -85,9 +85,11 @@ class Flow:
                 "trades": {"received_at": stamp, "event_at": stamp, "values": trades}}, None
 
 
-def export(alerts, flow_path, out_dir):
+def export(alerts, flow_path, out_dir, flow_cls=None, start=None):
+    """flow_cls/start default to OF1's (OF2 passes its own extended Flow and later prospective start)."""
     a = sqlite3.connect(f"file:{alerts}?mode=ro", uri=True)
-    fl = Flow(flow_path)
+    fl = (flow_cls or Flow)(flow_path)
+    start = start or START
     official = {t: (o, s) for t, o, s in a.execute("SELECT ticker, outcome, seen_at FROM outcomes7")}
     out_dir = Path(out_dir); out_dir.mkdir(parents=True, exist_ok=True)
     counts = {}
@@ -115,7 +117,7 @@ def export(alerts, flow_path, out_dir):
                 feature_cut = min(decision, opens + timedelta(seconds=367))  # learned-input cutoff
                 base = (json.loads(row[3] or "{}") or {}).get("consensus_p_up_average")
                 label, label_at = official[ticker][0], _ts(official[ticker][1])
-            if decision < START or not isinstance(base, (int, float)):
+            if decision < start or not isinstance(base, (int, float)):
                 continue
             fams, why = fl.families(feature_cut if target == "minute6_final" else decision)
             if fams is None:

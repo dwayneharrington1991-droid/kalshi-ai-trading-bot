@@ -17,7 +17,7 @@ and Telegram alert cadence are outside the comparison.
 - `combined_research` is a versioned equal-weight mean of A, B and C on the same decisions.
   Its weights are fixed and the three estimates are treated as correlated.
 
-Set `competition: true`, `threshold: 0.55`, `flow_max_age_s`, `eval_start`, `eval_end`,
+Set `competition: true`, `threshold: 0.55`, `flow_max_age_s`, `trade_lookback_s`, `eval_start`, `eval_end`,
 `min_train`, `l2` and `candidates` in the spec. Names in the candidate lists must use
 `price.`, `walls.` and `trades.` prefixes in the nested order above. Freeze the spec before
 evaluating. All three fitted models use the same training and evaluation intersections.
@@ -43,6 +43,9 @@ Claude should export one row per decision from the immutable journals and includ
 with source hashes, market identity, feature versions, original exchange and collector
 timestamps, data quality flags, and official outcome provenance. The wall and trade families
 must report `event_at`, `received_at`, `quality: "VERIFIED"` and their numeric values.
+The trade family also requires `continuous_coverage: true`, `coverage_started_at`, and
+`coverage_through_at`. These must cover the fixed `trade_lookback_s` interval and pass
+the same freshness bound as the wall features.
 Retain per-venue evidence and continuous trade coverage separately in the manifest. The
 runner checks timestamps and declared provenance. It cannot authenticate the export or recover
 information that the collector never recorded. The compact per-second research table alone
@@ -54,6 +57,7 @@ and coverage, Brier, log loss, reliability bins, Wilson intervals, trailing call
 and daily, regime and baseline-version splits. It reports both matched and all-exported-market
 coverage. It includes paired Brier differences against the recorded baseline and for
 adding walls and then trades.
+Rank AUC describes discrimination even if the policy makes zero directional calls.
 Bootstrap intervals are descriptive because adjacent contracts can be dependent. A favorable
 development comparison should lead to a freshly preregistered forward study and separate approval.
 

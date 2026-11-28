@@ -58,11 +58,15 @@ def test_competition_scores_recorded_calls_and_separates_each_target(tmp_path, t
                                   "quality": "VERIFIED", "values": {"v": i % 2}}
                          for family in ("price", "walls", "trades")},
         })
-    records[-1]["families"]["trades"]["quality"] = "STALE"
+        records[-1]["families"]["trades"].update(
+            continuous_coverage=True, coverage_through_at=decision.isoformat(),
+            coverage_started_at=(decision - timedelta(seconds=300)).isoformat())
+    records[-1]["families"]["trades"]["continuous_coverage"] = False
     spec.write_text(json.dumps({
         "target": target, "competition": True, "threshold": .55, "min_train": 20, "l2": 10,
         "eval_start": records[21]["decision_at"], "eval_end": (START + timedelta(hours=7)).isoformat(),
-        "flow_max_age_s": 2, "candidates": {"price_only": ["price.v"], "price_walls": ["price.v", "walls.v"],
+        "flow_max_age_s": 2, "trade_lookback_s": 300,
+        "candidates": {"price_only": ["price.v"], "price_walls": ["price.v", "walls.v"],
                                            "price_walls_trades": ["price.v", "walls.v", "trades.v"]},
     }))
     export.write_text("\n".join(map(json.dumps, records)))
@@ -81,8 +85,22 @@ def test_competition_scores_recorded_calls_and_separates_each_target(tmp_path, t
     export.write_text("\n".join(map(json.dumps, records)))
     with pytest.raises(ValueError, match="decision outside target cutoff"):
         research.evaluate(export, spec)
+    forward_spec = json.loads(spec.read_text()) | {
+        "prospective_start": "2026-11-28T00:00:00Z", "eval_start": "2026-11-29T00:00:00Z",
+        "eval_end": "2026-11-30T00:00:00Z",
+    }
+    spec.write_text(json.dumps(forward_spec))
+    with pytest.raises(ValueError, match="cannot consume prospective holdout"):
+        research.evaluate(export, spec)
 
 
 def test_calibration_bins_do_not_drop_decimal_boundary_probabilities():
     metrics = research._metrics([.3, .6, .7, .8, .9, 1], [0, 1, 1, 0, 1, 1], .55)
     assert sum(row["n"] for row in metrics["calibration_bins"]) == 6
+
+
+def test_discrimination_is_separate_from_directional_calls():
+    constant = research._metrics([.453, .453, .453, .453], [1, 0, 1, 0], .55)
+    assert constant["auc"] == .5 and constant["wait"] == 4
+    narrow_but_ordered = research._metrics([.454, .452, .455, .451], [1, 0, 1, 0], .55)
+    assert narrow_but_ordered["auc"] == 1 and narrow_but_ordered["accuracy"] is None

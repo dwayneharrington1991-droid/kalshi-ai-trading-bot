@@ -17,6 +17,7 @@ MU = [0.011896975209841636, -0.06237269437652663, -0.05831722690478886, -0.06795
 SD = [0.9331185125444774, 0.9700191049194972, 1.0400003519365806, 1.1011557836356711, 0.9545310945075148]
 W = [-0.1880446901418963, -0.0025811874493000633, 0.0015794896519425708, 0.0014430791435900588, 0.0013358226834012527, -0.0020544154251313277]
 THRESHOLD = 0.55
+STANDARDIZED_CLIP = 5.0
 
 
 def _ema(xs, n):
@@ -39,7 +40,8 @@ def features(closes):
 def predict(closes):
     if not closes or len(closes) < 65 or not all(valid_reference(c) for c in closes[-65:]):
         return None
-    z = [1.0] + [max(-5.0, min(5.0, (f - MU[j]) / SD[j])) for j, f in enumerate(features(closes))]
+    z = [1.0] + [max(-STANDARDIZED_CLIP, min(STANDARDIZED_CLIP, (f - MU[j]) / SD[j]))
+                 for j, f in enumerate(features(closes))]
     p = 1 / (1 + math.exp(-max(-30.0, min(30.0, sum(w * x for w, x in zip(W, z))))))
     return {"p_up": p, "direction": "UP" if p >= THRESHOLD else "DOWN" if p <= 1 - THRESHOLD else "WAIT",
             "version": VERSION, "reference_open": closes[-1]}

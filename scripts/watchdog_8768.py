@@ -33,7 +33,10 @@ LIFECYCLE_STATUS = HOME / "kalshi-preview-upgrade/logs/upgraded-live-8768.db.lif
 MAX_RESTARTS, RESTART_WINDOW_H = 3, 6
 FAIL_AFTER = 2                       # consecutive bad runs before alerting
 LIMITS = {"stale_s": 180, "opening_gap_min": 17, "disk_free_gb": 12.0, "settlement_gap_min": 120,
-          "lifecycle_gap_min": 150, "cpu_pct": 97.0}
+          "lifecycle_gap_min": 150, "cpu_pct": 97.0,
+          # Second, separate alert as exhaustion nears (the 12 GB warning only fires once per incident).
+          "disk_urgent_gb": 6.0, "disk_urgent_days": 1.5}
+DISK_SAMPLE_S, DISK_HISTORY_S, DISK_RATE_MIN_S = 600, 2 * 86400, 6 * 3600
 
 
 # ---------------------------------------------------------------- pure decision logic (unit tested)
@@ -53,6 +56,23 @@ def evaluate(checks, state):
                 msgs.append(f"PROBLEM: {name} - {detail}")
                 c["alerted"] = True
     return msgs, {**state, "checks": st}
+
+
+def disk_checks(gb, state, now_ts):
+    """Disk warning plus an URGENT escalation from free space and the measured growth rate (GB/day over the
+    oldest sample at least 6 h old, kept for 2 days). Returns (checks, new_state)."""
+    hist = [h for h in state.get("disk_history") or [] if 0 <= now_ts - h[0] <= DISK_HISTORY_S]
+    if not hist or now_ts - hist[-1][0] >= DISK_SAMPLE_S:
+        hist.append([now_ts, round(gb, 3)])
+    base = next((h for h in hist if now_ts - h[0] >= DISK_RATE_MIN_S), None)
+    rate = (base[1] - gb) / ((now_ts - base[0]) / 86400) if base else None
+    days = gb / rate if rate and rate > 0 else None
+    detail = f"{gb:.1f} GB free" + (f", about {days:.1f} days left at {rate:.1f} GB/day" if days else "")
+    urgent = gb <= LIMITS["disk_urgent_gb"] or (days is not None and days <= LIMITS["disk_urgent_days"])
+    checks = {"disk space": (gb > LIMITS["disk_free_gb"], detail),
+              "disk exhaustion URGENT": (not urgent, detail + " - expand the boot volume now; alerts and journal "
+                                         "writes stop when the disk is full")}
+    return checks, {**state, "disk_history": hist}
 
 
 def restart_decision(listening, state, deploy_running, snapshot_ok, now):
@@ -187,9 +207,6 @@ def gather(pid, state, now):
                                         f"last cycle {round(lgap)} min ago, errors {ls.get('errors')}")
     except Exception as exc:
         checks["lifecycle training"] = (False, type(exc).__name__)
-    free = os.statvfs("/")
-    gb = free.f_bavail * free.f_frsize / 1e9
-    checks["disk space"] = (gb > LIMITS["disk_free_gb"], f"{gb:.1f} GB free")
     cpu, state = cpu_pct(pid, state) if pid else (None, state)
     if cpu is not None:
         hot = state.get("hot_runs", 0) + 1 if cpu > LIMITS["cpu_pct"] else 0
@@ -240,6 +257,9 @@ def main(argv=None):
         msgs.append("8768 is DOWN and no healthy launch snapshot exists; not restarting. Manual action needed.")
         state["limit_alerted"] = True
     checks, state = gather(pid, state, now) if pid else ({}, state)
+    free = os.statvfs("/")                                  # checked even when 8768 is down (a full disk can cause that)
+    disk, state = disk_checks(free.f_bavail * free.f_frsize / 1e9, state, now.timestamp())
+    checks.update(disk)
     more, state = evaluate(checks, state)
     msgs += more
     state["last_run"] = now.isoformat()

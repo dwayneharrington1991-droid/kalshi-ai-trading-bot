@@ -36,6 +36,32 @@ Every row requires a stable sample and market ID, `opens_at`, `decision_at`, `la
 than the strict decision cutoff are ineligible for this competition. Exclude flat BTC moves under
 the existing FIRST 6 MIN scoring rule and separately report the count. Preserve the export's
 eligible market inventory so an absent record can be distinguished from WAIT or a missing family.
+For FIRST 6 MIN, supply `btc_reference` with a nonempty `source` and two objects named
+`open` and `minute6`. Each requires a positive numeric `price`, the exact
+`reference_at` boundary, and its original `received_at`. Receipt must follow the reference
+and precede or equal the label observation. Import recomputes the direction and rejects a
+contradictory label or tie. The outcome references never become input features.
+
+## Replacement model experiment
+
+Add a fixed `nested_l2_grid`, for example `[0.1, 1, 10, 100]`, to the development spec
+before the experiment. For each evaluation decision, the runner uses only strictly earlier
+labels, separates that past sample into chronological 60/20/20 fit, tuning, and calibration
+blocks, and purges labels unavailable at the next block boundary. It requires at least 60
+matched past rows and both outcome classes in each inner block. Rows failing that condition
+are excluded for every comparison, with a separate exclusion count.
+
+For each A/B/C feature set, the runner chooses regularization by inner Brier score,
+refits on the fit and tuning blocks, and evaluates the same predictor with and without
+monotone logistic calibration fitted on the last inner block. A nonpositive calibration slope
+or near-constant calibration score yields a calibration-block base rate. The calibrated
+ensemble uses fixed equal weights. All comparisons retain the 55% decision threshold.
+
+Include separately verified Coinbase and Kraken `trades.*` buying and selling aggression,
+volume, CVD changes, and pressure over the same declared pre-decision window. Preserve each
+venue's units and documented aggressor mapping. Use zero for genuinely observed zero volume.
+For a missing or interrupted window, withhold the trade family. Keep those features separate
+from `walls.*` resting depth. The evaluator does not reconstruct exchange events from aggregates.
 
 ## Read-only handoff
 

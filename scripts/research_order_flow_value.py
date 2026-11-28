@@ -78,6 +78,25 @@ def _label(value):
     raise ValueError("label must be UP/DOWN or 1/0")
 
 
+def _verify_first6_reference(raw, opened, label_at):
+    refs = raw["btc_reference"]
+    if not isinstance(refs, dict) or not isinstance(refs.get("source"), str) or not refs["source"].strip():
+        raise ValueError("missing FIRST 6 MIN reference source")
+    levels = []
+    for key, expected in (("open", opened), ("minute6", opened + timedelta(minutes=6))):
+        point = refs[key]
+        event = _ts(point["reference_at"], f"{key}.reference_at")
+        receipt = _ts(point["received_at"], f"{key}.received_at")
+        price = point["price"]
+        if event != expected or not event <= receipt <= label_at:
+            raise ValueError("FIRST 6 MIN reference chronology invalid")
+        if type(price) not in (int, float) or not math.isfinite(price) or price <= 0:
+            raise ValueError("invalid FIRST 6 MIN reference price")
+        levels.append(price)
+    if levels[0] == levels[1] or int(levels[1] > levels[0]) != _label(raw["label"]):
+        raise ValueError("FIRST 6 MIN label disagrees with the BTC reference move")
+
+
 def _load_spec(path):
     raw = json.loads(Path(path).read_text(encoding="utf-8"))
     required = ("target", "eval_start", "min_train", "threshold", "l2", "candidates")
@@ -132,6 +151,13 @@ def _load_spec(path):
         lookback = raw.get("trade_lookback_s")
         if type(lookback) is not int or not 1 <= lookback <= 3600:
             raise ValueError("competition requires trade_lookback_s between 1 and 3600")
+    grid = raw.get("nested_l2_grid")
+    if grid is not None and (
+        not raw.get("competition") or not isinstance(grid, list) or not 2 <= len(grid) <= 6
+        or any(type(x) not in (int, float) or not math.isfinite(x) or not 0.01 <= x <= 10000 for x in grid)
+        or len(set(grid)) != len(grid)
+    ):
+        raise ValueError("nested_l2_grid requires a development competition and 2–6 unique penalties in [0.01, 10000]")
     return raw
 
 
@@ -177,6 +203,8 @@ def load_records(path, spec):
                         raise ValueError("decision outside target cutoff")
                     if label_at < opened + timedelta(seconds=outcome_delay) or raw.get("label_origin") != origin:
                         raise ValueError("outcome lacks target-specific timing or verified source")
+                    if spec["target"] == "first6":
+                        _verify_first6_reference(raw, opened, label_at)
                     if not opened + timedelta(seconds=earliest) <= baseline_at <= decision:
                         raise ValueError("baseline generated outside target decision window")
                     version, direction = raw.get("baseline_model_version"), raw.get("baseline_call")
@@ -274,6 +302,56 @@ def _predict(model, row):
     return float(1 / (1 + np.exp(-np.clip(score, -30, 30))))
 
 
+def _training_arrays(rows, names):
+    return (np.asarray([[row["features"][name] for name in names] for row in rows], dtype=float),
+            np.asarray([row["y"] for row in rows], dtype=float))
+
+
+def _nested_blocks(train):
+    """Chronological inner fit, tuning and calibration, purged at each boundary."""
+    n = len(train)
+    if n < 60:
+        return None
+    tune_at = train[n * 3 // 5]["decision_at"]
+    calibrate_at = train[n * 4 // 5]["decision_at"]
+    fit = [row for row in train if row["decision_at"] < tune_at and row["label_at"] < tune_at]
+    tune = [row for row in train if tune_at <= row["decision_at"] < calibrate_at
+            and row["label_at"] < calibrate_at]
+    calibration = [row for row in train if row["decision_at"] >= calibrate_at]
+    if any(len(block) < minimum or len({row["y"] for row in block}) != 2
+           for block, minimum in ((fit, 20), (tune, 10), (calibration, 10))):
+        return None
+    return fit, tune, calibration
+
+
+def _logit(p):
+    p = float(np.clip(p, 1e-8, 1 - 1e-8))
+    return math.log(p / (1 - p))
+
+
+def _nested_predictions(blocks, names, grid, test):
+    fit, tune, calibration = blocks
+    x_fit, y_fit = _training_arrays(fit, names)
+    x_tune, y_tune = _training_arrays(tune, names)
+    scores = []
+    for l2 in sorted(grid):
+        model = _fit(x_fit, y_fit, l2)
+        probabilities = np.asarray([_predict(model, row) for row in x_tune])
+        scores.append((float(np.mean((probabilities - y_tune) ** 2)), -l2))
+    best_l2 = -min(scores)[1]  # deterministic tie-break toward stronger shrinkage
+    base = _fit(*_training_arrays(fit + tune, names), best_l2)
+    x_cal, y_cal = _training_arrays(calibration, names)
+    cal_logits = np.asarray([[_logit(_predict(base, row))] for row in x_cal])
+    raw = _predict(base, [test["features"][name] for name in names])
+    if float(np.std(cal_logits)) < 1e-8:
+        calibrated = float(np.mean(y_cal))
+    else:
+        calibrator = _fit(cal_logits, y_cal, 1.0)
+        calibrated = (_predict(calibrator, [_logit(raw)]) if calibrator[2][1] > 0
+                      else float(np.mean(y_cal)))
+    return raw, calibrated, best_l2
+
+
 def walk_forward(records, spec):
     """Return matched expanding-walk-forward probabilities.
 
@@ -288,25 +366,36 @@ def walk_forward(records, spec):
                   and (spec["eval_end"] is None or row["decision_at"] < spec["eval_end"])]
     eligible = [row for row in evaluation if all(name in row["features"] for name in required)]
     predictions = []
+    nested_exclusions = 0
     for test in eligible:
         train = [row for row in records
                  if row["decision_at"] < test["decision_at"] and row["label_at"] < test["decision_at"]
                  and all(name in row["features"] for name in required)]
         if len(train) < spec["min_train"]:
             continue
+        grid = spec.get("nested_l2_grid")
+        blocks = _nested_blocks(train) if grid else None
+        if grid and blocks is None:
+            nested_exclusions += 1
+            continue
         result = {"sample_id": test["sample_id"], "decision_at": test["decision_at"],
                   "y": test["y"], "baseline": test["baseline"], "train_n": len(train), "p": {}}
         result.update({key: test[key] for key in ("baseline_call", "baseline_model_version", "regime") if key in test})
         for name, names in spec["candidates"].items():
-            X = np.asarray([[row["features"][feature] for feature in names] for row in train], dtype=float)
-            y = np.asarray([row["y"] for row in train], dtype=float)
+            X, y = _training_arrays(train, names)
             model = _fit(X, y, spec["l2"])
             result["p"][name] = _predict(model, [test["features"][feature] for feature in names])
+            if blocks is not None:
+                raw, calibrated, penalty = _nested_predictions(blocks, names, grid, test)
+                result["p"][name + "_nested_raw"] = raw
+                result["p"][name + "_nested_calibrated"] = calibrated
+                result.setdefault("nested_penalty", {})[name] = penalty
         predictions.append(result)
     return predictions, {
         "records": len(records), "development_records": len(development),
         "evaluation_records": len(evaluation), "matched_feature_records": len(eligible),
         "scored_records": len(predictions), "required_features": required,
+        **({"nested_training_exclusions": nested_exclusions} if spec.get("nested_l2_grid") else {}),
     }
 
 
@@ -389,12 +478,17 @@ def evaluate(records_path, spec_path):
                 "reason": "No matched evaluation row had the preregistered minimum past labels"}
     labels = [row["y"] for row in predictions]
     series = {"recorded_baseline": [row["baseline"] for row in predictions]}
-    for name in spec["candidates"]:
+    for name in predictions[0]["p"]:
         series[name] = [row["p"][name] for row in predictions]
     if spec.get("competition"):
         members = ("price_only", "price_walls", "price_walls_trades")
         series["combined_research"] = [sum(row["p"][name] for name in members) / len(members)
                                        for row in predictions]
+        if spec.get("nested_l2_grid"):
+            series["combined_nested_calibrated"] = [
+                sum(row["p"][name + "_nested_calibrated"] for name in members) / len(members)
+                for row in predictions
+            ]
     recorded_calls = [row["baseline_call"] for row in predictions] if spec.get("competition") else None
     metrics = {name: _metrics(values, labels, spec["threshold"],
                               recorded_calls if name == "recorded_baseline" else None)
@@ -438,6 +532,9 @@ def evaluate(records_path, spec_path):
                                                    spec["threshold"], [calls[i] for i in idx] if calls else None)
             versions = (sorted({row["baseline_model_version"] for row in predictions}) if calls
                         else ["equal-weight-abc-v1"] if name == "combined_research"
+                        else ["nested-l2-calibrated-abc-v1"] if name == "combined_nested_calibrated"
+                        else ["nested-l2-logistic-v1"] if name.endswith("_nested_raw")
+                        else ["nested-l2-platt-v1"] if name.endswith("_nested_calibrated")
                         else ["regularized-logistic-v1"])
             competition["approaches"][name] = {
                 **metrics[name], "versions": versions, "groups": groups,
@@ -451,6 +548,12 @@ def evaluate(records_path, spec_path):
             "brier_minus_price_walls": metrics["price_walls_trades"]["brier"] - metrics["price_walls"]["brier"],
             "paired_bootstrap_ci95": _paired_ci(series["price_walls_trades"], series["price_walls"], labels),
         }
+        if spec.get("nested_l2_grid"):
+            competition["nested_penalties"] = {
+                name: {str(penalty): sum(row["nested_penalty"][name] == penalty for row in predictions)
+                       for penalty in sorted(spec["nested_l2_grid"])}
+                for name in spec["candidates"]
+            }
     with Path(records_path).open("rb") as records_file:
         records_hash = hashlib.file_digest(records_file, "sha256").hexdigest()
     return {

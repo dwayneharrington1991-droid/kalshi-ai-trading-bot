@@ -61,6 +61,14 @@ def test_competition_scores_recorded_calls_and_separates_each_target(tmp_path, t
         records[-1]["families"]["trades"].update(
             continuous_coverage=True, coverage_through_at=decision.isoformat(),
             coverage_started_at=(decision - timedelta(seconds=300)).isoformat())
+        if target == "first6":
+            minute6 = opened + timedelta(minutes=6)
+            records[-1]["btc_reference"] = {
+                "source": "Fixture BTC/USD close",
+                "open": {"reference_at": opened.isoformat(), "received_at": opened.isoformat(), "price": 100},
+                "minute6": {"reference_at": minute6.isoformat(), "received_at": minute6.isoformat(),
+                            "price": 101 if i % 2 else 99},
+            }
     records[-1]["families"]["trades"]["continuous_coverage"] = False
     spec.write_text(json.dumps({
         "target": target, "competition": True, "threshold": .55, "min_train": 20, "l2": 10,
@@ -81,6 +89,12 @@ def test_competition_scores_recorded_calls_and_separates_each_target(tmp_path, t
         "price_only", "price_walls", "price_walls_trades", "combined_research"}
     assert (report["comparisons"]["price_walls"]["vs_recorded_baseline_ci95"]
             == report["comparisons_to_recorded_baseline"]["price_walls"]["paired_bootstrap_ci95"])
+    if target == "first6":
+        records[0]["label"] = 1
+        export.write_text("\n".join(map(json.dumps, records)))
+        with pytest.raises(ValueError, match="disagrees with the BTC reference"):
+            research.evaluate(export, spec)
+        records[0]["label"] = 0
     records[-1]["decision_at"] = (datetime.fromisoformat(records[-1]["decision_at"]) + timedelta(seconds=1)).isoformat()
     export.write_text("\n".join(map(json.dumps, records)))
     with pytest.raises(ValueError, match="decision outside target cutoff"):
@@ -104,3 +118,27 @@ def test_discrimination_is_separate_from_directional_calls():
     assert constant["auc"] == .5 and constant["wait"] == 4
     narrow_but_ordered = research._metrics([.454, .452, .455, .451], [1, 0, 1, 0], .55)
     assert narrow_but_ordered["auc"] == 1 and narrow_but_ordered["accuracy"] is None
+
+
+def test_nested_candidate_uses_distinct_purged_blocks_and_responds_to_input():
+    rows = [{"sample_id": str(i), "decision_at": START + timedelta(minutes=15 * i),
+             "label_at": START + timedelta(minutes=15 * i + 7), "y": i % 2, "baseline": .5,
+             "features": {"price.a": 2 * (i % 2) - 1}} for i in range(81)]
+    # This label was not observable when inner tuning started.
+    rows[3]["label_at"] = rows[48]["decision_at"]
+    blocks = research._nested_blocks(rows[:-1])
+    fit, tune, calibration = blocks
+    assert rows[3] not in fit
+    assert max(r["label_at"] for r in fit) < min(r["decision_at"] for r in tune)
+    assert max(r["label_at"] for r in tune) < min(r["decision_at"] for r in calibration)
+    spec = {"eval_start": rows[-1]["decision_at"], "eval_end": rows[-1]["decision_at"] + timedelta(seconds=1),
+            "min_train": 60, "l2": 10, "candidates": {"price_only": ["price.a"]}, "nested_l2_grid": [.1, 10]}
+    predictions, _ = research.walk_forward(rows, spec)
+    opposite = [*rows[:-1], {**rows[-1], "features": {"price.a": 1}, "y": 1}]
+    higher, _ = research.walk_forward(opposite, spec)
+    assert predictions[0]["nested_penalty"] == higher[0]["nested_penalty"] == {"price_only": .1}
+    assert predictions[0]["p"]["price_only_nested_calibrated"] < .45
+    assert higher[0]["p"]["price_only_nested_calibrated"] > .55
+    changed_labels = [*rows[:-1], {**rows[-1], "y": 1}]
+    repeated, _ = research.walk_forward(changed_labels, spec)
+    assert repeated[0]["p"] == predictions[0]["p"]

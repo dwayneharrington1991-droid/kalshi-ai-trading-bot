@@ -5,18 +5,46 @@ import time
 from src.signals_display import orderflow_context as oc
 
 
-def _data(cb="BUY", kr="BUY", cb_status="LIVE", kr_status="LIVE", age=0.5):
-    v = lambda st, lab: {"status": st, "pressure": {"label": lab}, "bands": {}, "trades": {}, "walls": []}
-    return {"generated_at": time.time() - age, "venues": {"coinbase": v(cb_status, cb), "kraken": v(kr_status, kr)}}
+def _venue(buy, sell, coverage="COMPLETE", status="LIVE", window="60s", trades=10):
+    return {"status": status, "pressure": {"label": "MIXED"}, "bands": {}, "walls": [],
+            "trades": {window: {"buy_btc": buy, "sell_btc": sell, "trades": trades, "large_trades": 0,
+                                "coverage": coverage, "covered_s": 60.0}}}
 
 
-def test_line_agreement_partial_and_unavailable(tmp_path):
-    assert oc.line(_data()) .endswith("BUY PRESSURE — Coinbase BUY · Kraken BUY — FRESH")
-    assert "SELL PRESSURE" in oc.line(_data("SELL", "SELL"))
-    assert "MIXED — Coinbase BUY · Kraken SELL" in oc.line(_data("BUY", "SELL"))
-    assert "PARTIAL" in oc.line(_data(kr_status="STALE")) and "Kraken" not in oc.line(_data(kr_status="STALE")).split("—")[1]
-    assert "UNAVAILABLE" in oc.line(_data(cb_status="STALE", kr_status="RESYNC"))
-    assert "UNAVAILABLE" in oc.line(None) and "not a prediction" in oc.line(None)
+def _data(cb=(0.5, 0.2), kr=(0.215, 1.26), cb_cov="COMPLETE", kr_cov="COMPLETE", age=0.5):
+    return {"generated_at": time.time() - age,
+            "venues": {"coinbase": _venue(*cb, coverage=cb_cov), "kraken": _venue(*kr, coverage=kr_cov)}}
+
+
+def test_combined_line_sums_both_complete_venues():
+    assert oc.line(_data()) == ("ORDER FLOW (60s, Coinbase+Kraken; context, not a prediction): BUY 0.715 BTC | "
+                                "SELL 1.460 BTC | NET −0.745 BTC | SELL PRESSURE (sellers more aggressive)")
+
+
+def test_labels_follow_the_stated_imbalance_rule():
+    assert "BUY PRESSURE (buyers more aggressive)" in oc.line(_data(cb=(1.2, 0.8), kr=(0.0, 0.0)))   # +0.2 exactly
+    assert "MIXED (neither side dominant)" in oc.line(_data(cb=(1.1, 0.9), kr=(0.0, 0.0)))
+    assert "SELL PRESSURE" in oc.line(_data(cb=(0.8, 1.2), kr=(0.0, 0.0)))
+    quiet = oc.line(_data(cb=(0.0, 0.0), kr=(0.0, 0.0)))     # verified complete coverage: a real zero
+    assert "BUY 0.000 BTC | SELL 0.000 BTC | NET +0.000 BTC | QUIET (no trades)" in quiet
+
+
+def test_incomplete_venue_is_partial_never_zero():
+    line = oc.line(_data(kr_cov="PARTIAL"))
+    assert "(60s, Coinbase;" in line and "BUY 0.500 BTC | SELL 0.200 BTC" in line
+    assert line.endswith("| PARTIAL: Kraken unavailable")
+    assert "UNAVAILABLE — trade feeds incomplete" in oc.line(_data(cb_cov="UNAVAILABLE", kr_cov="PARTIAL"))
+    old_collector = _data(); [t["trades"]["60s"].pop("coverage") for t in old_collector["venues"].values()]
+    assert "UNAVAILABLE" in oc.line(old_collector)            # no coverage report -> never shown as complete
+    assert oc.line(None) == "ORDER FLOW (60s; context, not a prediction): UNAVAILABLE — collector data stale or missing"
+
+
+def test_volume_rejects_bad_numbers_and_reports_percentages():
+    v = oc.volume(_data(cb=(3.0, 1.0), kr=(float("nan"), 1.0)))
+    assert v["status"] == "PARTIAL" and v["venues"] == ["Coinbase"] and v["buy_pct"] == 75.0 and v["net_btc"] == 2.0
+
+
+def test_stale_snapshot_is_not_loaded(tmp_path):
     f = tmp_path / "ob.json"
     f.write_text(json.dumps(_data(age=30)))
     assert oc.load(f) is None                                            # stale snapshot is never used
@@ -38,4 +66,4 @@ def test_messages_carry_the_context_line_without_changing_the_five_lines(tmp_pat
                               "challenger": "WAIT", "challenger_up": 0.52, "combined": "WAIT", "combined_up": 0.56})
     lines = msg.split("\n")
     assert lines[1].startswith("COMBINED CALL:") and lines[5].startswith("MINUTE-6 FINAL:")
-    assert lines[6] == "ORDER FLOW (context, not a prediction): UNAVAILABLE — collector data stale or missing"
+    assert lines[6] == "ORDER FLOW (60s; context, not a prediction): UNAVAILABLE — collector data stale or missing"

@@ -83,14 +83,18 @@ async def kraken(st):
                             book.status = "OK"
                             book.last_event = ts(d.get("timestamp")) or time.time()
                             book.last_receipt = time.time()
+                    elif ch == "trade" and typ == "snapshot":
+                        flow.start_coverage(time.time())     # subscription live: every later trade is captured
                     elif ch == "trade" and typ == "update":
                         received_at = time.time()
+                        flow.start_coverage(received_at)
                         for t in m.get("data") or []:
                             record_trade(flow, t.get("timestamp"), t.get("side"), t["qty"], t["price"],
                                          t.get("trade_id"), received_at)
             delay = 1
         except Exception as exc:                    # reconnect with capped backoff; never crash the service
             st.errors["kraken"] = f"{type(exc).__name__}: {exc}"[:160]
+            flow.end_coverage()
             book.status = "DISCONNECTED" if book.status != "RESYNC" else "RESYNC"
             await asyncio.sleep(delay); delay = min(delay * 2, 60)
 
@@ -124,8 +128,11 @@ async def coinbase(st):
                     elif ch == "market_trades":
                         received_at = time.time()
                         for ev in m.get("events") or []:
+                            if ev.get("type") == "snapshot":
+                                flow.start_coverage(received_at)   # subscription live: every later trade is captured
                             if ev.get("type") != "update":
                                 continue
+                            flow.start_coverage(received_at)
                             for t in ev.get("trades") or []:
                                 aggressor = {"BUY": "sell", "SELL": "buy"}.get(t.get("side"))
                                 record_trade(flow, t.get("time"), aggressor, t["size"], t["price"],
@@ -133,8 +140,31 @@ async def coinbase(st):
             delay = 1
         except Exception as exc:
             st.errors["coinbase"] = f"{type(exc).__name__}: {exc}"[:160]
+            flow.end_coverage()
             book.status = "DISCONNECTED" if book.status != "RESYNC" else "RESYNC"
             await asyncio.sleep(delay); delay = min(delay * 2, 60)
+
+
+BASE_COLUMNS = ("ts", "venue", "status", "mid", "spread", "bid_025", "ask_025", "imb_010", "imb_025", "buy_1s",
+                "sell_1s", "cvd", "top_bid_wall", "top_bid_wall_px", "top_ask_wall", "top_ask_wall_px", "event_age")
+# trade_cov_s: seconds of the last 1 s with complete trade capture (1.0 = complete), so research can require full
+# coverage for any window; large_*_1s: BTC in single trades >= LARGE_TRADE_BTC during that second.
+NEW_COLUMNS = ("trade_cov_s", "large_buy_1s", "large_sell_1s")
+INSERT_SQL = (f"INSERT INTO book_seconds ({','.join(BASE_COLUMNS + NEW_COLUMNS)}) "
+              f"VALUES ({','.join('?' * (len(BASE_COLUMNS) + len(NEW_COLUMNS)))})")
+
+
+def large_1s(flow, now):
+    buy = sell = 0.0
+    for t, side, size, _ in reversed(flow.trades):
+        if t <= now - 1:
+            break
+        if t <= now and size >= ob.LARGE_TRADE_BTC:
+            if side == "buy":
+                buy += size
+            else:
+                sell += size
+    return round(buy, 6), round(sell, 6)
 
 
 def research_db():
@@ -143,6 +173,10 @@ def research_db():
         bid_025 REAL, ask_025 REAL, imb_010 REAL, imb_025 REAL, buy_1s REAL, sell_1s REAL, cvd REAL,
         top_bid_wall REAL, top_bid_wall_px REAL, top_ask_wall REAL, top_ask_wall_px REAL, event_age REAL)""")
     db.execute("CREATE INDEX IF NOT EXISTS book_seconds_ts ON book_seconds(ts)")
+    have = {row[1] for row in db.execute("PRAGMA table_info(book_seconds)")}
+    for col in NEW_COLUMNS:                      # additive only; existing rows keep NULL, readers name their columns
+        if col not in have:
+            db.execute(f"ALTER TABLE book_seconds ADD COLUMN {col} REAL")
     db.commit()
     return db
 
@@ -167,12 +201,12 @@ async def writer(st):
                 rows.append((now, key, view["status"], view["mid"], view["spread"], b["0.25%"]["bid_btc"], b["0.25%"]["ask_btc"],
                              b["0.10%"]["imbalance"], b["0.25%"]["imbalance"], win["1s"]["buy_btc"], win["1s"]["sell_btc"],
                              view["cvd_btc"], bw and bw["size_btc"], bw and bw["price"], aw and aw["size_btc"], aw and aw["price"],
-                             view["age_s"]))
+                             view["age_s"], win["1s"]["covered_s"], *large_1s(st.flows[key], now)))
         tmp = OUT.with_suffix(".tmp")
         tmp.write_text(json.dumps(out, default=float))
         os.replace(tmp, OUT)
         if rows:
-            db.executemany("INSERT INTO book_seconds VALUES (" + ",".join("?" * 17) + ")", rows)
+            db.executemany(INSERT_SQL, rows)
             db.commit()
         if now - last_prune > 3600:
             db.execute("DELETE FROM book_seconds WHERE ts < ?", (now - RETENTION_DAYS * 86400,))   # own research file only

@@ -128,3 +128,35 @@ def test_api_body_marks_old_snapshot_stale(tmp_path):
     assert json.loads(ob.latest_body(f, now=1001.0))["venues"]["kraken"]["status"] == "LIVE"
     assert json.loads(ob.latest_body(f, now=999.0))["status"] == "UNAVAILABLE"
     assert json.loads(ob.latest_body(tmp_path / "none.json"))["status"] == "UNAVAILABLE"
+
+
+def test_trade_windows_report_coverage_and_never_pass_off_gaps_as_quiet():
+    from src.signals_display import orderbook_live as obl
+    f = obl.TradeFlow()
+    t0 = 1_000_000.0
+    w = f.windows(t0)
+    assert all(v["coverage"] == "UNAVAILABLE" for v in w.values())          # nothing subscribed yet
+    f.start_coverage(t0)
+    f.add(t0 + 1, "buy", 0.5, 60000.0, "a")
+    f.add(t0 + 2, "sell", 0.2, 60000.0, "b")
+    f.add(t0 + 2, "sell", 0.2, 60000.0, "b")                                # duplicate id ignored
+    w = f.windows(t0 + 20)
+    assert w["15s"]["coverage"] == "COMPLETE" and w["60s"]["coverage"] == "PARTIAL" and w["60s"]["covered_s"] == 20.0
+    assert w["60s"]["buy_btc"] == 0.5 and w["60s"]["sell_btc"] == 0.2 and w["60s"]["trades"] == 2
+    assert w["5s"]["buy_btc"] == 0.0 and w["5s"]["coverage"] == "COMPLETE"   # a real quiet 5 s
+    f.end_coverage()                                                         # disconnect / sequence gap
+    assert all(v["coverage"] == "UNAVAILABLE" for v in f.windows(t0 + 21).values())
+    f.start_coverage(t0 + 30)                                                # reconnect: windows refill
+    w = f.windows(t0 + 40)
+    assert w["5s"]["coverage"] == "COMPLETE" and w["15s"]["coverage"] == "PARTIAL"
+
+
+def test_window_edges_are_exclusive_of_the_start_and_inclusive_of_now():
+    from src.signals_display import orderbook_live as obl
+    f = obl.TradeFlow(); f.start_coverage(0.0)
+    for i, t in enumerate((100.0, 105.0, 109.5, 110.0)):
+        f.add(t, "buy", 1.0, 60000.0, str(i))
+    w = f.windows(110.0)
+    assert w["1s"]["buy_btc"] == 2.0          # (109, 110]: 109.5 and 110
+    assert w["5s"]["buy_btc"] == 2.0          # (105, 110]: 105 itself is excluded
+    assert w["15s"]["buy_btc"] == 4.0

@@ -105,6 +105,23 @@ class TradeFlow:
         self.cvd = 0.0
         self.seen = deque(maxlen=5000)  # recent trade ids, to drop duplicates
         self.seen_set = set()
+        # Receipt time from which every trade on the venue's stream has been captured (set by the first trade
+        # message after (re)subscribing; cleared on disconnect or sequence gap). A window is COMPLETE only when
+        # it lies entirely inside this span, so missing trades are never shown as a quiet market.
+        self.covered_since = None
+
+    def start_coverage(self, t):
+        if self.covered_since is None:
+            self.covered_since = t
+
+    def end_coverage(self):
+        self.covered_since = None
+
+    def coverage(self, now, w):
+        if self.covered_since is None:
+            return "UNAVAILABLE", 0.0
+        span = max(0.0, now - self.covered_since)
+        return ("COMPLETE" if span >= w else "PARTIAL"), round(min(span, float(w)), 1)
 
     def add(self, ts, side, size, price, trade_id=None):
         if (side not in ("buy", "sell") or not all(isfinite(v) for v in (ts, size, price))
@@ -136,8 +153,10 @@ class TradeFlow:
                     else:
                         sell += size
             tot = buy + sell
+            cov, covered = self.coverage(now, w)
             out[f"{w}s"] = {"buy_btc": round(buy, 6), "sell_btc": round(sell, 6), "trades": n, "large_trades": large,
-                            "imbalance": round((buy - sell) / tot, 4) if tot else None}
+                            "imbalance": round((buy - sell) / tot, 4) if tot else None,
+                            "coverage": cov, "covered_s": covered}
         return out
 
 

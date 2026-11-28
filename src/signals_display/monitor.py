@@ -47,6 +47,11 @@ TRADE_RECOVERY_MAX_PAGES = 10  # bounded: at most 10 x 1000 trades for one minut
 # (no bar is ever invented). Re-check it at most this often instead of on
 # every 5-second retry for up to 24 hours.
 CONFIRMED_EMPTY_RECHECK_SECONDS = 600
+# A feed that carries a candle history (Kraken spot: 721 one-minute bars, ~90 KB) used to store the whole
+# history in every feed_observations row, ~1.5 GB/day of repeats.  Closed bars are now archived once in
+# feed_candles (first receipt time kept); each row keeps only the last bars inline, because only the newest
+# (still forming) bar ever changes.  expand_feed_candles() rebuilds the exact original list.
+CANDLE_INLINE_TAIL = 2
 
 
 def utcnow():
@@ -1492,6 +1497,7 @@ class Journal:
     def __init__(self, path):
         self.path = str(path)
         self._last_candle_batch = None
+        self._feed_candle_high_water = {}
         self._last_learning_sample = {}
         self._strategy_cache = None
         self._strategy_cache_lock = threading.Lock()
@@ -1566,6 +1572,9 @@ class Journal:
             )
             db.execute(
                 "CREATE TABLE IF NOT EXISTS btc_candles (source TEXT,start INTEGER,payload TEXT,first_received_at TEXT,PRIMARY KEY(source,start))"
+            )
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS feed_candles (source TEXT,start INTEGER,payload TEXT,first_received_at TEXT,PRIMARY KEY(source,start))"
             )
             # Keep startup schema-only.  Building a missing index over a large
             # preserved journal can take minutes and used to prevent the live
@@ -2823,14 +2832,60 @@ class Journal:
             }
 
     def record_feeds(self, coverage):
+        high_water = {}
         with self.connect() as db:
             for name, feed in coverage.items():
                 data = feed.get("data", {})
                 if data.get("observed_at"):
+                    stored = self._archive_feed_candles(db, name, feed, high_water)
                     db.execute(
                         "INSERT OR IGNORE INTO feed_observations VALUES (?,?,?)",
-                        (name, data["observed_at"], json.dumps(feed, allow_nan=False)),
+                        (name, data["observed_at"], json.dumps(stored, allow_nan=False)),
                     )
+        self._feed_candle_high_water.update(high_water)  # only after the transaction committed
+
+    def _archive_feed_candles(self, db, name, feed, high_water):
+        """Return the row to store: the feed itself, or (when it carries a candle history) the feed with closed
+        bars moved to feed_candles.  Anything unexpected stores the original feed unchanged."""
+        data = feed.get("data") or {}
+        bars = data.get("candles")
+        if not isinstance(bars, list) or len(bars) <= CANDLE_INLINE_TAIL:
+            return feed
+        try:
+            closed = [(int(bar["start"]), bar) for bar in bars[:-CANDLE_INLINE_TAIL]]
+            first_inline = int(bars[-CANDLE_INLINE_TAIL]["start"])
+        except (KeyError, TypeError, ValueError):
+            return feed
+        starts = [start for start, _ in closed]
+        if any(b <= a for a, b in zip(starts, starts[1:])) or first_inline <= starts[-1]:
+            return feed
+        last = high_water.get(name, self._feed_candle_high_water.get(name))
+        if last is None:
+            row = db.execute("SELECT MAX(start) FROM feed_candles WHERE source=?", (name,)).fetchone()
+            last = row[0] if row else None
+        received = data.get("candle_received_at") or data["observed_at"]
+        fresh = [
+            (name, start, json.dumps(bar, allow_nan=False, separators=(",", ":")), received)
+            for start, bar in closed
+            if last is None or start > last
+        ]
+        if fresh:
+            db.executemany("INSERT OR IGNORE INTO feed_candles VALUES (?,?,?,?)", fresh)
+        high_water[name] = starts[-1] if last is None else max(last, starts[-1])
+        return {
+            **feed,
+            "data": {
+                **data,
+                "candles": bars[-CANDLE_INLINE_TAIL:],
+                "candles_archived": {
+                    "table": "feed_candles",
+                    "source": name,
+                    "count": len(closed),
+                    "first_start": starts[0],
+                    "last_start": starts[-1],
+                },
+            },
+        }
 
     def learning_readiness(self):
         with self.read() as db:
@@ -3807,3 +3862,19 @@ class Journal:
                 "UPDATE settlement_queue SET last_attempt=? WHERE mode='PUBLIC MARKET DATA' AND ticker=?",
                 (now.isoformat(), ticker),
             )
+
+
+def expand_feed_candles(db, feed):
+    """Rebuild the full candle list of a stored feed_observations payload (dict).  Rows written before the
+    archive existed already hold the full list and are returned unchanged."""
+    data = feed.get("data") or {}
+    ref = data.get("candles_archived")
+    if not ref:
+        return list(data.get("candles") or [])
+    rows = db.execute(
+        "SELECT payload FROM feed_candles WHERE source=? AND start>=? AND start<=? ORDER BY start",
+        (ref["source"], ref["first_start"], ref["last_start"]),
+    ).fetchall()
+    if len(rows) != ref["count"]:
+        raise ValueError(f"feed_candles has {len(rows)} bars for {ref['source']}, expected {ref['count']}")
+    return [json.loads(payload) for (payload,) in rows] + list(data.get("candles") or [])

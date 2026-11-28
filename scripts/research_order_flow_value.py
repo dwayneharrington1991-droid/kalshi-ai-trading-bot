@@ -47,6 +47,7 @@ DEVELOPMENT_END = datetime.fromisoformat("2026-11-20T06:00:00+00:00")
 TARGETS = {"opening_final": (0, 0, 900, "official_kalshi"),
            "first6": (0, 0, 360, "verified_btc_reference"),
            "minute6_final": (360, 367, 900, "official_kalshi")}
+PROTECTED_PROGRAMS = {"V3", "V4", "V5", "OF1"}
 
 
 def _ts(value, field):
@@ -107,12 +108,28 @@ def _load_spec(path):
     # Prospective mode (a pre-registered forward test): every record must be decided at or after the registration
     # time, which must precede eval_start; nothing from the protected development/holdout periods is allowed.
     raw["prospective_start"] = _ts(raw["prospective_start"], "prospective_start") if raw.get("prospective_start") else None
+    capture = raw.get("isolated_capture")
+    if capture is not None:
+        if not isinstance(capture, dict) or raw.get("competition") is not True or raw["prospective_start"] is not None:
+            raise ValueError("isolated_capture requires a separate development competition")
+        registered = _ts(capture.get("registered_at"), "isolated_capture.registered_at")
+        start = _ts(capture.get("starts_at"), "isolated_capture.starts_at")
+        if (raw["eval_end"] is None
+                or not DEVELOPMENT_END <= registered < start < raw["eval_start"] < raw["eval_end"]):
+            raise ValueError("isolated capture requires registration before capture and a bounded evaluation")
+        inventories = capture.get("protected_market_ids")
+        if (not isinstance(inventories, dict) or set(inventories) != PROTECTED_PROGRAMS
+                or any(not isinstance(ids, list) or not ids or not all(isinstance(i, str) and i.strip() for i in ids)
+                       for ids in inventories.values())):
+            raise ValueError("exact protected market inventories for V3, V4, V5 and OF1 are required")
+        raw["isolated_capture_start"] = start
+        raw["protected_ids"] = {i.strip().upper() for ids in inventories.values() for i in ids}
     if raw["prospective_start"] is not None:
         if raw["prospective_start"] < DEVELOPMENT_END or raw["eval_start"] < raw["prospective_start"]:
             raise ValueError("prospective_start must follow the development period and precede eval_start")
         if raw["eval_end"] is not None and raw["eval_end"] <= raw["eval_start"]:
             raise ValueError("eval_end must follow eval_start")
-    elif raw["eval_end"] is None or not raw["eval_start"] < raw["eval_end"] <= DEVELOPMENT_END:
+    elif capture is None and (raw["eval_end"] is None or not raw["eval_start"] < raw["eval_end"] <= DEVELOPMENT_END):
         raise ValueError("eval_end must follow eval_start and stay within the documented development period")
     if not isinstance(raw["min_train"], int) or raw["min_train"] < 20:
         raise ValueError("min_train must be an integer >= 20")
@@ -183,6 +200,14 @@ def load_records(path, spec):
                 if spec.get("prospective_start") is not None:
                     if decision < spec["prospective_start"]:
                         raise ValueError("record precedes the pre-registered prospective start")
+                elif spec.get("isolated_capture_start") is not None:
+                    if not spec["isolated_capture_start"] <= decision < spec["eval_end"]:
+                        raise ValueError("decision outside isolated capture interval")
+                    market = raw.get("market_id")
+                    if not isinstance(market, str) or not market.strip():
+                        raise ValueError("isolated capture requires a market ID")
+                    if market.strip().upper() in spec["protected_ids"]:
+                        raise ValueError("market belongs to a protected evaluation")
                 elif decision >= DEVELOPMENT_END:
                     raise ValueError("record outside the documented development period")
                 label_at = _ts(raw["label_observed_at"], "label_observed_at")
@@ -195,6 +220,7 @@ def load_records(path, spec):
                 if spec.get("competition"):
                     opened = _ts(raw["opens_at"], "opens_at")
                     market = raw["market_id"]
+                    market = market.strip().upper() if isinstance(market, str) else market
                     earliest, latest, outcome_delay, origin = TARGETS[spec["target"]]
                     if (not isinstance(market, str) or not market or market in markets
                             or opened.timestamp() % 900 != 0):

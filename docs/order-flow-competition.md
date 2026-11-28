@@ -7,6 +7,14 @@ The output path must be new. The runner uses development decisions strictly befo
 The scope is offline research. The deployed model, five-line dashboard, seven-day scoreboard
 and Telegram alert cadence are outside the comparison.
 
+For a newly registered, separate capture, use `isolated_capture` in the competition spec.
+It must contain `registered_at` before `starts_at`, and a `protected_market_ids` object
+with the complete canonical market-ID lists for `V3`, `V4`, `V5`, and `OF1`. Fix
+`eval_start` after capture starts and supply `eval_end`. The loader rejects any market
+present in a protected list and any decision outside the capture interval. These lists must
+come from independently verified inventory manifests. The tool cannot establish their
+authenticity or completeness. Keep collecting while a protected inventory remains incomplete.
+
 ## Fixed comparison
 
 - `price_only` is AI A, the price-feature control fitted with regularized logistic regression.

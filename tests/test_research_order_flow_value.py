@@ -142,3 +142,24 @@ def test_nested_candidate_uses_distinct_purged_blocks_and_responds_to_input():
     changed_labels = [*rows[:-1], {**rows[-1], "y": 1}]
     repeated, _ = research.walk_forward(changed_labels, spec)
     assert repeated[0]["p"] == predictions[0]["p"]
+
+
+def test_fresh_capture_requires_disjoint_market_inventories_before_parsing_labels(tmp_path):
+    spec_path, records = tmp_path / "spec.json", tmp_path / "export.jsonl"
+    spec = {"target": "first6", "competition": True, "threshold": .55, "min_train": 60, "l2": 10,
+            "eval_start": "2026-12-06T00:00:00Z", "eval_end": "2026-12-07T00:00:00Z",
+            "flow_max_age_s": 2, "trade_lookback_s": 300,
+            "candidates": {"price_only": ["price.v"], "price_walls": ["price.v", "walls.v"],
+                           "price_walls_trades": ["price.v", "walls.v", "trades.v"]},
+            "isolated_capture": {"registered_at": "2026-12-03T00:00:00Z", "starts_at": "2026-12-05T00:00:00Z",
+                                 "protected_market_ids": {name: ["KX-" + name] for name in research.PROTECTED_PROGRAMS}}}
+    spec_path.write_text(json.dumps(spec))
+    loaded = research._load_spec(spec_path)
+    records.write_text(json.dumps({"sample_id": "one", "target": "first6", "market_id": " kx-of1 ",
+                                   "decision_at": "2026-12-05T01:00:00Z"}))
+    with pytest.raises(ValueError, match="belongs to a protected evaluation"):
+        research.load_records(records, loaded)
+    spec["isolated_capture"]["protected_market_ids"].pop("V5")
+    spec_path.write_text(json.dumps(spec))
+    with pytest.raises(ValueError, match="protected market inventories"):
+        research._load_spec(spec_path)

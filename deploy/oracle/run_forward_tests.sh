@@ -151,6 +151,12 @@ if [[ -f $OF1/scripts/of1_status.py ]]; then
     > "$OUT/of1.last" 2> "$OUT/of1.err"
   rc=$?; if (( rc == 0 )); then record of1 OK; echo "of1: $(cat "$OUT/of1.last")"; else record of1 "of1_status exit $rc"; fi
 fi
+# OF2 (pre-registered 2026-11-28, separate from frozen OF1): extended executed-volume features, pinned copy in of2_code.
+OF2=/home/opc/dual-ai-alerts/of2_code
+if [[ -f $OF2/scripts/of2_status.py ]]; then
+  nice -n 19 ionice -c3 timeout 600 /home/opc/dual-ai-alerts/research-venv/bin/python "$OF2/scripts/of2_status.py"     > "$OUT/of2.last" 2> "$OUT/of2.err"
+  rc=$?; if (( rc == 0 )); then record of2 OK; echo "of2: $(cat "$OUT/of2.last")"; else record of2 "of2_status exit $rc"; fi
+fi
 # Keep no more than the export just used: each is tens of MB and is re-created on every run.
 [[ -n $dump ]] && rm -f "$dump"
 find "$OUT" -name 'journal_dump-*.json' -mmin +60 -delete 2>/dev/null

@@ -61,3 +61,28 @@ checksums remotely, and only then remove local copies. The 23 GB Nov 7 backup be
 ## Not allowed (unchanged)
 No VACUUM, no deletion or rewriting of journal rows, no change to 8765 data, and no modification of immutable
 prediction, settlement or research records.
+
+## Update 2026-11-28 22:30 UTC
+- **Measured:** root 11.4 GB free (after clearing the 1.1 GB dnf package cache, which is reproducible). Journal
+  43.9 GB. Growth about 4.3 GB/day. The 8765 system's `signals_monitor.db` (42 GB, unchanged since Nov 19) and its
+  Nov 7 backup (22.7 GB) are static and untouched. The guarded deploy refuses to run below 10 GB free
+  (`preview_gates_8768.py`), so the margin to that gate was about 8 hours.
+- **Fixed (commit c41c869):** the "Kraken spot" feed row repeated the full 721-bar candle history (~90 KB) about
+  700 times an hour, ~1.5 GB/day, a third of all growth. Closed bars now go once into `feed_candles`; each row keeps
+  the last 2 bars plus a reference, and `expand_feed_candles()` rebuilds the exact list. Verified on 300 real rows:
+  300/300 exact, 27.2 MB -> 0.37 MB. No reader on any branch used the embedded candles. Expected growth after the
+  deploy: about 2.8 GB/day.
+- **Watchdog (commit d55d67d):** keeps the 12 GB warning and adds a separate "disk exhaustion URGENT" alert at
+  <= 6 GB or <= 1.5 days left at the measured rate.
+- **Not done (needs approval or more validation):** the `predictions` payload (32 KB/row, 1.8 GB/day) is mostly
+  `model.candidate_features.values` (22 KB), the model's learning evidence with many readers. Thinning it is the
+  next lever but changes training data resolution, so it is not done without a separate reader-by-reader proof
+  and your approval.
+
+## Boot-volume expansion (still needs you; no OCI credentials exist on the server or locally)
+1. OCI Console -> Storage -> Block volumes / Boot volumes: confirm the total stays within what you want to pay
+   (Always Free covers 200 GB in total; the boot volume is 150 GB today).
+2. Compute -> Instances -> this instance -> Boot volume -> **Create manual backup** (restore point).
+3. Boot volume -> **Edit** -> size **200 GB** (online; no reboot) -> Save. Wait until the volume shows Available.
+4. Tell me it is done; I then run on the server: `sudo dd iflag=direct if=/dev/sda of=/dev/null count=1` (rescan
+   trigger), `sudo /usr/libexec/oci-growfs -y`, and verify with `df -h /` (expect about +50 GB on `/`).

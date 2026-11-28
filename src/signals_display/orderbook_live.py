@@ -109,12 +109,16 @@ class TradeFlow:
         # message after (re)subscribing; cleared on disconnect or sequence gap). A window is COMPLETE only when
         # it lies entirely inside this span, so missing trades are never shown as a quiet market.
         self.covered_since = None
+        self.coverage_events = []       # ("START"|"END", time) transitions, drained by the collector's writer
 
     def start_coverage(self, t):
         if self.covered_since is None:
             self.covered_since = t
+            self.coverage_events.append(("START", t))
 
-    def end_coverage(self):
+    def end_coverage(self, t=None):
+        if self.covered_since is not None:
+            self.coverage_events.append(("END", time.time() if t is None else t))
         self.covered_since = None
 
     def coverage(self, now, w):

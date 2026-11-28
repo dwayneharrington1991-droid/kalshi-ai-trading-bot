@@ -160,3 +160,29 @@ def test_window_edges_are_exclusive_of_the_start_and_inclusive_of_now():
     assert w["1s"]["buy_btc"] == 2.0          # (109, 110]: 109.5 and 110
     assert w["5s"]["buy_btc"] == 2.0          # (105, 110]: 105 itself is excluded
     assert w["15s"]["buy_btc"] == 4.0
+
+
+def test_raw_trades_and_coverage_intervals_are_persisted_with_original_timestamps(tmp_path, monkeypatch):
+    import sqlite3
+    from scripts import orderbook_service as svc
+    monkeypatch.setattr(svc, "DB", tmp_path / "r.sqlite3")
+    db = svc.research_db()
+    st = svc.State()
+    flow = st.flows["coinbase"]
+    flow.start_coverage(1795900000.0)
+    flow.start_coverage(1795900001.0)                         # already covered: no second START
+    raw_time = "2026-11-28T22:00:00.123456Z"
+    recv = svc.ts(raw_time) + 0.05                           # received 50 ms after the exchange event
+    assert svc.record_trade(flow, raw_time, "buy", "0.5", "60000.1", 42, recv, st.trade_log["coinbase"])
+    assert not svc.record_trade(flow, raw_time, "buy", "0.5", "60000.1", 42, recv, st.trade_log["coinbase"])
+    assert not svc.record_trade(flow, "2026-11-28T23:00:00Z", "sell", "1", "1", 43, recv,
+                                st.trade_log["coinbase"])         # future-dated: rejected, not logged
+    flow.end_coverage(1795900200.0)
+    svc.flush_trades(db, st); db.commit()
+    rows = db.execute("SELECT venue, trade_id, event_at_raw, event_ts, received_ts, side, size, price FROM trades").fetchall()
+    assert rows == [("coinbase", "42", raw_time, svc.ts(raw_time), recv, "buy", 0.5, 60000.1)]
+    assert db.execute("SELECT venue, event, at FROM trade_coverage ORDER BY at").fetchall() == [
+        ("coinbase", "START", 1795900000.0), ("coinbase", "END", 1795900200.0)]
+    assert st.trade_log["coinbase"] == [] and flow.coverage_events == []          # drained once
+    svc.flush_trades(db, st); db.commit()
+    assert db.execute("SELECT COUNT(*) FROM trades").fetchone()[0] == 1

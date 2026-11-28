@@ -40,17 +40,21 @@ def ts(v):
         return None
 
 
-def record_trade(flow, event_at, side, size, price, trade_id, received_at):
+def record_trade(flow, event_at, side, size, price, trade_id, received_at, log=None):
     event = ts(event_at)
     if event is None or event > received_at or trade_id is None:
         return False
-    return flow.add(event, side, float(size), float(price), str(trade_id))
+    ok = flow.add(event, side, float(size), float(price), str(trade_id))
+    if ok and log is not None:          # raw trade, original exchange timestamp string kept verbatim
+        log.append((str(trade_id), str(event_at), event, received_at, side, float(size), float(price)))
+    return ok
 
 
 class State:
     def __init__(self):
         self.books = {"coinbase": ob.Book("Coinbase BTC-USD"), "kraken": ob.Book("Kraken BTC/USD", depth=ob.KRAKEN_DEPTH)}
         self.flows = {"coinbase": ob.TradeFlow(), "kraken": ob.TradeFlow()}
+        self.trade_log = {"coinbase": [], "kraken": []}
         self.prev_walls = {"coinbase": None, "kraken": None}
         self.messages = {"coinbase": 0, "kraken": 0}
         self.errors = {"coinbase": None, "kraken": None}
@@ -90,7 +94,7 @@ async def kraken(st):
                         flow.start_coverage(received_at)
                         for t in m.get("data") or []:
                             record_trade(flow, t.get("timestamp"), t.get("side"), t["qty"], t["price"],
-                                         t.get("trade_id"), received_at)
+                                         t.get("trade_id"), received_at, st.trade_log["kraken"])
             delay = 1
         except Exception as exc:                    # reconnect with capped backoff; never crash the service
             st.errors["kraken"] = f"{type(exc).__name__}: {exc}"[:160]
@@ -136,7 +140,7 @@ async def coinbase(st):
                             for t in ev.get("trades") or []:
                                 aggressor = {"BUY": "sell", "SELL": "buy"}.get(t.get("side"))
                                 record_trade(flow, t.get("time"), aggressor, t["size"], t["price"],
-                                             t.get("trade_id"), received_at)
+                                             t.get("trade_id"), received_at, st.trade_log["coinbase"])
             delay = 1
         except Exception as exc:
             st.errors["coinbase"] = f"{type(exc).__name__}: {exc}"[:160]
@@ -167,12 +171,30 @@ def large_1s(flow, now):
     return round(buy, 6), round(sell, 6)
 
 
+TRADE_RETENTION_DAYS = 7      # ~100 MB/day for both venues; coverage intervals are tiny and kept
+
+
+def flush_trades(db, st):
+    for key in ("coinbase", "kraken"):
+        log, st.trade_log[key] = st.trade_log[key], []
+        if log:
+            db.executemany("INSERT OR IGNORE INTO trades VALUES (?,?,?,?,?,?,?,?)", [(key, *t) for t in log])
+        events, st.flows[key].coverage_events = st.flows[key].coverage_events, []
+        if events:
+            db.executemany("INSERT INTO trade_coverage VALUES (?,?,?)", [(key, e, at) for e, at in events])
+
+
 def research_db():
     db = sqlite3.connect(DB)
     db.execute("""CREATE TABLE IF NOT EXISTS book_seconds(ts REAL, venue TEXT, status TEXT, mid REAL, spread REAL,
         bid_025 REAL, ask_025 REAL, imb_010 REAL, imb_025 REAL, buy_1s REAL, sell_1s REAL, cvd REAL,
         top_bid_wall REAL, top_bid_wall_px REAL, top_ask_wall REAL, top_ask_wall_px REAL, event_age REAL)""")
     db.execute("CREATE INDEX IF NOT EXISTS book_seconds_ts ON book_seconds(ts)")
+    # Raw executed trades (bounded retention) and explicit trade-capture intervals, for point-in-time research.
+    db.execute("""CREATE TABLE IF NOT EXISTS trades(venue TEXT, trade_id TEXT, event_at_raw TEXT, event_ts REAL,
+        received_ts REAL, side TEXT, size REAL, price REAL, PRIMARY KEY(venue, trade_id))""")
+    db.execute("CREATE INDEX IF NOT EXISTS trades_received ON trades(received_ts)")
+    db.execute("CREATE TABLE IF NOT EXISTS trade_coverage(venue TEXT, event TEXT, at REAL)")
     have = {row[1] for row in db.execute("PRAGMA table_info(book_seconds)")}
     for col in NEW_COLUMNS:                      # additive only; existing rows keep NULL, readers name their columns
         if col not in have:
@@ -207,9 +229,11 @@ async def writer(st):
         os.replace(tmp, OUT)
         if rows:
             db.executemany(INSERT_SQL, rows)
-            db.commit()
+        flush_trades(db, st)
+        db.commit()
         if now - last_prune > 3600:
             db.execute("DELETE FROM book_seconds WHERE ts < ?", (now - RETENTION_DAYS * 86400,))   # own research file only
+            db.execute("DELETE FROM trades WHERE received_ts < ?", (now - TRADE_RETENTION_DAYS * 86400,))
             db.commit(); last_prune = now
 
 

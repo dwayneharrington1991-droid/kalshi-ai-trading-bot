@@ -36,6 +36,7 @@ import json
 import math
 import random
 from datetime import datetime, timedelta, timezone
+from itertools import groupby
 from pathlib import Path
 
 import numpy as np
@@ -113,6 +114,8 @@ def _load_spec(path):
         if len(features) != len(set(features)) or any(not isinstance(x, str) or "." not in x for x in features):
             raise ValueError("candidate features must be unique dotted names")
     if raw.get("competition"):
+        if raw["prospective_start"] is not None:
+            raise ValueError("development competition cannot consume prospective holdout rows")
         if raw["target"] not in TARGETS or raw["threshold"] != .55:
             raise ValueError("competition requires a supported target and the fixed 0.55 threshold")
         candidates = raw["candidates"]
@@ -126,6 +129,9 @@ def _load_spec(path):
         age = raw.get("flow_max_age_s")
         if type(age) not in (int, float) or not math.isfinite(age) or age <= 0:
             raise ValueError("competition requires a positive flow freshness limit")
+        lookback = raw.get("trade_lookback_s")
+        if type(lookback) is not int or not 1 <= lookback <= 3600:
+            raise ValueError("competition requires trade_lookback_s between 1 and 3600")
     return raw
 
 
@@ -197,6 +203,19 @@ def load_records(path, spec):
                         if (family.get("quality") != "VERIFIED" or family.get("event_at") is None
                                 or (decision - event).total_seconds() > spec["flow_max_age_s"]):
                             continue
+                        if family_name == "trades":
+                            start = family.get("coverage_started_at")
+                            end = family.get("coverage_through_at")
+                            if start is None or end is None or family.get("continuous_coverage") is not True:
+                                continue
+                            covered_start = _ts(start, "trades.coverage_started_at")
+                            covered_end = _ts(end, "trades.coverage_through_at")
+                            if not covered_start <= covered_end <= received:
+                                raise ValueError("invalid trade coverage chronology")
+                            if (covered_end < event
+                                    or (covered_end - covered_start).total_seconds() < spec["trade_lookback_s"]
+                                    or (decision - covered_end).total_seconds() > spec["flow_max_age_s"]):
+                                continue
                     values = family.get("values")
                     if not isinstance(values, dict):
                         raise ValueError("feature values must be an object")
@@ -324,6 +343,16 @@ def _metrics(probabilities, labels, threshold, recorded_calls=None):
     for window in ROLLING_CALLS:
         values = call_results[-window:]
         rolling[str(window)] = {"n": len(values), "accuracy": sum(values) / len(values) if values else None}
+    # Tie-aware rank AUC measures discrimination even when the model always abstains.
+    wins = negatives = 0
+    sorted_rows = sorted(zip(p, y))
+    for _, ties in groupby(sorted_rows, key=lambda row: row[0]):
+        group = [int(label) for _, label in ties]
+        positives_here = sum(group)
+        negatives_here = len(group) - positives_here
+        wins += positives_here * (negatives + 0.5 * negatives_here)
+        negatives += negatives_here
+    pairs = negatives * (len(y) - negatives)
     return {
         "n": len(y), "correct": correct, "wrong": total_calls - correct,
         "wrong_up": int(np.sum(calls & directions & (y == 0))),
@@ -333,6 +362,9 @@ def _metrics(probabilities, labels, threshold, recorded_calls=None):
         "accuracy_ci95": _wilson(correct, total_calls),
         "brier": float(np.mean((p - y) ** 2)) if len(y) else None,
         "log_loss": float(-np.mean(y * np.log(clipped) + (1 - y) * np.log(1 - clipped))) if len(y) else None,
+        "auc": wins / pairs if pairs else None,
+        "expected_calibration_error": sum(row["n"] * abs(row["mean_probability"] - row["up_rate"])
+                                          for row in bins) / len(y) if len(y) else None,
         "calibration_bins": bins, "rolling_call_accuracy": rolling,
     }
 

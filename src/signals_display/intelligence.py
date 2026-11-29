@@ -139,7 +139,10 @@ def withdrawal_v2(rows, cutoff):
     if not ml or any(b.ml_mixed or b.ml_levels != ml[0].ml_levels for b in ml):
         return None
     first, last = ml[0].ml_first_depth, ml[-1].ml_depth
-    if first is None or last is None or first < WITHDRAWAL_V2_MIN_DEPTH or cutoff - ml[-1].ml_depth_at > 5:
+    if (any(type(value) not in (int, float) or not math.isfinite(value) for value in (first, last))
+            or first < WITHDRAWAL_V2_MIN_DEPTH or last <= 0
+            or any(b.ml_depth_at is None or not math.isfinite(b.ml_depth_at) or b.ml_depth_at > cutoff for b in ml)
+            or cutoff - ml[-1].ml_depth_at > 5):
         return None
     return max(-1.0, min(1.0, 1 - last / first))
 

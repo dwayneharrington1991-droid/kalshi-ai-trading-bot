@@ -56,6 +56,26 @@ def test_one_level_depth_never_enters_v2():
     assert s["sources"]["Coinbase BTC/USD stream"]["windows"]["15s"]["features"]["liquidity_withdrawal_fraction_v2"] is None
 
 
+@pytest.mark.parametrize(("last", "at"), [(0, 100), (-1, 100), (float("nan"), 100), (10, 100.001), (10, None)])
+def test_v2_does_not_interpret_empty_invalid_or_future_books_as_withdrawal(last, at):
+    assert it.withdrawal_v2([B(20, 10, last, at)], 100) is None
+
+
+def test_all_four_windows_reject_tiny_top_of_book_as_multilevel_depth():
+    mi = it.MarketIntelligence()
+    depths = [2.0] * 261
+    for seconds in (5, 15, 30, 60):
+        i = (65 - seconds) * 4
+        depths[i:i + 2] = [.0002, .0002]
+    _feed(mi, "Coinbase BTC/USD stream", depths, [1] * len(depths))
+    _feed(mi, it.WITHDRAWAL_V2_DEPTH_SOURCE, [20.0] * len(depths), [20] * len(depths))
+    report = mi.summarize(T0 + timedelta(seconds=65), primary_source="Coinbase BTC/USD stream")
+    for horizon in ("5s", "15s", "30s", "1m"):
+        key = f"micro_{horizon}_liquidity_withdrawal_fraction"
+        assert report["candidate_features"][key] < -1000
+        assert report["candidate_features"][key + "_v2"] == pytest.approx(0)
+
+
 def test_extra_v2_keys_do_not_change_any_model_input_vector():
     prep = {"names": ["micro_15s_liquidity_withdrawal_fraction", "return_1m"], "means": [-0.04, 0.0], "scales": [0.49, 1.0]}
     base = {"micro_15s_liquidity_withdrawal_fraction": -3.0, "return_1m": 0.001}

@@ -181,6 +181,17 @@ if [[ -f $IND1/scripts/ind1_status.py ]]; then
   ( cd "$IND1" && nice -n 19 ionice -c3 timeout 600 /home/opc/dual-ai-alerts/research-venv/bin/python scripts/ind1_status.py > "$OUT/ind1.last" 2> "$OUT/ind1.err" )
   rc=$?; if (( rc == 0 )); then record ind1 OK; echo "ind1: $(cat "$OUT/ind1.last")"; else record ind1 "ind1_status exit $rc"; fi
 fi
+# CAND2 (pre-registered 2026-11-29): CAL1 + GBX1 vs AI #1 and the Kalshi benchmark; pinned cand2_code.
+CAND2=/home/opc/dual-ai-alerts/cand2_code
+if [[ -f $CAND2/scripts/cand2_status.py ]]; then
+  ( cd "$CAND2" && nice -n 19 ionice -c3 timeout 600 /home/opc/dual-ai-alerts/research-venv/bin/python scripts/cand2_status.py > "$OUT/cand2.last" 2> "$OUT/cand2.err" )
+  rc=$?; if (( rc == 0 )); then record cand2 OK; echo "cand2: $(cat "$OUT/cand2.last")"; else record cand2 "cand2_status exit $rc"; fi
+fi
+# Feature-parity monitor (diagnostic, read-only): writes feature_parity.json; uses the CAND2 pinned copy.
+if [[ -f $CAND2/scripts/feature_parity_8768.py ]]; then
+  ( cd "$CAND2" && nice -n 19 ionice -c3 timeout 600 /home/opc/dual-ai-alerts/research-venv/bin/python scripts/feature_parity_8768.py > "$OUT/parity.last" 2> "$OUT/parity.err" )
+  rc=$?; if (( rc == 0 )); then record parity OK; else record parity "feature_parity exit $rc"; fi
+fi
 # Keep no more than the export just used: each is tens of MB and is re-created on every run.
 [[ -n $dump ]] && rm -f "$dump"
 find "$OUT" -name 'journal_dump-*.json' -mmin +60 -delete 2>/dev/null

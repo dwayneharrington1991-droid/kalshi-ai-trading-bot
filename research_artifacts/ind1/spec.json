@@ -1,0 +1,14 @@
+{
+ "name": "IND1 - independent BTC-only opening model (research only; no Kalshi inputs)",
+ "registered_at": "2026-11-29T04:20:00Z",
+ "prospective_start": "2026-11-29T04:30:00Z",
+ "model_id": "e202c9ed57f58392",
+ "min_markets": 200,
+ "comparisons": {
+  "vs_ai1": "paired Brier vs AI #1 recorded probability on identical markets (primary)",
+  "vs_kalshi": "Brier vs the Kalshi mid quoted at/before the AI #1 call (market benchmark, reported separately; never an input)"
+ },
+ "pass_rule": "After >= 200 settled markets opening from prospective_start: IND1 shows independent value only if the 95% paired bootstrap CI of Brier(IND1) - Brier(AI #1) lies entirely below 0. Accuracy/coverage at 0.55, UP/DOWN balance and the Kalshi comparison are reported alongside; beating Kalshi is a separate, stricter question.",
+ "fit": "Frozen logistic (L2 10) on 153 markets opening 2026-11-27 12:45 -> 2026-11-29 03:00 UTC, outside every V3/V4/V5 window and before OF1 evaluation. Features chosen from the 2026-11-29 diagnostic (same-direction live relationships in both halves of Nov 22-29): last-minute continuation and 3-15 minute reversal.",
+ "note": "No live call changes; promotion needs explicit approval."
+}

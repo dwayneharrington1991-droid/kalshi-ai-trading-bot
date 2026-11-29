@@ -189,15 +189,38 @@ def evaluate(args):
     json.dump(report, open(args.out, "w"), indent=1)
 
 
+def prospective(args):
+    """Apply FROZEN cells (model, elapsed minute, threshold) to markets opening at/after the registered start."""
+    spec = json.load(open(args.spec))
+    rows = [json.loads(x) for x in open(args.rows)]
+    rows = [r for r in rows if r["opens_at"] >= spec["start"]]
+    out = {"spec": spec, "markets": len({r["ticker"] for r in rows}), "cells": []}
+    for cell in spec["frozen_cells"]:
+        er = [r for r in rows if r["elapsed_min"] == cell["elapsed_min"] and isinstance(r.get(cell["model"]), (int, float))]
+        res = summary(er, cell["model"], cell["threshold"]) if er else {"eligible": 0}
+        if er:
+            k = res["right"] + res["wrong"]
+            lo = res["accuracy_ci95"][0] if res["accuracy_ci95"] else None
+            res["status"] = ("INSUFFICIENT_MARKETS" if out["markets"] < spec["minimum_markets"] else
+                             "PASS" if res["accuracy"] is not None and res["accuracy"] >= spec["target_accuracy"]
+                             and lo is not None and lo >= spec["required_lower_bound"]
+                             and res["coverage"] >= spec["minimum_coverage"] else "FAIL")
+            res["calls"] = k
+        out["cells"].append({**cell, **res})
+    json.dump(out, open(args.out, "w"), indent=1)
+    print(json.dumps(out["cells"], indent=1))
+
+
 def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     x = sub.add_parser("extract"); x.add_argument("--journal", required=True); x.add_argument("--out", required=True)
-    v = sub.add_parser("evaluate")
-    for k in ("--rows", "--spec", "--out"):
-        v.add_argument(k, required=True)
+    for name in ("evaluate", "prospective"):
+        v = sub.add_parser(name)
+        for k in ("--rows", "--spec", "--out"):
+            v.add_argument(k, required=True)
     a = ap.parse_args()
-    (extract if a.cmd == "extract" else evaluate)(a)
+    {"extract": extract, "evaluate": evaluate, "prospective": prospective}[a.cmd](a)
 
 
 if __name__ == "__main__":

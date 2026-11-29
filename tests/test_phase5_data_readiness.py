@@ -32,6 +32,11 @@ for name, ctx in (("none", None), ("live", _context(order_flow=_flow(NOW - timed
     o["frozen_features"].pop("optional_feature_status", None)
     o["frozen_features"].pop("optional_context_available", None)
     o["frozen_features"].pop("stream_computation", None)   # L13 provenance stamp (metadata only)
+    frozen = o["frozen_features"]
+    if "shadow_values" in frozen:
+        shadow = frozen.pop("shadow_values")
+        assert isinstance(shadow, dict) and not set(shadow) & set(frozen["values"])
+        assert isinstance(frozen.pop("shadow_note"), str)
     out[name] = o
 print(json.dumps(out, sort_keys=True, default=str))
 """
@@ -57,7 +62,8 @@ def test_per_input_status_is_metadata_only_versus_the_approved_base(tmp_path):
     subprocess.run(["tar", "-x", "-C", str(base)], input=archive, check=True)
     before, after = _run(base, tmp_path), _run(ROOT, tmp_path)
     # Openings are generated at fixture time; generated_at-derived fields are deterministic in
-    # these fixtures, so the whole record (values, probability, direction, receipts) must match.
+    # these fixtures, so the record (values, probability, direction, receipts) must match
+    # after removing only the named and separately checked metadata fields.
     assert after == before
 
 

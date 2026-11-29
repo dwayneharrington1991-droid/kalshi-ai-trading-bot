@@ -103,3 +103,21 @@ def test_watch_targets_the_next_opening_when_started_just_before_it():
     assert q("2026-11-29T18:00:05+00:00") == "2026-11-29T18:00:00+00:00"
     assert q("2026-11-29T18:03:00+00:00") == "2026-11-29T18:00:00+00:00"
     assert q("2026-11-29T18:13:00+00:00") == "2026-11-29T18:00:00+00:00"
+
+
+def test_due_openings_uses_the_frozen_journal_record_before_the_ledger_row(tmp_path):
+    import sqlite3
+    from datetime import datetime, timezone
+    a = sqlite3.connect(tmp_path / "a.db")
+    a.execute("CREATE TABLE openings(ticker, opens_at, closes_at, live_up, kind)")
+    a.execute("INSERT INTO openings VALUES('OLD','2026-11-29T18:15:00+00:00','2026-11-29T18:30:00+00:00',.5,'READY')")
+    j = sqlite3.connect(tmp_path / "j.db")
+    j.execute("CREATE TABLE opening_input_snapshots(mode, ticker, opens_at, captured_at, finalized, payload)")
+    j.execute("INSERT INTO opening_input_snapshots VALUES(?, 'NEW', '2026-11-29T18:30:00+00:00', 'x', 1, '{}')", (sl.MODE,))
+    j.execute("INSERT INTO opening_input_snapshots VALUES(?, 'OLD', '2026-11-29T18:15:00+00:00', 'x', 1, '{}')", (sl.MODE,))
+    now = datetime(2026, 11, 29, 18, 30, 4, tzinfo=timezone.utc)
+    rows = {r[0]: r for r in sl.due_openings(a, j, "2026-11-29T18:20:04+00:00", now)}
+    assert rows["NEW"] == ("NEW", "2026-11-29T18:30:00+00:00", "2026-11-29T18:45:00+00:00", None, "journal")
+    assert "OLD" not in rows                              # outside the window for both sources
+    rows = {r[0]: r for r in sl.due_openings(a, j, "2026-11-29T18:15:00+00:00", now)}
+    assert rows["OLD"][4] == "ledger"                     # ledger row kept as the source when it exists

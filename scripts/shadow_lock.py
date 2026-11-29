@@ -63,6 +63,27 @@ def candidates(values, live_up, flow, models):
     return out
 
 
+def due_openings(a, j, since, now):
+    """Openings to lock: READY rows in the alert ledger, plus openings whose AI #1 record is already frozen in the
+    journal (indexed by opening time) but not yet written to the ledger, so the lock need not wait for Telegram."""
+    seen = {}
+    for t, opens, closes, live_up in a.execute(
+            "SELECT ticker, opens_at, closes_at, live_up FROM openings WHERE kind='READY' AND opens_at>=? AND opens_at<=?",
+            (since, now.isoformat())):
+        seen[t] = (t, opens, closes, live_up, "ledger")
+    q = datetime.fromisoformat(since)
+    q = q.replace(minute=q.minute - q.minute % 15, second=0, microsecond=0)
+    if q < datetime.fromisoformat(since):
+        q += timedelta(minutes=15)                         # same window as the ledger query (opens_at >= since)
+    while q <= now:
+        for t, opens in j.execute("SELECT ticker, opens_at FROM opening_input_snapshots WHERE mode=? AND opens_at=? "
+                                  "AND finalized=1", (MODE, q.isoformat())):
+            if t not in seen:
+                seen[t] = (t, opens, (datetime.fromisoformat(opens) + timedelta(minutes=15)).isoformat(), None, "journal")
+        q += timedelta(minutes=15)
+    return list(seen.values())
+
+
 def run(alerts, journal, flowdb, now=None, locks=LOCKS):
     now = now or datetime.now(timezone.utc)
     models = cand2_status.load_models()
@@ -72,9 +93,7 @@ def run(alerts, journal, flowdb, now=None, locks=LOCKS):
     done = locked_tickers(locks)
     since = (now - timedelta(seconds=LOOKBACK_S)).isoformat()
     written = 0
-    for t, opens, closes, live_up in a.execute(
-            "SELECT ticker, opens_at, closes_at, live_up FROM openings WHERE kind='READY' AND opens_at>=? AND opens_at<=?",
-            (since, now.isoformat())):
+    for t, opens, closes, live_up, source in due_openings(a, j, since, now):
         if t in done or now >= datetime.fromisoformat(closes):
             continue
         r = j.execute("SELECT payload FROM btc_engine_opening WHERE mode=? AND ticker=?", (MODE, t)).fetchone()
@@ -82,13 +101,15 @@ def run(alerts, journal, flowdb, now=None, locks=LOCKS):
             continue                                      # AI #1 record not frozen yet: try again next run
         started = datetime.now(timezone.utc).isoformat()
         payload = json.loads(r[0])
+        if source == "journal":
+            live_up = payload.get("up")                   # the probability AI #1 froze at the opening
         ff = payload.get("frozen_features") or {}
         values = ff.get("values") or {}
         opens_ts = datetime.fromisoformat(opens).timestamp()
         flow = flow_at(f, opens_ts)
         cands = candidates(values, live_up, flow, models)
         rec = {"ticker": t, "opens_at": opens, "closes_at": closes, "recorded_at": datetime.now(timezone.utc).isoformat(),
-               "ai1_recorded_p_up": live_up, "candidates": cands, "lock_version": LOCK_VERSION,
+               "ai1_recorded_p_up": live_up, "ai1_source": source, "candidates": cands, "lock_version": LOCK_VERSION,
                "timing": {"inference_started_at": started, "ai1_generated_at": payload.get("generated_at"),
                           "ai1_input_cutoff": payload.get("input_data_cutoff"),
                           "ai1_max_input_received_at": ff.get("max_input_received_at"),
@@ -119,9 +140,10 @@ def watch(seconds, poll=1.0):
     while True:
         total += run(HOME / "sent.sqlite3", ind1_status.JOURNAL, HOME / "orderbook_research.sqlite3")
         a = sqlite3.connect(f"file:{HOME / 'sent.sqlite3'}?mode=ro", uri=True)
-        due = {t for (t, o) in a.execute("SELECT ticker, opens_at FROM openings WHERE kind='READY' AND opens_at>=?",
-                                         (quarter.isoformat(),))}
-        a.close()
+        j = sqlite3.connect(f"file:{ind1_status.JOURNAL}?mode=ro", uri=True, timeout=5)
+        now = datetime.now(timezone.utc)
+        due = {r[0] for r in due_openings(a, j, quarter.isoformat(), now) if r[1] >= quarter.isoformat()}             if now >= quarter else set()
+        a.close(); j.close()
         if (due and due <= locked_tickers()) or time.monotonic() >= deadline:
             return total
         time.sleep(poll)

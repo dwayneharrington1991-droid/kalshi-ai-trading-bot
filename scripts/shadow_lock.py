@@ -101,11 +101,21 @@ def run(alerts, journal, flowdb, now=None, locks=LOCKS):
     return written
 
 
+PRESTART_S = 90
+
+
+def target_quarter(now):
+    """The opening to wait for: the next quarter-hour if it is <= PRESTART_S away (start early so the models are
+    already loaded at the open), else the current one."""
+    q = now.replace(minute=now.minute - now.minute % 15, second=0, microsecond=0)
+    nxt = q + timedelta(minutes=15)
+    return nxt if (nxt - now).total_seconds() <= PRESTART_S else q
+
+
 def watch(seconds, poll=1.0):
     """Lock as soon as the opening record exists: poll until the current quarter's opening is locked or time runs out."""
     deadline, total = time.monotonic() + seconds, 0
-    now = datetime.now(timezone.utc)
-    quarter = now.replace(minute=now.minute - now.minute % 15, second=0, microsecond=0)
+    quarter = target_quarter(datetime.now(timezone.utc))
     while True:
         total += run(HOME / "sent.sqlite3", ind1_status.JOURNAL, HOME / "orderbook_research.sqlite3")
         a = sqlite3.connect(f"file:{HOME / 'sent.sqlite3'}?mode=ro", uri=True)

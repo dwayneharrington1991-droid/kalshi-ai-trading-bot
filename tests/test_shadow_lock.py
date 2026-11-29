@@ -94,3 +94,12 @@ def test_kalshi_benchmark_is_paired_on_identical_markets():
     kb = out["candidates"]["IND1"]["kalshi_benchmark"]
     assert kb["paired_n"] == 1 and kb["kalshi"]["n"] == 1 and out["kalshi"]["coverage"] == 1
     assert out["kalshi"]["status_counts"] == {"OK": 1, "STALE": 1}
+
+
+def test_watch_targets_the_next_opening_when_started_just_before_it():
+    from datetime import datetime, timezone
+    q = lambda s: sl.target_quarter(datetime.fromisoformat(s)).isoformat()
+    assert q("2026-11-29T17:59:00+00:00") == "2026-11-29T18:00:00+00:00"
+    assert q("2026-11-29T18:00:05+00:00") == "2026-11-29T18:00:00+00:00"
+    assert q("2026-11-29T18:03:00+00:00") == "2026-11-29T18:00:00+00:00"
+    assert q("2026-11-29T18:13:00+00:00") == "2026-11-29T18:00:00+00:00"

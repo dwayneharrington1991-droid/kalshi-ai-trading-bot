@@ -7,10 +7,12 @@ and APPEND one line to ~/dual-ai-alerts/shadow_locks.jsonl with recorded_at. Lin
 counts as prospective only if recorded_at is before the market's close (enforced again by the scorer).
 Candidates whose inputs are incomplete are locked as null with a reason, never zero-filled.
 """
+import argparse
 import json
 import os
 import sqlite3
 import sys
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -24,6 +26,16 @@ HOME = Path.home() / "dual-ai-alerts"
 LOCKS = HOME / "shadow_locks.jsonl"
 LOOKBACK_S = 600
 MODE = "PUBLIC MARKET DATA"
+LOCK_VERSION = "lock-v2"                                  # v2 adds the timing audit fields below (v1 lines unchanged)
+
+
+def last_flow_rows(db, opens_ts):
+    """Newest collector row per venue at/before the opening (what GBX1's order-flow inputs could see)."""
+    out = {}
+    for v in ("coinbase", "kraken"):
+        r = db.execute("SELECT max(ts) FROM book_seconds WHERE venue=? AND ts>? AND ts<=?", (v, opens_ts - 300, opens_ts)).fetchone()
+        out[v] = datetime.fromtimestamp(r[0], timezone.utc).isoformat() if r and r[0] else None
+    return out
 
 
 def locked_tickers(path=LOCKS):
@@ -68,10 +80,20 @@ def run(alerts, journal, flowdb, now=None, locks=LOCKS):
         r = j.execute("SELECT payload FROM btc_engine_opening WHERE mode=? AND ticker=?", (MODE, t)).fetchone()
         if not r:
             continue                                      # AI #1 record not frozen yet: try again next run
-        values = (json.loads(r[0]).get("frozen_features") or {}).get("values") or {}
-        flow = flow_at(f, datetime.fromisoformat(opens).timestamp())
+        started = datetime.now(timezone.utc).isoformat()
+        payload = json.loads(r[0])
+        ff = payload.get("frozen_features") or {}
+        values = ff.get("values") or {}
+        opens_ts = datetime.fromisoformat(opens).timestamp()
+        flow = flow_at(f, opens_ts)
+        cands = candidates(values, live_up, flow, models)
         rec = {"ticker": t, "opens_at": opens, "closes_at": closes, "recorded_at": datetime.now(timezone.utc).isoformat(),
-               "ai1_recorded_p_up": live_up, "candidates": candidates(values, live_up, flow, models)}
+               "ai1_recorded_p_up": live_up, "candidates": cands, "lock_version": LOCK_VERSION,
+               "timing": {"inference_started_at": started, "ai1_generated_at": payload.get("generated_at"),
+                          "ai1_input_cutoff": payload.get("input_data_cutoff"),
+                          "ai1_max_input_received_at": ff.get("max_input_received_at"),
+                          "ai1_frozen_status": ff.get("status"), "flow_cutoff": opens,
+                          "flow_last_row_at": last_flow_rows(f, opens_ts)}}
         with locks.open("a") as fh:
             fh.write(json.dumps(rec) + "\n")
             fh.flush(); os.fsync(fh.fileno())
@@ -79,5 +101,25 @@ def run(alerts, journal, flowdb, now=None, locks=LOCKS):
     return written
 
 
+def watch(seconds, poll=1.0):
+    """Lock as soon as the opening record exists: poll until the current quarter's opening is locked or time runs out."""
+    deadline, total = time.monotonic() + seconds, 0
+    now = datetime.now(timezone.utc)
+    quarter = now.replace(minute=now.minute - now.minute % 15, second=0, microsecond=0)
+    while True:
+        total += run(HOME / "sent.sqlite3", ind1_status.JOURNAL, HOME / "orderbook_research.sqlite3")
+        a = sqlite3.connect(f"file:{HOME / 'sent.sqlite3'}?mode=ro", uri=True)
+        due = {t for (t, o) in a.execute("SELECT ticker, opens_at FROM openings WHERE kind='READY' AND opens_at>=?",
+                                         (quarter.isoformat(),))}
+        a.close()
+        if (due and due <= locked_tickers()) or time.monotonic() >= deadline:
+            return total
+        time.sleep(poll)
+
+
 if __name__ == "__main__":
-    print(json.dumps({"locked": run(HOME / "sent.sqlite3", ind1_status.JOURNAL, HOME / "orderbook_research.sqlite3")}))
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--watch", type=float, default=0.0, help="poll up to this many seconds for the current opening")
+    args = ap.parse_args()
+    n = watch(args.watch) if args.watch > 0 else run(HOME / "sent.sqlite3", ind1_status.JOURNAL, HOME / "orderbook_research.sqlite3")
+    print(json.dumps({"locked": n}))

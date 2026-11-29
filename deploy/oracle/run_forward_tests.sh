@@ -198,6 +198,11 @@ if [[ -f $SHADOW/scripts/shadow_lock_report.py ]]; then
   ( cd "$SHADOW" && nice -n 19 timeout 300 /home/opc/dual-ai-alerts/research-venv/bin/python scripts/shadow_lock_report.py > "$OUT/shadow.last" 2> "$OUT/shadow.err" )
   rc=$?; if (( rc == 0 )); then record shadow OK; else record shadow "shadow_lock_report exit $rc"; fi
 fi
+# FX2 (v2 liquidity inputs substituted into AI #1, research only); scores nothing until v2 values are frozen.
+if [[ -f $SHADOW/scripts/fx2_status.py && -f $SHADOW/research_artifacts/fx2/spec.json ]]; then
+  ( cd "$SHADOW" && nice -n 19 timeout 300 /home/opc/dual-ai-alerts/research-venv/bin/python scripts/fx2_status.py > "$OUT/fx2.last" 2> "$OUT/fx2.err" )
+  rc=$?; if (( rc == 0 )); then record fx2 OK; else record fx2 "fx2_status exit $rc"; fi
+fi
 # Keep no more than the export just used: each is tens of MB and is re-created on every run.
 [[ -n $dump ]] && rm -f "$dump"
 find "$OUT" -name 'journal_dump-*.json' -mmin +60 -delete 2>/dev/null

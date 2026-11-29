@@ -15,6 +15,14 @@ from .model import number, timestamp
 
 
 HORIZONS = (0.5, 1, 5, 15, 30, 60, 180, 300, 900, 1800, 3600, 14400, 86400)
+# Repaired liquidity withdrawal (v2, research/shadow only; the original v1 feature and every live model input are
+# unchanged). v1 divides by whatever depth the primary source supplies; the Coinbase stream supplies only the
+# best bid/ask sizes (one level), which swing from ~0.0001 to several BTC, so 1 - depth_now/depth_start reaches
+# -230,376 live. v2 uses only multi-level depth of one consistent level count within the window, requires a
+# minimum starting depth and a fresh last observation, and is bounded to [-1, 1].
+WITHDRAWAL_V2_MIN_LEVELS = 10
+WITHDRAWAL_V2_MIN_DEPTH = 1.0          # same units as the supplied depth (BTC for BTC books)
+WITHDRAWAL_V2_DEPTH_SOURCE = "Kraken BTC/USD stream"   # 20-level book; used when the primary has no multi-level depth
 WINDOW_LABELS = (
     "500ms",
     "1s",
@@ -73,6 +81,11 @@ class _Bin:
     depth_at: float | None = None
     imbalance: float | None = None
     latest_event_at: float | None = None
+    ml_levels: int | None = None           # multi-level depth only (v2): level count, first/last value, time
+    ml_first_depth: float | None = None
+    ml_depth: float | None = None
+    ml_depth_at: float | None = None
+    ml_mixed: bool = False
 
     def add(self, item):
         when, price = item["received"], item["price"]
@@ -109,6 +122,26 @@ class _Bin:
             self.depth = item["depth"]
             self.depth_at = when
             self.imbalance = item["imbalance"]
+            levels = item.get("depth_levels")
+            if type(levels) is int and levels >= WITHDRAWAL_V2_MIN_LEVELS:
+                if self.ml_levels is None:
+                    self.ml_levels, self.ml_first_depth = levels, item["depth"]
+                elif levels != self.ml_levels:
+                    self.ml_mixed = True
+                self.ml_depth, self.ml_depth_at = item["depth"], when
+
+
+def withdrawal_v2(rows, cutoff):
+    """1 - last/first multi-level depth in the window, or None. Requires one consistent level count across the
+    window (never mixes one-level and 20-level depth), a first depth >= WITHDRAWAL_V2_MIN_DEPTH, and a last
+    multi-level observation <= 5 s old; bounded to [-1, 1]."""
+    ml = [b for b in rows if b.ml_levels is not None]
+    if not ml or any(b.ml_mixed or b.ml_levels != ml[0].ml_levels for b in ml):
+        return None
+    first, last = ml[0].ml_first_depth, ml[-1].ml_depth
+    if first is None or last is None or first < WITHDRAWAL_V2_MIN_DEPTH or cutoff - ml[-1].ml_depth_at > 5:
+        return None
+    return max(-1.0, min(1.0, 1 - last / first))
 
 
 class _Source:
@@ -244,6 +277,7 @@ class MarketIntelligence:
             kind=kind,
             volume=volume,
             aggressor=aggressor,
+            depth_levels=_metadata.get("depth_levels") if depth is not None else None,
         )
         with self.lock:
             if source not in self.sources:
@@ -419,6 +453,7 @@ class MarketIntelligence:
             "liquidity_withdrawal_fraction": (1 - depths[-1].depth / depths[0].first_depth)
             if depth_fresh and depths[0].first_depth > 0
             else None,
+            "liquidity_withdrawal_fraction_v2": withdrawal_v2(rows, cutoff),
             "price_impact_per_net_volume": (last - first) / (buy - sell)
             if volume is not None and known_direction == trades and abs(buy - sell) > 1e-12
             else None,
@@ -502,6 +537,24 @@ class MarketIntelligence:
                     result["feature_availability"][name] = (
                         "AVAILABLE_EXPERIMENTAL" if value is not None else windows[label]["reason"]
                     )
+        if primary_source is not None:
+            # v2 (shadow): from the primary source if it supplies consistent multi-level depth, else from the
+            # 20-level Kraken book. Names end in _v2, so no existing model input (matched by name) changes.
+            for label in WINDOW_LABELS:
+                name = "micro_" + label + "_liquidity_withdrawal_fraction_v2"
+                value, used = None, None
+                for src in (primary_source, WITHDRAWAL_V2_DEPTH_SOURCE):
+                    window = ((result["sources"].get(src) or {}).get("windows") or {}).get(label) or {}
+                    if result["sources"].get(src, {}).get("status") == "LIVE" and window.get("status") == "READY":
+                        value = (window.get("features") or {}).get("liquidity_withdrawal_fraction_v2")
+                        if value is not None:
+                            used = src
+                            break
+                result["candidate_features"][name] = value
+                result["feature_availability"][name] = (
+                    f"AVAILABLE_EXPERIMENTAL_V2 depth source: {used}" if value is not None
+                    else "UNAVAILABLE: no fresh, consistent multi-level depth"
+                )
         if candles is not None:
             result["closed_candle_context"] = technical_context(candles, now)
         return result

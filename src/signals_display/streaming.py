@@ -396,6 +396,7 @@ class StreamHub:
                             "ask": ask,
                             "bid_depth": float(sum(book.bids[p] for p in bids)),
                             "ask_depth": float(sum(book.asks[p] for p in asks)),
+                            "depth_levels": min(len(bids), len(asks)),
                             "volume": None,
                             "aggressor": None,
                             "event_at": book.at.isoformat(),

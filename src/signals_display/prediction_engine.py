@@ -570,8 +570,20 @@ def _opening_features(history, points, market, day, basis, opened, frozen_contex
         name: (float(value) if type(value) in (float, int) and math.isfinite(value) else None)
         for name, value in values.items()
     }
+    # Shadow-only repaired liquidity withdrawal (v2): frozen beside, never inside, `values`, so no model input,
+    # probability or learning candidate changes. Taken from the same as-of-opening context (rejected above if any
+    # of its inputs post-date the opening).
+    shadow_values = {}
+    if frozen_context:
+        for label in ("5s", "15s", "30s", "1m"):
+            name = f"micro_{label}_liquidity_withdrawal_fraction_v2"
+            value = (frozen_context.get("candidate_features") or {}).get(name)
+            if type(value) in (float, int) and math.isfinite(value):
+                shadow_values[name] = float(value)
     return {
         "version": "opening-asof-features-v2",
+        "shadow_values": shadow_values,
+        "shadow_note": "Repaired v2 withdrawal (consistent multi-level depth, bounded); research only, not a model input",
         "stream_computation": "full-window-v1",   # L13 provenance stamp; metadata only
         "status": "FROZEN_AS_OF_OPENING",
         "cutoff": opened.isoformat(),

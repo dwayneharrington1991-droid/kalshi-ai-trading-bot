@@ -244,6 +244,10 @@ def test_previously_valid_openings_are_computed_exactly_as_before(tmp_path):
     assert approved["up"] is not None
     assert "stream_computation" not in approved["frozen_features"]
     assert current["frozen_features"].pop("stream_computation") == "full-window-v1"
+    # Additive shadow-only metadata (repaired v2 withdrawal): never part of `values`, so the opening is unchanged.
+    shadow = current["frozen_features"].pop("shadow_values")
+    current["frozen_features"].pop("shadow_note")
+    assert isinstance(shadow, dict) and not set(shadow) & set(current["frozen_features"]["values"])
     assert current == approved
 
 

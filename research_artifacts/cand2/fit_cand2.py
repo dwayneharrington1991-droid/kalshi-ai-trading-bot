@@ -6,7 +6,6 @@ import numpy as np
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.linear_model import LogisticRegression
 
-OUT = sys.argv[1]
 FIT_FROM, FIT_TO = "2026-11-27T12:45:00+00:00", "2026-11-29T03:00:00+00:00"
 BTC = ["micro_1m_return_fraction", "return_3m", "return_5m", "return_15m", "bollinger_z", "vwap_deviation",
        "advanced_1m_wilder_rsi14", "advanced_15m_wilder_rsi14", "volatility_24h", "distance_scaled",
@@ -35,6 +34,7 @@ def flow_at(db, opens_ts):
 
 if __name__ == "__main__":
     from datetime import datetime
+    OUT = sys.argv[1]
     a = sqlite3.connect("file:/home/opc/dual-ai-alerts/sent.sqlite3?mode=ro", uri=True)
     j = sqlite3.connect("file:/home/opc/kalshi-preview-upgrade/logs/upgraded-live-8768.db?mode=ro", uri=True, timeout=5)
     f = sqlite3.connect("file:/home/opc/dual-ai-alerts/orderbook_research.sqlite3?mode=ro", uri=True, timeout=5)

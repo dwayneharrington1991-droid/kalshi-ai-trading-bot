@@ -34,3 +34,11 @@ def test_cal1_is_monotone_and_close_to_identity():
     m = c2.load_models()
     ps = [c2.cal1(m, p) for p in (0.3, 0.45, 0.5, 0.55, 0.7)]
     assert ps == sorted(ps) and all(abs(a - b) < 0.05 for a, b in zip(ps, (0.3, 0.45, 0.5, 0.55, 0.7)))
+
+
+def test_scorer_imports_without_command_line_arguments(monkeypatch):
+    import importlib
+    monkeypatch.setattr(sys, "argv", ["cand2_status.py"])
+    import fit_cand2
+    importlib.reload(fit_cand2)                       # must not read sys.argv at import time
+    assert fit_cand2.BTC and fit_cand2.FLOW

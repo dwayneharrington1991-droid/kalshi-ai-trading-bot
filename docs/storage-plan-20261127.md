@@ -86,3 +86,12 @@ prediction, settlement or research records.
 3. Boot volume -> **Edit** -> size **200 GB** (online; no reboot) -> Save. Wait until the volume shows Available.
 4. Tell me it is done; I then run on the server: `sudo dd iflag=direct if=/dev/sda of=/dev/null count=1` (rescan
    trigger), `sudo /usr/libexec/oci-growfs -y`, and verify with `df -h /` (expect about +50 GB on `/`).
+
+## Update 2026-11-29 01:00 UTC
+- Measured after the Kraken fix: 11.17 GB free, about 3.2 GB/day (includes the collector's new raw-trade log,
+  ~0.1 GB/day). About 3.5 days to full: the boot-volume expansion above is still the urgent action.
+- Next lever, measured on 200 consecutive ticks of one market (indexed read): `candidate_features.values` is 22.0 KB
+  per row with 536 features; only 61-133 change per tick (median 77) and 372 never changed. Lossless delta storage
+  (a full keyframe every N rows plus only the changed features) would average ~4.4 KB, cutting `predictions` from
+  ~1.8 to ~0.45 GB/day (total ~1.6 GB/day). It touches every stored-row reader of the learning evidence, so it needs
+  a reader-by-reader reconstruction proof (bit-identical rebuilt rows) before deployment. Not done yet.

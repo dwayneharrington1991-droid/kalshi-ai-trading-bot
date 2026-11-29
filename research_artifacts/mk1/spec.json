@@ -1,0 +1,18 @@
+{
+ "name": "MK1 — market-relative and error-pattern hypotheses (research only, no trading)",
+ "registered_at": "2026-11-29T01:45:00Z",
+ "prospective_start": "2026-11-29T02:00:00Z",
+ "decision_after": {"min_trades_per_rule": 60, "or_by": "2026-12-13T02:00:00Z"},
+ "costs": "ask of the called side at or before the decision + quadratic Kalshi taker fee ceil(0.07*m*P*(1-P)) + 0.01 slippage",
+ "rules": {
+  "H1_combined_edge_08": "COMBINED P(UP): call UP if P - (up_ask+fee) >= 0.08, DOWN if (1-P) - (down_ask+fee) >= 0.08",
+  "H1_ai2_edge_08": "AI #2 P(UP), same 0.08 rule",
+  "H2_combined_skip_europe": "existing COMBINED call, abstaining on markets opening 08:00-13:59 UTC",
+  "H3_minute6_defer_to_market": "MINUTE-6 call only when the Kalshi ask of the called side is >= 0.50 (never against the market)",
+  "baseline_combined": "existing COMBINED call (reference)",
+  "baseline_minute6": "existing MINUTE-6 call (reference)"
+ },
+ "pass_rule": "A rule shows value only if its net per contract after costs has a 95% CI entirely above 0, with at least 60 trades, AND (for H2/H3) its accuracy beats the reference line's on the same markets. Exploratory; Bonferroni note: 4 hypotheses.",
+ "data": "alert ledger (locked calls, official outcomes7) + journal opening_quote_snapshots (last quote at/before the call) + minute6 lock quotes. Only markets opening at or after prospective_start are scored. Nothing is fitted.",
+ "note": "Hypotheses came from the 2026-11-29 diagnostic on Nov 22-28 markets; that data is never used to score them. No live call changes; no promotion without explicit approval."
+}

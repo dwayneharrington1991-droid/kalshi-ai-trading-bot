@@ -53,7 +53,8 @@ def test_writer_stores_only_updated_products_with_receipt_times(tmp_path):
     st = svc.State()
     st.apply([("ETH-USD", 3000.0, 2999.9, 3000.1, T0 - .2, T0), ("ETH-USD", 3001.0, None, None, T0 + .1, T0 + .3)])
     st.coverage.append(("START", T0 - 10))
-    assert svc.flush(db, st, int(T0)) == 1 and svc.flush(db, st, int(T0) + 1) == 0
+    assert svc.flush(db, st, int(T0) - 1) == 1 and svc.flush(db, st, int(T0)) == 0
+    assert db.execute("SELECT ts FROM cross_seconds").fetchone()[0] == int(T0 + .3)       # receipt second
     assert db.execute("SELECT product, price, updates, received_ts FROM cross_seconds").fetchall() == [("ETH-USD", 3001.0, 2, T0 + .3)]
     assert db.execute("SELECT event FROM cross_coverage").fetchall() == [("START",)]
 

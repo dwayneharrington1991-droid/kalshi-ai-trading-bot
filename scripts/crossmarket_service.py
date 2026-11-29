@@ -50,7 +50,9 @@ def open_db(path=DB):
 
 
 def flush(db, st, second):
-    rows = [(second, p, *v) for p, v in st.pending.items()]
+    # Label each row by the second its last update was RECEIVED (not the flush second), so ts never precedes
+    # receipt; received_ts stays the authoritative cutoff field for readers.
+    rows = [(int(v[4]), p, *v) for p, v in st.pending.items()]
     st.pending = {}
     if rows:
         db.executemany("INSERT OR REPLACE INTO cross_seconds VALUES(?,?,?,?,?,?,?,?)", rows)

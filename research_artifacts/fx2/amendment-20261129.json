@@ -1,0 +1,7 @@
+{
+ "amends": "research_artifacts/fx2/spec.json (registered 2026-11-29T17:36Z)",
+ "recorded_at": "2026-11-29T18:30:00Z",
+ "change": "The v2 feature producer also rejects non-finite, non-positive last, and future-dated (receipt after cutoff) multi-level depth (Codex 4a55849, here 8bf8f06). These inputs could only produce invalid values; valid inputs give identical v2 values.",
+ "why_allowed": "Recorded before any FX2 market was eligible: v2 values are not yet served in production (deploy blocked by the disk gate), so no FX2 record exists and no FX2 result has been seen. spec.json itself is unchanged.",
+ "effect_on_start": "FX2 still scores only markets whose frozen record carries v2 values produced by code that includes this guard."
+}

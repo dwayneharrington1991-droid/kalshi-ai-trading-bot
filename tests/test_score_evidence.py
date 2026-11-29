@@ -115,3 +115,35 @@ def test_independent_five_call_audit_keeps_targets_and_cutoffs_separate():
     assert scored["models"]["MINUTE-6 FINAL"]["correct"] == 1
     assert all(cell["eligible"] == 1 for cell in scored["models"].values())
     db.close()
+
+
+def test_input_receipts_after_the_reference_cutoff_but_before_the_open_stay_opening_live():
+    # Live case (18:00 lock): reference cutoff 17:59:59.921, another source received 17:59:59.968, both pre-open.
+    lock = {"opens_at": stamp(0), "closes_at": stamp(900), "recorded_at": stamp(10.7),
+            "timing": {"ai1_input_cutoff": stamp(-0.079), "ai1_max_input_received_at": stamp(-0.032),
+                       "inference_started_at": stamp(10.7), "ai1_generated_at": stamp(2.6), "flow_cutoff": stamp(0),
+                       "flow_last_row_at": {"coinbase": stamp(-1), "kraken": stamp(-1)}}}
+    assert classify(lock) == "OPENING_LIVE"
+
+
+def test_kalshi_receipt_timed_tier_when_the_exchange_clock_is_never_recorded(tmp_path):
+    ledger, quotes, locks = (tmp_path / name for name in ("ledger", "quotes", "locks"))
+    with sqlite3.connect(ledger) as db:
+        _ledger(db)
+    with sqlite3.connect(quotes) as db:
+        db.execute("CREATE TABLE btc_engine_opening(mode,ticker,payload)")
+        db.execute("CREATE TABLE opening_quote_snapshots(mode,ticker,observed_at,opens_at,quote_event_time,up_bid,up_ask,payload)")
+        for observed, recorded, bid, ask in ((1, 1.1, .52, .53), (3, 3.1, .9, .95)):          # 3 s: after the call
+            db.execute("INSERT INTO opening_quote_snapshots VALUES ('PUBLIC MARKET DATA','X',?,?,NULL,?,?,?)",
+                       (stamp(observed), stamp(0), bid, ask,
+                        json.dumps({"received_at": stamp(observed), "recorded_at": stamp(recorded)})))
+    locks.write_text(json.dumps({"ticker": "X", "opens_at": stamp(0), "closes_at": stamp(900), "recorded_at": stamp(5),
+                                 "ai1_recorded_p_up": .5, "timing": {"inference_started_at": stamp(5),
+                                 "ai1_input_cutoff": stamp(-.1), "ai1_max_input_received_at": stamp(-.1),
+                                 "ai1_generated_at": stamp(2)}, "candidates": {"GBX1": {"p_up": .6}}}) + "\n")
+    value = report(ledger, quotes, locks, (OPEN, OPEN + timedelta(minutes=15)))
+    live = value["OPENING_LIVE"]
+    assert live["kalshi"]["coverage"] == 0                                     # strict tier: no exchange clock
+    rt = live["kalshi_receipt_timed"]
+    assert rt["kalshi"]["coverage"] == 1 and rt["kalshi"]["freshness_s_max"] == 1.0
+    assert rt["candidates"]["GBX1"]["kalshi"]["brier"] == pytest.approx((.525 - 1) ** 2)

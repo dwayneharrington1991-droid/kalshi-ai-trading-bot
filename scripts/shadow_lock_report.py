@@ -113,7 +113,9 @@ def classify(lock, journal_meta=None):
     if cutoff is None or cutoff > opens:
         return "INVALID_TIMING"
     for field, upper in (("inference_started_at", rec), ("ai1_generated_at", rec),
-                         ("ai1_max_input_received_at", cutoff), ("flow_cutoff", opens)):
+                         ("ai1_max_input_received_at", opens), ("flow_cutoff", opens)):
+        # max input receipt is bounded by the OPENING (AI #1's data_cutoff); input_data_cutoff is only the
+        # reference-price receipt and other sources may legitimately arrive after it, still before the open.
         if timing.get(field) is not None:
             stamp = _ts(timing[field])
             if stamp is None or stamp > upper:
@@ -156,8 +158,10 @@ def journal_meta(j, ticker):
     return {"ai1_generated_at": p.get("generated_at"), "ai1_input_cutoff": p.get("input_data_cutoff")}
 
 
-def journal_quotes(j, ticker, opens, cutoff):
-    """Only archived quotes with original event, receipt and persistence clocks."""
+def journal_quotes(j, ticker, opens, cutoff, require_exchange_clock=True):
+    """Only archived quotes with original receipt and persistence clocks in order at/before the cutoff. The strict tier
+    also requires Kalshi's own event clock; the journal never records one for opening snapshots (REST order book), so
+    the receipt-timed tier (event clock absent, receipt == observation <= persistence <= cutoff) is reported apart."""
     bound, opening = _ts(cutoff), _ts(opens)
     if bound is None or opening is None:
         return
@@ -172,6 +176,8 @@ def journal_quotes(j, ticker, opens, cutoff):
             receipt, persisted = _ts(evidence["received_at"]), _ts(evidence["recorded_at"])
         except (TypeError, ValueError, KeyError):
             continue
+        if exchange is None and not require_exchange_clock:
+            exchange = observed
         if (_ts(opened) == opening and receipt == observed and None not in (exchange, observed, persisted)
                 and start <= exchange <= observed <= persisted <= bound
                 and valid_p(bid) and valid_p(ask) and bid <= ask):
@@ -244,7 +250,7 @@ def report(alerts, journal=JOURNAL, locks_path=LOCKS, window=None):
 def _report(j, verified, locks_path, window):
     outcome = {t: row[1] for t, row in verified.items()}
     locks = first_locks(locks_path)
-    by_class, kalshi = {c: [] for c in CLASSES}, {}
+    by_class, kalshi, kalshi_rt = {c: [] for c in CLASSES}, {}, {}
     strict = Counter()
     exact = []
     seen_scoped = set()
@@ -288,13 +294,18 @@ def _report(j, verified, locks_path, window):
             at, recorded = _ts(cutoff), _ts(r.get("recorded_at"))
             if at is not None and verified[ticker][0] <= at <= recorded:
                 kalshi[ticker] = kalshi_at(journal_quotes(j, ticker, r["opens_at"], cutoff), cutoff)
+                kalshi_rt[ticker] = kalshi_at(journal_quotes(j, ticker, r["opens_at"], cutoff, False), cutoff)
     res = {"opening_window_s": OPENING_WINDOW_S, "kalshi_max_age_s": KALSHI_MAX_AGE_S, "threshold": THRESHOLD,
            "first_locks": len(locks), "class_counts": {c: len(v) for c, v in by_class.items()},
            "strict_timing_counts": dict(strict), "proven_at_open": score_class(exact, outcome, kalshi),
            "registered_settled_opportunities": len(verified) if window is not None else None,
            "missing_settled_locks": len(verified) - len(seen_scoped) if window is not None else None}
     for cls in ("OPENING_LIVE", "DELAYED_FROZEN"):
-        res[cls] = score_class([r for r in by_class[cls] if r.get("ticker") in outcome], outcome, kalshi)
+        rows = [r for r in by_class[cls] if r.get("ticker") in outcome]
+        res[cls] = score_class(rows, outcome, kalshi)
+        rt = score_class(rows, outcome, kalshi_rt)
+        res[cls]["kalshi_receipt_timed"] = {"kalshi": rt["kalshi"], "candidates": {
+            n: v.get("kalshi_benchmark") for n, v in rt["candidates"].items()}}
     return res
 
 

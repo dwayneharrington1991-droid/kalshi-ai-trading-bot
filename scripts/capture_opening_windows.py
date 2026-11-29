@@ -43,7 +43,7 @@ def window_row(flow, ticker, opens, closes, now):
     last_start = max((c for c in cov if c["event"] == "START"), key=lambda c: c["at"], default=None)
     ended_after = [c for c in cov if c["event"] == "END" and last_start and c["at"] > last_start["at"]]
     covered = bool(last_start) and not ended_after and \
-        datetime.fromisoformat(last_start["at"]).timestamp() <= o - WINDOW_S
+        datetime.fromisoformat(last_start["at"]).timestamp() <= o - WINDOW_S - WARMUP_S
     flags = [] if covered else ["TRADE_CHANNEL_NOT_CONTINUOUSLY_COVERED"]
     if not ticks:
         flags.append("NO_TRADES_IN_WINDOW")

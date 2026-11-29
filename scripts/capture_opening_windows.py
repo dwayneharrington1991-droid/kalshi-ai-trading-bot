@@ -1,7 +1,7 @@
 """Private capture of the 180 s of raw Coinbase BTC-USD executions before each opening (research only).
 
 The collector keeps raw trades for 7 days only. This preserves, per READY opening, every Coinbase trade received in
-(opens - 180 s, opens] with its immutable trade ID, exchange event time and collector receipt time, plus the
+[opens - 182 s, opens) with its immutable trade ID, exchange event time and collector receipt time, plus the
 trade-channel START/END coverage events inside the window, so an opening-sequence study
 (docs/opening-sequence-research.md) can be fed later. Labels are NOT written here: they are joined from the official
 outcomes at export time, after settlement. Rows are appended (gzip members, one per day file) and never rewritten.
@@ -17,8 +17,9 @@ from pathlib import Path
 HOME = Path.home() / "dual-ai-alerts"
 OUT = HOME / "private" / "opening_windows"
 WINDOW_S = 180
+WARMUP_S = 2  # the first grid timestamp may use a receipt up to two seconds earlier
 LOOKBACK_S = 1800
-SCHEMA = "opening-window-capture-v1"
+SCHEMA = "opening-window-capture-v2"
 
 
 def captured(out_dir=OUT):
@@ -35,8 +36,8 @@ def window_row(flow, ticker, opens, closes, now):
               "received_at": datetime.fromtimestamp(rts, timezone.utc).isoformat(), "side": side, "size": size}
              for tid, raw, ets, rts, side, size, price in flow.execute(
                  "SELECT trade_id, event_at_raw, event_ts, received_ts, side, size, price FROM trades "
-                 "WHERE venue='coinbase' AND received_ts>? AND received_ts<=? ORDER BY received_ts, trade_id",
-                 (o - WINDOW_S, o))]
+                 "WHERE venue='coinbase' AND received_ts>=? AND received_ts<? ORDER BY received_ts, trade_id",
+                 (o - WINDOW_S - WARMUP_S, o))]
     cov = [{"event": e, "at": datetime.fromtimestamp(t, timezone.utc).isoformat()}
            for e, t in flow.execute("SELECT event, at FROM trade_coverage WHERE venue='coinbase' AND at<=? ORDER BY at", (o,))]
     last_start = max((c for c in cov if c["event"] == "START"), key=lambda c: c["at"], default=None)
@@ -47,7 +48,7 @@ def window_row(flow, ticker, opens, closes, now):
     if not ticks:
         flags.append("NO_TRADES_IN_WINDOW")
     return {"schema": SCHEMA, "market_id": ticker, "opens_at": opens, "closes_at": closes, "target": "opening_final",
-            "window_s": WINDOW_S, "captured_at": now.isoformat(),
+            "window_s": WINDOW_S, "warmup_s": WARMUP_S, "captured_at": now.isoformat(),
             "coinbase_spot": {"venue": "coinbase", "product": "BTC-USD", "ticks": ticks},
             "coverage_events_up_to_open": cov[-10:], "missing_flags": flags,
             "provenance": "orderbook_research.sqlite3 trades (receipt-time window, immutable trade_id); "

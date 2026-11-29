@@ -7,9 +7,20 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts")); sys.path.insert(0, str(ROOT / "research_artifacts" / "cand2"))
-pytest.importorskip("sklearn")
+sklearn = pytest.importorskip("sklearn")
 import cand2_status as c2  # noqa: E402
 
+needs_fit_version = pytest.mark.skipif(sklearn.__version__ != c2.FIT_SKLEARN,
+                                       reason="frozen models are loaded only with the scikit-learn version that fitted them")
+
+
+def test_artifact_hash_and_feature_list_without_unpickling():
+    import hashlib
+    assert hashlib.sha256((c2.ART / "cand2_models.pkl").read_bytes()).hexdigest() == c2.SPEC["models_sha256"]
+    assert len(c2.BTC) == 11 and len(c2.FLOW) == 10
+
+
+@needs_fit_version
 
 def test_artifacts_are_hash_pinned_and_btc_only():
     models = c2.load_models()
@@ -18,6 +29,7 @@ def test_artifacts_are_hash_pinned_and_btc_only():
     assert models["gbx1"].n_features_in_ == len(feats)
 
 
+@needs_fit_version
 def test_cal1_is_monotone_and_close_to_identity():
     m = c2.load_models()
     ps = [c2.cal1(m, p) for p in (0.3, 0.45, 0.5, 0.55, 0.7)]

@@ -26,11 +26,17 @@ QUOTE_SQL = ("SELECT up_bid, up_ask FROM opening_quote_snapshots WHERE mode=? AN
              "ORDER BY observed_at DESC LIMIT 1")
 
 
+FIT_SKLEARN = "1.9.1"      # version that fitted and pickled the frozen models (Oracle research venv)
+
+
 def load_models(path=ART / "cand2_models.pkl"):
     import hashlib
+    import sklearn
     blob = path.read_bytes()
     if hashlib.sha256(blob).hexdigest() != SPEC["models_sha256"]:
         raise SystemExit("refused: frozen model file does not match the registered hash")
+    if sklearn.__version__ != FIT_SKLEARN:
+        raise SystemExit(f"refused: scikit-learn {sklearn.__version__} != {FIT_SKLEARN} that fitted the frozen models")
     return pickle.loads(blob)
 
 

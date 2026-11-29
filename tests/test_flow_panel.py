@@ -82,3 +82,10 @@ def test_gaps_and_stale_data_show_unavailable_never_zero_but_a_verified_quiet_ma
     assert r["fc-buy"] == "UNAVAILABLE"
     r = _run(_snap({"60s": _w(0.0, 0.0, trades=0)}, {}))
     assert r["fc-buy"] == "0.0000 BTC" and r["fc-label"] == "QUIET — no trades in this window"
+
+
+def test_ipad_home_screen_touch_and_safari_resume_support():
+    assert 'name="apple-mobile-web-app-capable" content="yes"' in HTML and "viewport-fit=cover" in HTML
+    assert "@media (pointer:coarse)" in HTML and "min-height:44px" in HTML          # touch-sized controls
+    assert "@media (min-width:1101px) and (max-width:1400px){#ai-three-lines{margin-top:96px}}" in HTML
+    assert "e.persisted" in HTML and "addEventListener('online'" in HTML              # resume after suspension

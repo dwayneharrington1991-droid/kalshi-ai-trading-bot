@@ -1,0 +1,74 @@
+"""Private capture of the 180 s of raw Coinbase BTC-USD executions before each opening (research only).
+
+The collector keeps raw trades for 7 days only. This preserves, per READY opening, every Coinbase trade received in
+(opens - 180 s, opens] with its immutable trade ID, exchange event time and collector receipt time, plus the
+trade-channel START/END coverage events inside the window, so an opening-sequence study
+(docs/opening-sequence-research.md) can be fed later. Labels are NOT written here: they are joined from the official
+outcomes at export time, after settlement. Rows are appended (gzip members, one per day file) and never rewritten.
+
+Output stays private on the server: ~/dual-ai-alerts/private/opening_windows/YYYYMMDD.jsonl.gz
+"""
+import gzip
+import json
+import sqlite3
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+HOME = Path.home() / "dual-ai-alerts"
+OUT = HOME / "private" / "opening_windows"
+WINDOW_S = 180
+LOOKBACK_S = 1800
+SCHEMA = "opening-window-capture-v1"
+
+
+def captured(out_dir=OUT):
+    done = set()
+    for p in sorted(out_dir.glob("*.jsonl.gz")) if out_dir.exists() else []:
+        with gzip.open(p, "rt") as fh:
+            done.update(json.loads(line)["market_id"] for line in fh if line.strip())
+    return done
+
+
+def window_row(flow, ticker, opens, closes, now):
+    o = datetime.fromisoformat(opens).timestamp()
+    ticks = [{"event_id": tid, "price": price, "event_at": raw, "event_ts": ets,
+              "received_at": datetime.fromtimestamp(rts, timezone.utc).isoformat(), "side": side, "size": size}
+             for tid, raw, ets, rts, side, size, price in flow.execute(
+                 "SELECT trade_id, event_at_raw, event_ts, received_ts, side, size, price FROM trades "
+                 "WHERE venue='coinbase' AND received_ts>? AND received_ts<=? ORDER BY received_ts, trade_id",
+                 (o - WINDOW_S, o))]
+    cov = [{"event": e, "at": datetime.fromtimestamp(t, timezone.utc).isoformat()}
+           for e, t in flow.execute("SELECT event, at FROM trade_coverage WHERE venue='coinbase' AND at<=? ORDER BY at", (o,))]
+    last_start = max((c for c in cov if c["event"] == "START"), key=lambda c: c["at"], default=None)
+    ended_after = [c for c in cov if c["event"] == "END" and last_start and c["at"] > last_start["at"]]
+    covered = bool(last_start) and not ended_after and \
+        datetime.fromisoformat(last_start["at"]).timestamp() <= o - WINDOW_S
+    flags = [] if covered else ["TRADE_CHANNEL_NOT_CONTINUOUSLY_COVERED"]
+    if not ticks:
+        flags.append("NO_TRADES_IN_WINDOW")
+    return {"schema": SCHEMA, "market_id": ticker, "opens_at": opens, "closes_at": closes, "target": "opening_final",
+            "window_s": WINDOW_S, "captured_at": now.isoformat(),
+            "coinbase_spot": {"venue": "coinbase", "product": "BTC-USD", "ticks": ticks},
+            "coverage_events_up_to_open": cov[-10:], "missing_flags": flags,
+            "provenance": "orderbook_research.sqlite3 trades (receipt-time window, immutable trade_id); "
+                          "event_at is the exchange timestamp as received; label joined after settlement"}
+
+
+def run(alerts, flowdb, now=None, out_dir=OUT):
+    now = now or datetime.now(timezone.utc)
+    a = sqlite3.connect(f"file:{alerts}?mode=ro", uri=True)
+    f = sqlite3.connect(f"file:{flowdb}?mode=ro", uri=True, timeout=5)
+    done = captured(out_dir)
+    rows = [window_row(f, t, o, c, now) for t, o, c in a.execute(
+        "SELECT ticker, opens_at, closes_at FROM openings WHERE kind='READY' AND opens_at>=? AND opens_at<=?",
+        ((now - timedelta(seconds=LOOKBACK_S)).isoformat(), (now - timedelta(seconds=5)).isoformat())) if t not in done]
+    if rows:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        with gzip.open(out_dir / f"{now:%Y%m%d}.jsonl.gz", "at") as fh:
+            for r in rows:
+                fh.write(json.dumps(r) + "\n")
+    return len(rows)
+
+
+if __name__ == "__main__":
+    print(json.dumps({"captured": run(HOME / "sent.sqlite3", HOME / "orderbook_research.sqlite3")}))

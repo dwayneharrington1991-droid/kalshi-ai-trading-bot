@@ -19,7 +19,8 @@ MODE = "PUBLIC MARKET DATA"
 # The ledger stores "+00:00" ISO strings; compare in that exact format ("Z" would sort after "+" and drop markets).
 START = datetime.fromisoformat(SPEC["prospective_start"].replace("Z", "+00:00")).isoformat()
 MARGIN, SLIP = 0.08, 0.01
-QUOTE_SQL = ("SELECT up_ask, down_ask, fee_multiplier FROM opening_quote_snapshots WHERE mode=? AND ticker=? "
+MIN_SIZE = 1.0          # contracts displayed at the ask; MINUTE-6 lock quotes carry no size (reported as a limitation)
+QUOTE_SQL = ("SELECT up_ask, down_ask, fee_multiplier, up_ask_size, down_ask_size, up_bid FROM opening_quote_snapshots WHERE mode=? AND ticker=? "
              "AND observed_at<=? ORDER BY observed_at DESC LIMIT 1")
 
 
@@ -64,6 +65,8 @@ def score(alerts, journal):
         raise SystemExit("refused: quote lookup is not indexed")
     out = {t: o for t, o in a.execute("SELECT ticker, outcome FROM outcomes7") if o in ("UP", "DOWN")}
     rules = {k: [] for k in SPEC["rules"]}
+    unfillable = {k: 0 for k in SPEC["rules"]}
+    calib = {"combined": [], "ai2": [], "kalshi_mid": []}
     markets = 0
     for t, opens, gen, comb, comb_p, ch_p in a.execute(
             "SELECT ticker, opens_at, generated_at, combined, combined_up, challenger_up FROM openings "
@@ -74,17 +77,27 @@ def score(alerts, journal):
         q = j.execute(QUOTE_SQL, (MODE, t, gen)).fetchone()
         if not q or None in q[:2]:
             continue
-        ua, da, m = q
+        ua, da, m, us, ds, ub = q
+        y = 1.0 if out[t] == "UP" else 0.0
+        if isinstance(comb_p, (int, float)) and isinstance(ch_p, (int, float)) and ub is not None:
+            calib["combined"].append((comb_p, y)); calib["ai2"].append((ch_p, y)); calib["kalshi_mid"].append(((ub + ua) / 2, y))
+
+        def add(key, d, ask):
+            size = us if d == "UP" else ds
+            if size is None or size < MIN_SIZE:            # displayed ask too thin to fill one contract
+                unfillable[key] += 1
+            else:
+                rules[key].append((d, ask, m, out[t]))
         if comb in ("UP", "DOWN"):
             ask = ua if comb == "UP" else da
-            rules["baseline_combined"].append((comb, ask, m, out[t]))
+            add("baseline_combined", comb, ask)
             if not europe(opens):
-                rules["H2_combined_skip_europe"].append((comb, ask, m, out[t]))
+                add("H2_combined_skip_europe", comb, ask)
         for key, p in (("H1_combined_edge_08", comb_p), ("H1_ai2_edge_08", ch_p)):
             if isinstance(p, (int, float)):
                 d, ask = edge_call(p, ua, da, m)
                 if d:
-                    rules[key].append((d, ask, m, out[t]))
+                    add(key, d, ask)
     for t, opens, d, ua, da in a.execute("SELECT ticker, opens_at, direction, up_ask, down_ask FROM minute6 "
                                          "WHERE opens_at>=? ORDER BY opens_at", (START,)):
         if t not in out or d not in ("UP", "DOWN") or ua is None or da is None:
@@ -93,7 +106,10 @@ def score(alerts, journal):
         rules["baseline_minute6"].append((d, ask, 1.0, out[t]))
         if ask >= 0.50:
             rules["H3_minute6_defer_to_market"].append((d, ask, 1.0, out[t]))
-    return markets, {k: summarise(v) for k, v in rules.items()}
+    results = {k: {**summarise(v), "unfillable_thin_ask": unfillable[k]} for k, v in rules.items()}
+    results["_calibration_brier"] = {k: (sum((p - yy) ** 2 for p, yy in v) / len(v) if v else None, len(v))
+                                     for k, v in calib.items()}
+    return markets, results
 
 
 def main():
@@ -106,7 +122,8 @@ def main():
     tmp = HOME / "mk1_status.json.tmp"
     tmp.write_text(json.dumps(status, indent=1))
     os.replace(tmp, HOME / "mk1_status.json")
-    print(json.dumps({k: (v["trades"], v["accuracy"] and round(v["accuracy"], 3)) for k, v in results.items()}))
+    print(json.dumps({k: (v["trades"], v["accuracy"] and round(v["accuracy"], 3)) for k, v in results.items()
+                      if not k.startswith("_")}))
 
 
 if __name__ == "__main__":

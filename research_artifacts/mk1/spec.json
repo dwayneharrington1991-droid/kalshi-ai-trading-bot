@@ -1,8 +1,11 @@
 {
- "name": "MK1 — market-relative and error-pattern hypotheses (research only, no trading)",
+ "name": "MK1 \u2014 market-relative and error-pattern hypotheses (research only, no trading)",
  "registered_at": "2026-11-29T01:45:00Z",
  "prospective_start": "2026-11-29T02:00:00Z",
- "decision_after": {"min_trades_per_rule": 60, "or_by": "2026-12-13T02:00:00Z"},
+ "decision_after": {
+  "min_trades_per_rule": 60,
+  "or_by": "2026-12-13T02:00:00Z"
+ },
  "costs": "ask of the called side at or before the decision + quadratic Kalshi taker fee ceil(0.07*m*P*(1-P)) + 0.01 slippage",
  "rules": {
   "H1_combined_edge_08": "COMBINED P(UP): call UP if P - (up_ask+fee) >= 0.08, DOWN if (1-P) - (down_ask+fee) >= 0.08",
@@ -14,5 +17,7 @@
  },
  "pass_rule": "A rule shows value only if its net per contract after costs has a 95% CI entirely above 0, with at least 60 trades, AND (for H2/H3) its accuracy beats the reference line's on the same markets. Exploratory; Bonferroni note: 4 hypotheses.",
  "data": "alert ledger (locked calls, official outcomes7) + journal opening_quote_snapshots (last quote at/before the call) + minute6 lock quotes. Only markets opening at or after prospective_start are scored. Nothing is fitted.",
- "note": "Hypotheses came from the 2026-11-29 diagnostic on Nov 22-28 markets; that data is never used to score them. No live call changes; no promotion without explicit approval."
+ "note": "Hypotheses came from the 2026-11-29 diagnostic on Nov 22-28 markets; that data is never used to score them. No live call changes; no promotion without explicit approval.",
+ "amended_at": "2026-11-29T01:45:00Z",
+ "amendment": "Before any market was scored: opening trades count only when >= 1 contract was displayed at the ask (others reported as unfillable); Brier of COMBINED, AI #2 and the Kalshi mid on the same markets is reported. MINUTE-6 lock quotes carry no size: H3 has no liquidity check (limitation)."
 }

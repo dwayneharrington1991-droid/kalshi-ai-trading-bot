@@ -192,6 +192,12 @@ if [[ -f $CAND2/scripts/feature_parity_8768.py ]]; then
   ( cd "$CAND2" && nice -n 19 ionice -c3 timeout 600 /home/opc/dual-ai-alerts/research-venv/bin/python scripts/feature_parity_8768.py > "$OUT/parity.last" 2> "$OUT/parity.err" )
   rc=$?; if (( rc == 0 )); then record parity OK; else record parity "feature_parity exit $rc"; fi
 fi
+# Shadow-lock prospective report (only locks recorded before each close count); pinned shadow_code.
+SHADOW=/home/opc/dual-ai-alerts/shadow_code
+if [[ -f $SHADOW/scripts/shadow_lock_report.py ]]; then
+  ( cd "$SHADOW" && nice -n 19 timeout 300 /home/opc/dual-ai-alerts/research-venv/bin/python scripts/shadow_lock_report.py > "$OUT/shadow.last" 2> "$OUT/shadow.err" )
+  rc=$?; if (( rc == 0 )); then record shadow OK; else record shadow "shadow_lock_report exit $rc"; fi
+fi
 # Keep no more than the export just used: each is tens of MB and is re-created on every run.
 [[ -n $dump ]] && rm -f "$dump"
 find "$OUT" -name 'journal_dump-*.json' -mmin +60 -delete 2>/dev/null

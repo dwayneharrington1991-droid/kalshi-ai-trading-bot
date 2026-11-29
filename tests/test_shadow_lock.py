@@ -24,3 +24,14 @@ def test_locked_tickers_reads_the_append_only_log(tmp_path):
     p.write_text(json.dumps({"ticker": "A"}) + "\n" + json.dumps({"ticker": "B"}) + "\n")
     assert sl.locked_tickers(p) == {"A", "B"}
     assert sl.locked_tickers(tmp_path / "missing.jsonl") == set()
+
+
+def test_report_counts_only_first_lock_recorded_before_close(tmp_path):
+    import shadow_lock_report as rep
+    p = tmp_path / "locks.jsonl"
+    rows = [{"ticker": "A", "recorded_at": "2026-11-29T07:16:00+00:00", "closes_at": "2026-11-29T07:30:00+00:00"},
+            {"ticker": "A", "recorded_at": "2026-11-29T07:18:00+00:00", "closes_at": "2026-11-29T07:30:00+00:00"},
+            {"ticker": "B", "recorded_at": "2026-11-29T07:31:00+00:00", "closes_at": "2026-11-29T07:30:00+00:00"}]
+    p.write_text("".join(json.dumps(r) + "\n" for r in rows))
+    locks, late = rep.valid_locks(p)
+    assert [r["ticker"] for r in locks] == ["A"] and locks[0]["recorded_at"].startswith("2026-11-29T07:16") and late == 1

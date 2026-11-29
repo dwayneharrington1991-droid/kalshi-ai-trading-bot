@@ -152,14 +152,21 @@ def test_fresh_capture_requires_disjoint_market_inventories_before_parsing_label
             "candidates": {"price_only": ["price.v"], "price_walls": ["price.v", "walls.v"],
                            "price_walls_trades": ["price.v", "walls.v", "trades.v"]},
             "isolated_capture": {"registered_at": "2026-12-03T00:00:00Z", "starts_at": "2026-12-05T00:00:00Z",
-                                 "protected_market_ids": {name: ["KX-" + name] for name in research.PROTECTED_PROGRAMS}}}
+                                 "protected_market_ids": {name: ["KX-" + name] for name in research.PROTECTED_PROGRAMS},
+                                 "protected_openings": {name: ["2026-12-05T01:00:00Z"]
+                                                        for name in research.PROTECTED_PROGRAMS}}}
     spec_path.write_text(json.dumps(spec))
     loaded = research._load_spec(spec_path)
-    records.write_text(json.dumps({"sample_id": "one", "target": "first6", "market_id": " kx-of1 ",
+    records.write_text(json.dumps({"sample_id": "one", "target": "first6", "market_id": " kx-of2 ",
                                    "decision_at": "2026-12-05T01:00:00Z"}))
     with pytest.raises(ValueError, match="belongs to a protected evaluation"):
         research.load_records(records, loaded)
-    spec["isolated_capture"]["protected_market_ids"].pop("V5")
+    records.write_text(json.dumps({"sample_id": "one", "target": "first6", "market_id": "different-format",
+                                   "decision_at": "2026-12-05T01:00:00Z",
+                                   "opens_at": "2026-12-04T18:00:00-07:00"}))
+    with pytest.raises(ValueError, match="opening belongs to a protected evaluation"):
+        research.load_records(records, loaded)
+    spec["isolated_capture"]["protected_market_ids"].pop("OF2")
     spec_path.write_text(json.dumps(spec))
     with pytest.raises(ValueError, match="protected market inventories"):
         research._load_spec(spec_path)

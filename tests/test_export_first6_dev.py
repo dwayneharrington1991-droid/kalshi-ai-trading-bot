@@ -11,6 +11,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 import export_first6_dev as ex  # noqa: E402
+import research_first6_price as price  # noqa: E402
 
 OPEN = datetime(2026, 11, 18, 12, 0, tzinfo=timezone.utc)
 
@@ -25,7 +26,8 @@ def _journal(path):
         s = o + 60 * i
         received = datetime.fromtimestamp(s + 61, timezone.utc).isoformat()
         db.execute("INSERT INTO btc_candles VALUES (?,?,?,?)",
-                   ("Coinbase", s, json.dumps({"open": "1", "high": "1", "low": "1", "close": str(60000 + i), "volume": "1"}),
+                   (ex.CANDLE_SOURCES[0], s, json.dumps({"open": "60000", "high": "60100", "low": "59900",
+                                                         "close": str(60000 + i), "volume": "1"}),
                     received))
     for k, sec in enumerate((-130, -60, -1, 0, 5)):          # -130 outside, 5 after the open: both excluded
         stamp = (OPEN + timedelta(seconds=sec)).isoformat()
@@ -62,3 +64,45 @@ def test_export_refuses_reserved_windows_and_existing_output(tmp_path):
     assert rows[0]["market_id"] == f"KXBTC15M@{OPEN.isoformat()}"
     with pytest.raises(SystemExit, match="already exists"):
         ex.export(tmp_path / "j.db", tmp_path / "o", since=OPEN, until=OPEN + timedelta(minutes=15))
+
+
+def test_export_ignores_other_sources_and_quarantines_conflicting_coinbase_bars(tmp_path):
+    path = tmp_path / "j.db"
+    _journal(path)
+    start = int(OPEN.timestamp()) - 60
+    with sqlite3.connect(path) as db:
+        receipt = (OPEN + timedelta(seconds=1)).isoformat()
+        data = json.dumps({"open": 1, "high": 1, "low": 1, "close": 1, "volume": 1})
+        db.execute("INSERT INTO btc_candles VALUES (?,?,?,?)", ("A unrelated exchange", start, data, receipt))
+        assert ex.candles_by_start(db, start, start)[start][2] == ex.CANDLE_SOURCES[0]
+        db.execute("INSERT INTO btc_candles VALUES (?,?,?,?)", (ex.CANDLE_SOURCES[1], start, data, receipt))
+        assert start not in ex.candles_by_start(db, start, start)
+        later = (OPEN + timedelta(seconds=2)).isoformat()
+        db.execute("UPDATE btc_candles SET first_received_at=? WHERE source=? AND start=?",
+                   (later, ex.CANDLE_SOURCES[1], start))
+        assert ex.candles_by_start(db, start, start)[start][1:] == (receipt, ex.CANDLE_SOURCES[0])
+
+
+def test_export_rounds_an_unaligned_start_forward_and_creates_private_directory(tmp_path):
+    path = tmp_path / "j.db"
+    _journal(path)
+    out = tmp_path / "o"
+    manifest = ex.export(path, out, since=OPEN + timedelta(seconds=1), until=OPEN + timedelta(minutes=30))
+    assert manifest["window"][0] == (OPEN + timedelta(minutes=15)).isoformat()
+    assert manifest["counts"]["markets"] == 1
+    assert out.stat().st_mode & 0o777 == 0o700
+
+
+def test_source_aware_export_is_accepted_by_price_research(tmp_path):
+    journal = tmp_path / "j?query.db"
+    _journal(journal)
+    before = price._digest(journal)
+    out = tmp_path / "o"
+    ex.export(journal, out, since=OPEN, until=OPEN + timedelta(minutes=15))
+    protected = tmp_path / "protected.json"
+    protected.write_text(json.dumps({key: [ex.FREEZE.isoformat()] for key in price.PROTECTED_PROGRAMS}))
+    [row] = price.load_export(out, price._digest(out / "MANIFEST.json"), protected, price._digest(protected))
+    assert row["y"] == 1
+    assert row["label_at"] == OPEN + timedelta(minutes=6, seconds=1)
+    assert row["features"]["return_1m"] > 0
+    assert price._digest(journal) == before

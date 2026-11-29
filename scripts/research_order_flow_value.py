@@ -47,7 +47,7 @@ DEVELOPMENT_END = datetime.fromisoformat("2026-11-20T06:00:00+00:00")
 TARGETS = {"opening_final": (0, 0, 900, "official_kalshi"),
            "first6": (0, 0, 360, "verified_btc_reference"),
            "minute6_final": (360, 367, 900, "official_kalshi")}
-PROTECTED_PROGRAMS = {"V3", "V4", "V5", "OF1"}
+PROTECTED_PROGRAMS = {"V1", "V2", "V3", "V4", "V5", "OF1", "OF2"}
 
 
 def _ts(value, field):
@@ -121,9 +121,17 @@ def _load_spec(path):
         if (not isinstance(inventories, dict) or set(inventories) != PROTECTED_PROGRAMS
                 or any(not isinstance(ids, list) or not ids or not all(isinstance(i, str) and i.strip() for i in ids)
                        for ids in inventories.values())):
-            raise ValueError("exact protected market inventories for V3, V4, V5 and OF1 are required")
+            raise ValueError("exact protected market inventories for V1–V5, OF1 and OF2 are required")
+        opening_inventories = capture.get("protected_openings")
+        if (not isinstance(opening_inventories, dict) or set(opening_inventories) != PROTECTED_PROGRAMS
+                or any(not isinstance(times, list) or not times for times in opening_inventories.values())):
+            raise ValueError("exact protected opening inventories for V1–V5, OF1 and OF2 are required")
+        openings = {_ts(time, "protected opening") for times in opening_inventories.values() for time in times}
+        if any(opening.timestamp() % 900 for opening in openings):
+            raise ValueError("protected openings must align to 15-minute boundaries")
         raw["isolated_capture_start"] = start
         raw["protected_ids"] = {i.strip().upper() for ids in inventories.values() for i in ids}
+        raw["protected_openings"] = openings
     if raw["prospective_start"] is not None:
         if raw["prospective_start"] < DEVELOPMENT_END or raw["eval_start"] < raw["prospective_start"]:
             raise ValueError("prospective_start must follow the development period and precede eval_start")
@@ -208,6 +216,8 @@ def load_records(path, spec):
                         raise ValueError("isolated capture requires a market ID")
                     if market.strip().upper() in spec["protected_ids"]:
                         raise ValueError("market belongs to a protected evaluation")
+                    if _ts(raw["opens_at"], "opens_at") in spec["protected_openings"]:
+                        raise ValueError("opening belongs to a protected evaluation")
                 elif decision >= DEVELOPMENT_END:
                     raise ValueError("record outside the documented development period")
                 label_at = _ts(raw["label_observed_at"], "label_observed_at")

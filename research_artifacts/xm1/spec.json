@@ -1,0 +1,11 @@
+{
+ "name": "XM1 - does cross-market context improve the BTC 15-minute opening call? (research only; BTC predictions only)",
+ "registered_at": "2026-11-29T18:00:00Z",
+ "data": "crossmarket.sqlite3 from kalshi-crossmarket.service: Coinbase public ticker for BTC, ETH, SOL, XRP, BNB, DOGE, PAXG (tokenized gold proxy). Receipt-time cutoffs; 10 s freshness (PAXG 120 s); stale or missing -> None, never filled.",
+ "not_connected": "Silver, WTI/Brent, natural gas, gasoline, S&P 500, Nasdaq 100, index futures, DXY, Treasury yields and VIX: no free, licensed, real-time, timestamped feed is configured. Delayed or end-of-day data is not used as a live observation. A paid feed needs explicit approval.",
+ "target": "Official Kalshi UP/DOWN settlement of each KXBTC15M market; cutoff = market open (receipts <= opens_at).",
+ "development": "The first 300 settled READY markets opening after the collector's first START with complete BTC features, in time order: fit on the first 200, evaluate on the next 100 (no reuse). Models: BASE = L2 logistic on BTC log returns at 5,15,30,60,120,300 s from the same feed; XM = BASE + xm_btc_minus_{eth,sol}_{30,60,300}s, xm_alt_mean_ret_{60,300}s, xm_alt_agree_btc_60s, xm_btc_minus_paxg_300s. Ablations: XM without alts, XM without PAXG. Regularisation C = 0.1 fixed in advance; no other tuning.",
+ "freeze_rule": "If XM's development Brier is not below BASE's on the 100 evaluation markets, XM1 is rejected without a prospective test. Otherwise the fitted XM and BASE models are frozen by SHA-256 and locked at each opening by the shadow lock (lock-v2 timing rules).",
+ "prospective": "The next 300 settled markets after the freeze. Pass only if the 95% paired bootstrap CI of Brier(XM) - Brier(BASE) lies entirely below 0 AND XM's Brier is not worse than AI #1's recorded probability on the identical markets. Accuracy, coverage, log loss, correct/wrong counts at 0.55 and the Kalshi benchmark reported alongside.",
+ "note": "Information inputs only. No other asset is predicted or alerted. No effect on Telegram or the dashboard without explicit approval."
+}

@@ -1,4 +1,4 @@
-"""Opening-window capture: receipt-time window (open-180 s, open], coverage flags, append-only, no labels."""
+"""Opening capture retains the as-of warmup without reading receipts at or after open."""
 import gzip
 import json
 import sqlite3
@@ -21,8 +21,11 @@ def _dbs(tmp, start_at):
     f = sqlite3.connect(tmp / "f.db")
     f.execute("CREATE TABLE trades(venue, trade_id, event_at_raw, event_ts, received_ts, side, size, price)")
     f.execute("CREATE TABLE trade_coverage(venue, event, at)")
-    for i, rts in enumerate((O - 200, O - 179, O - 1, O, O + 0.5)):
-        f.execute("INSERT INTO trades VALUES('coinbase', ?, 'raw', ?, ?, 'buy', 0.1, 60000)", (str(i), rts - .1, rts))
+    receipts = [O - 200, O - 181, *(O - i for i in range(179, 0, -1)), O, O + .5]
+    for i, rts in enumerate(receipts):
+        event = datetime.fromtimestamp(rts, timezone.utc).isoformat()
+        f.execute("INSERT INTO trades VALUES('coinbase', ?, ?, ?, ?, 'buy', 0.1, 60000)",
+                  (str(i), event, rts, rts))
     f.execute("INSERT INTO trades VALUES('kraken', 'k', 'raw', ?, ?, 'buy', 0.1, 60000)", (O - 5, O - 5))
     f.execute("INSERT INTO trade_coverage VALUES('coinbase', 'START', ?)", (start_at,)); f.commit()
     return tmp / "a.db", tmp / "f.db"
@@ -34,7 +37,10 @@ def test_window_is_receipt_bounded_and_label_free(tmp_path):
     assert cap.run(a, f, now, tmp_path / "out") == 1
     assert cap.run(a, f, now, tmp_path / "out") == 0                     # append-only, never duplicated
     [row] = [json.loads(x) for x in gzip.open(next((tmp_path / "out").glob("*.gz")), "rt")]
-    assert [t["event_id"] for t in row["coinbase_spot"]["ticks"]] == ["1", "2", "3"]
+    assert [t["event_id"] for t in row["coinbase_spot"]["ticks"]] == [str(i) for i in range(1, 181)]
+    from research_opening_sequence import log_path
+
+    assert len(log_path(row["coinbase_spot"]["ticks"], datetime.fromisoformat(OPEN))) == 180
     assert row["missing_flags"] == [] and "label" not in row
 
 

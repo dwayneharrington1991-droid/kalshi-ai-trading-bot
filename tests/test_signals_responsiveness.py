@@ -955,7 +955,7 @@ def test_stored_candidate_values_omit_nulls_and_readers_see_identical_features(t
         ).fetchone()
     saved = json.loads(raw)["model"]["candidate_features"]
     assert saved["values"] == {"return_1m": 0.01, "distance_scaled": 0.0}  # zero is kept, only None dropped
-    assert saved["null_values_omitted"] is True and kinds == ("real", None)
+    assert saved["null_values_omitted"] is True and tuple(kinds) == ("real", None)
     assert state["model"]["candidate_features"]["values"] == values       # live state untouched
     prep = {"names": ["return_1m", "return_3m", "distance_scaled"], "means": [0.0, 0.0, 0.1],
             "scales": [1.0, 1.0, 1.0]}

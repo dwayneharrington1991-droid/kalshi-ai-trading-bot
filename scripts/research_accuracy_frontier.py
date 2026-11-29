@@ -67,7 +67,9 @@ def candle_sigma(db, when):
 
 def row_at(db, ticker, when):
     r = db.execute("SELECT timestamp, probability_up, payload FROM predictions WHERE mode='PUBLIC MARKET DATA' "
-                   "AND ticker=? AND timestamp>=? ORDER BY timestamp LIMIT 1", (ticker, when.isoformat())).fetchone()
+                   "AND ticker=? AND timestamp>=? ORDER BY timestamp LIMIT 1", (ticker, when.isoformat())).fetchall()
+    # fetchall() finishes the statement so no read snapshot stays open (an open one blocks WAL checkpoints).
+    r = r[0] if r else None
     if not r or (ts(r[0]) - when).total_seconds() > MAX_ROW_LAG_S:
         return None
     return r

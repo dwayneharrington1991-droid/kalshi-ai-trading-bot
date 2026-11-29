@@ -21,8 +21,6 @@ def _trade_records(trades, cutoff, start):
         event = _ts(row["event_at"], "trade event")
         if event > receipt:
             raise ValueError("trade event is after receipt")
-        if event <= start:
-            continue
         identifier = row["trade_id"]
         try:
             price, btc = Decimal(str(row["price"])), Decimal(str(row["btc"]))
@@ -39,7 +37,7 @@ def _trade_records(trades, cutoff, start):
             receipt = min(receipt, seen[identifier][1])
         seen[identifier] = (fingerprint, receipt)
     return [Trade(identifier, event.timestamp(), receipt.timestamp(), side, btc)
-            for identifier, ((event, side, btc, _), receipt) in seen.items()]
+            for identifier, ((event, side, btc, _), receipt) in seen.items() if event > start]
 
 
 def _venue_features(venue, records, cutoff):

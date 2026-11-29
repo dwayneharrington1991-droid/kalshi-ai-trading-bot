@@ -24,9 +24,8 @@ HOLDS = (30, 60, 120, 240)
 GRID_POLICIES = [("grid", t, s, h) for t in TARGETS for s in STOPS for h in HOLDS]
 EXTRA_POLICIES = [("trail", 0.05, None, 240), ("thesis", None, 0.20, 240), ("settle", None, None, None)]
 POLICIES = GRID_POLICIES + EXTRA_POLICIES
-COOLDOWN_S = 30.0            # between entries of one strategy in one market (amendment A)
-MAX_OPEN = 3                 # concurrent positions per strategy per market (amendment A)
-SESSION_CAP = 0.60
+COOLDOWN_S = 30.0            # between entry signals of one strategy in one market (amendment A)
+# position cap, outstanding-cost cap and loss budget: research_scalp.entry_allowed (shared with the live service)
 STRATEGIES = {
     "S0_ALL": [None],
     "S1_DV_EDGE": [0.03, 0.05, 0.08, 0.12],
@@ -137,14 +136,19 @@ def replay(mk, strategy, p, policy):
     exits = []                    # (exit time, net) of entered positions
     d = sc.FIRST_DECISION_S
     while d <= sc.LAST_DECISION_S:
-        open_now = sum(1 for te, _ in exits if te > d)
-        session = sum(n for te, n in exits if te <= d)          # realised P&L only
-        if d - last_entry >= COOLDOWN_S and open_now < MAX_OPEN and session > -SESSION_CAP:
+        open_pos = [(e, 1) for te, _, e in exits if te > d]
+        session = sum(n for te, n, _ in exits if te <= d)       # realised P&L
+        if d - last_entry >= COOLDOWN_S and len(open_pos) < sc.MAX_OPEN:
             cands = [((1.0 if (s == "UP") == (int(d // 60) % 2 == 0) else 0.0) if strategy == "S0_ALL"
                       else score(strategy, mk.feat[(d, s)]), s) for s in sc.SIDES
                      if (d, s) in mk.feat and fires(strategy, p, mk.feat[(d, s)])]
             if cands:
                 side = max(cands)[1]
+                ok, _why = sc.entry_allowed(open_pos, session, mk.feat[(d, side)]["ask"], 1,
+                                            None if policy[0] == "settle" else policy[2], mk.fm)
+                if not ok:
+                    d += sc.DECISION_STEP_S
+                    continue
                 signals += 1
                 last_entry = d                                   # cooldown starts at the signal (as live)
                 if mk.fill[(d, side)] is None:
@@ -158,7 +162,7 @@ def replay(mk, strategy, p, policy):
                                        "fill_delay": mk.times[k] - d, "ask_bucket": bucket(a),
                                        "mae_before_exit": min([v for t, v in mk.path(d, side)
                                                                if t <= hold] or [0.0])})
-                        exits.append((t_exit, net))
+                        exits.append((t_exit, net, a))
         d += sc.DECISION_STEP_S
     return trades, signals, missed
 

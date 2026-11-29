@@ -40,9 +40,7 @@ UA = {"User-Agent": "btc-paper-research-client", "Accept": "application/json"}
 FINAL5_AT_S = 600.0
 STALE_S = 10.0
 INACTIVE_S = 15.0
-MAX_POSITIONS_PER_MARKET = 3
-ENTRY_COOLDOWN_S = 30.0
-SESSION_CAP = 0.60
+ENTRY_COOLDOWN_S = 30.0      # position cap / outstanding cost / loss budget: research_scalp.entry_allowed
 VALIDATION = {"status": "PROVISIONAL", "label": "PAPER ONLY - not validated; SCALP1 retrospective test pending"}
 
 # Paper strategies (SCALP1 rule families). Parameters are PROVISIONAL mid-grid values until the SCALP1 development
@@ -283,13 +281,19 @@ class Engine:
             bstate = "NO TRADE" if cands == [] else "SIGNAL"
             if cands and (t < sc.FIRST_DECISION_S or t > sc.LAST_DECISION_S):
                 bstate = "NO TRADE"
-            elif cands and (t - self.last_entry.get(key, -1e9) < ENTRY_COOLDOWN_S
-                            or self.open_count(book) >= MAX_POSITIONS_PER_MARKET
-                            or self.session.get(key, 0.0) <= -SESSION_CAP
-                            or any(b == book for b, *_ in self.pending_entries)):
+            elif cands and t - self.last_entry.get(key, -1e9) < ENTRY_COOLDOWN_S:
                 bstate = "WAIT"
             if bstate == "SIGNAL":
                 _, side, f = max(cands, key=lambda c: c[0])
+                open_pos = ([(p.entry, p.qty) for p in self.positions.values()
+                             if p.book == book and p.ticker == m["ticker"]]
+                            + [(lim, q) for b, _, _, lim, q in self.pending_entries if b == book])
+                stop = STRATEGIES[book]["exit"][2]
+                ok, why = sc.entry_allowed(open_pos, self.session.get(key, 0.0), f["ask"], 1, stop, fm)
+                if not ok:
+                    bstate = "WAIT"
+                    out.setdefault("blocked", {})[book] = why
+            if bstate == "SIGNAL":
                 self.pending_entries.append((book, side, t, f["ask"], 1))
                 self.last_entry[key] = t
                 self.ledger.add(ts, "PAPER_SIGNAL", book, m["ticker"], side, 1, f["ask"], t=t,
@@ -338,7 +342,8 @@ class Engine:
             reason = "time limit"
         elif net is not None and target is not None and net >= target * pos.qty:
             reason = "target reached"
-        elif f is not None and f.get("edge") is not None and f["edge"] < -0.05 and (net or 0) < 0:
+        elif pos.manual and f is not None and f.get("edge") is not None and f["edge"] < -0.05 and (net or 0) < 0:
+            # advice for YOUR positions only; paper books follow exactly the registered target/stop/time policy
             reason = "thesis broken (fair value now below the bid by > 5¢)"
         if reason:
             if pos.manual:

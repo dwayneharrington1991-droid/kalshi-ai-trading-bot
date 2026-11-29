@@ -222,6 +222,31 @@ def sell_at(rows, times, t, side, entry, fm, qty=1):
     return None if k is None else (times[k], exit_net(rows[k][bid_k], entry, fm, qty))
 
 
+# Exposure rules shared by the replay and the live paper service (amendment A).
+MAX_OPEN = 3                 # concurrent positions per strategy per market
+MAX_OUTSTANDING_COST = 2.00  # $ entry cost incl. entry fees of a strategy's open positions in one market
+LOSS_BUDGET = 0.60           # realised P&L minus the loss if every open position exits at its stop must stay >= -this
+
+
+def stop_risk(entry, qty, stop, fm):
+    """Loss if the position exits exactly at its stop (stops are NET of both fees); without a stop, the whole entry
+    cost (the contract can settle at $0)."""
+    return qty * stop if stop is not None else qty * entry + fee(entry, qty, fm)
+
+
+def entry_allowed(open_positions, realised, new_entry, qty, stop, fm):
+    """open_positions: [(entry price, qty)] still open (pending entries count). Returns (allowed, reason)."""
+    if len(open_positions) >= MAX_OPEN:
+        return False, "position cap"
+    cost = sum(e * q + fee(e, q, fm) for e, q in open_positions) + new_entry * qty + fee(new_entry, qty, fm)
+    if cost > MAX_OUTSTANDING_COST + 1e-9:
+        return False, "outstanding cost cap"
+    risk = sum(stop_risk(e, q, stop, fm) for e, q in open_positions) + stop_risk(new_entry, qty, stop, fm)
+    if realised - risk < -LOSS_BUDGET - 1e-9:
+        return False, "loss budget"
+    return True, None
+
+
 def settle_net(outcome, side, entry, fm, qty=1):
     if outcome not in (0, 1):
         return None
@@ -232,8 +257,8 @@ def settle_net(outcome, side, entry, fm, qty=1):
 def basis_and_sigma(rows, times, d):
     """Causal context at decision d: basis (strike - Coinbase reference at the open, the official index anchor),
     $/sqrt(s) volatility from 10-s reference changes over the previous 300 s (observed refs only)."""
-    first = next((r for r in rows[:30] if r["ref"] is not None and r["strike"] is not None
-                  and r["ref_age"] is not None and r["ref_age"] <= 5), None)
+    first = next((r for r in rows[:30] if r["t"] <= d and r["ref"] is not None and r["strike"] is not None
+                  and r["ref_age"] is not None and r["ref_age"] <= 5), None)      # causal: observed by d
     basis = None if first is None else first["strike"] - first["ref"]
     i = last_at_or_before(times, d)
     pts, last = [], None

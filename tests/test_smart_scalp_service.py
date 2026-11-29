@@ -68,7 +68,7 @@ def test_several_positions_per_market_with_cooldown_and_cap(tmp_path):
     fills = [json.loads(r[4])["decided_t"] for r in kinds(e, "PAPER_FILL") if r[0] == "S1_DV_EDGE"]
     assert len(fills) >= 2
     assert all(b - a >= ss.ENTRY_COOLDOWN_S - 1e-6 for a, b in zip(fills, fills[1:]))
-    assert max(sum(1 for p in e.positions.values() if p.book == "S1_DV_EDGE"), 0) <= ss.MAX_POSITIONS_PER_MARKET
+    assert max(sum(1 for p in e.positions.values() if p.book == "S1_DV_EDGE"), 0) <= ss.sc.MAX_OPEN
 
 
 def test_manual_position_holds_through_small_dip_and_exits_at_risk_limit(tmp_path):

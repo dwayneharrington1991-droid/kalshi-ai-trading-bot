@@ -108,6 +108,27 @@ def test_settle_policy_pays_one_dollar_without_exit_fee():
     import research_scalp_eval as ev
     mk = ev.Market(_market(lambda t: 0.48, outcome=1))
     trades, _, _ = ev.replay(mk, "S0_ALL", None, ("settle", None, None, None))
-    assert len(trades) == ev.MAX_OPEN and all(t["reason"] == "SETTLE" for t in trades)   # concurrent cap
+    # no stop -> worst case is the whole entry cost; the $0.60 loss budget allows one ~52c position at a time
+    assert len(trades) == 1 and all(t["reason"] == "SETTLE" for t in trades)
     won = [t for t in trades if t["side"] == "UP"]
     assert won and won[0]["net"] == pytest.approx(1 - won[0]["entry"] - sc.fee(won[0]["entry"]))
+
+
+def test_entry_allowed_counts_open_worst_case_not_just_realised():
+    assert sc.entry_allowed([], 0.0, 0.50, 1, 0.10, 1.0) == (True, None)
+    assert sc.entry_allowed([(0.5, 1)] * 3, 0.0, 0.50, 1, 0.10, 1.0) == (False, "position cap")
+    assert sc.entry_allowed([(0.9, 1), (0.9, 1)], 0.0, 0.50, 1, 0.10, 1.0) == (False, "outstanding cost cap")
+    # realised -0.45, one open + one new position with 10c stops: -0.45 - 0.20 < -0.60 -> blocked before the loss is realised
+    assert sc.entry_allowed([(0.5, 1)], -0.45, 0.50, 1, 0.10, 1.0) == (False, "loss budget")
+    assert sc.entry_allowed([(0.5, 1)], -0.35, 0.50, 1, 0.10, 1.0) == (True, None)
+    assert sc.entry_allowed([], 0.0, 0.50, 1, None, 1.0) == (True, None)
+    assert sc.entry_allowed([(0.5, 1)], 0.0, 0.50, 1, None, 1.0) == (False, "loss budget")
+
+
+def test_basis_never_uses_a_row_after_the_decision():
+    rows = [row(t, ref=100000.0, strike=100050.0, ) for t in range(0, 400)]
+    for r in rows[:20]:
+        r["ref_age"] = 30.0                     # stale refs at the start: the first fresh one is at t=20
+    times = [r["t"] for r in rows]
+    assert sc.basis_and_sigma(rows, times, 15)[0] is None
+    assert sc.basis_and_sigma(rows, times, 25)[0] == 50.0

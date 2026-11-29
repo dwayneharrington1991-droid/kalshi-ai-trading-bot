@@ -21,7 +21,7 @@
   "exit": "taker SELL decided by the exit policy; fills at the bid of the first fresh quote observed at/after the exit decision + 2 s with displayed bid size >= 1",
   "forced_exit": "exit decision no later than open+870 s; if no executable bid exists before the close the position settles ($1/$0, no settlement fee)",
   "fees": "Kalshi taker fee ceil(0.07 x fee_multiplier x qty x p x (1-p)) to the cent on entry and on exit (fee_multiplier from the market record, default 1)",
-  "positions": "one open position per market at a time; re-entry allowed 30 s after an exit; per-market session loss cap $0.60 (no new entries after cumulative net <= -0.60 in that market)"
+  "positions": "AS AMENDED (A+B), the rules the code runs: per strategy per market up to 3 concurrent open positions (pending entries count); an entry signal at most every 30 s (missed fills count); a new entry only if total open entry cost incl. entry fees <= $2.00 AND realised P&L minus the loss if every open position (and the new one) exits at its stop >= -$0.60 (no stop -> the whole entry cost counts); research_scalp.entry_allowed is the single implementation used by the replay and the live paper service. Original registration (superseded before any result): one open position per market."
  },
  "strategies": {
   "S0_ALL": "enter at every decision on the given side (cost baseline; also the 'trade at the market price' benchmark)",
@@ -69,6 +69,26 @@
    "before_any_result": true,
    "reason": "owner directive: allow several independent scalps per market; no one-trade-per-market limit",
    "change": "positions: up to 3 concurrent open positions per strategy per market; 30 s cooldown between entry SIGNALS of one strategy in one market (missed fills count); per-market session loss cap $0.60 applied to realised P&L; S0 control alternates sides by minute (tie-break) in research and live alike"
+  },
+  {
+   "id": "B",
+   "at": "2026-11-29T23:50:00Z",
+   "before_any_result": true,
+   "reason": "owner review: concurrent positions must respect outstanding exposure and worst-case loss, not only realised loss; causality audit",
+   "change": [
+    "exposure gate research_scalp.entry_allowed (position cap 3, outstanding cost <= $2.00, realised - open stop risk >= -$0.60) replaces the realised-only session cap",
+    "causality fix: the opening basis anchor must come from a row observed at or before the decision time (previously the first fresh row among the market's first 30 rows could post-date a decision at 15 s)",
+    "live paper books exit ONLY by the registered policy (target/stop/time, end-of-market at close-30 s); the thesis-break exit is advice for manually confirmed positions only"
+   ]
   }
- ]
+ ],
+ "live_vs_replay": {
+  "same": "fill rule (ask <= signalled ask, after 2 s, displayed size >= qty, within 5 s, else MISSED), exits at executable bid after 2 s, Kalshi taker fee both legs, features (research_scalp.decision_features), entry rules, exposure gate",
+  "differences_disclosed": [
+   "decision cadence: live every ~2 s poll, replay every 15 s grid",
+   "quote source: live polls the public Kalshi depth-5 book every 2 s (quote age = receipt, ~0 s); replay uses journal rows (~1 s) with their recorded quote observed_at",
+   "live has no engine probability (S4 not run live); live adds the S0_CONTROL non-AI baseline (one signal per minute, alternating sides) in place of S0_ALL",
+   "live parameters are PROVISIONAL mid-grid values until the development selection is frozen; every live event records its strategy version"
+  ]
+ }
 }

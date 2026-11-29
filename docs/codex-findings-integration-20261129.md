@@ -106,3 +106,31 @@ Method: `scripts/research_xm0_candles.py`, using Coinbase public 1-minute candle
 None helps significantly. SOL is the only borderline lead.
 
 This is retrospective, at 1-minute granularity, and the markets overlap other protected evaluations. It neither passes nor rejects anything. XM1 (second-level data, pre-registered) is the real test, and its freeze rule rejects XM automatically if development shows no gain over BTC-only.
+
+## Integration of Codex `588e7b7` (codex/opening-evidence-validation)
+
+All four commits were cherry-picked with `-x`:
+
+| Codex | Here |
+| --- | --- |
+| `e52704b` | `7312523` |
+| `ce991f7` | `e5b0d81` |
+| `4a55849` | `8bf8f06` |
+| `588e7b7` | `a14debf` |
+
+`3c6121c` then fixes two problems those commits caused on the live Oracle data:
+
+1. **Valid locks marked invalid.** The maximum AI #1 input receipt was bounded by `input_data_cutoff`, which is only the reference-price receipt. Other sources legitimately arrive after it and still before the open. The genuine 18:00 lock (+10.7 s, every input before the open) was being marked INVALID_TIMING. The bound is now the opening, which is AI #1's own `data_cutoff`.
+2. **Kalshi benchmark empty.** The strict tier requires Kalshi's exchange event clock. `opening_quote_snapshots.quote_event_time` is NULL on every row (REST order book), so the strict tier's coverage is 0. A separately reported **receipt-timed** tier is added: receipt equals observation, which is no later than persistence, which is no later than AI #1's call, at most 5 s old. The strict tier is unchanged.
+
+Two further adjustments:
+- The capture's coverage check now includes the 2 s warmup.
+- The FX2 amendment (`research_artifacts/fx2/amendment-20261129.json`) records the depth guard. It was made before any FX2 record could exist.
+
+`proven_at_open` (published at or before the open) is structurally 0. Every candidate uses AI #1's opening record, and that record is generated 2.6–6 s after the open because the official target arrives late. LOCK2's registered class is the primary prospective measure: inference after the open, every input received before it, locked within 30 s.
+
+Lock timing:
+- `947ddf5`: the watch starts 60 s early, so the models are already loaded at the open.
+- `62a4036`: the lock reads AI #1's frozen record from the journal instead of waiting for the alert-ledger row, which arrives at about +8–11 s.
+
+Codex: base further work on `62a4036` or later.

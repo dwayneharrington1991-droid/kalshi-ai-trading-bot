@@ -8,7 +8,11 @@
   "depth_limitation": "only the best Kalshi level is archived; an order larger than the displayed touch size is NOT filled (no invented depth)",
   "retrospective_markets": "all closed KXBTC15M markets in the journal opening before 2026-11-30T00:00:00Z",
   "split": "chronological by market open: first 60% DEVELOPMENT, last 40% TEST; TEST is evaluated once, after every rule below is frozen on DEVELOPMENT",
-  "prospective": {"start": "2026-12-01T00:00:00+00:00", "minimum_markets": 400, "rules": "exactly the frozen DEVELOPMENT selections, no change"}
+  "prospective": {
+   "start": "2026-12-01T00:00:00+00:00",
+   "minimum_markets": 400,
+   "rules": "exactly the frozen DEVELOPMENT selections, no change"
+  }
  },
  "mechanics": {
   "contracts_per_trade": 1,
@@ -36,9 +40,35 @@
  },
  "evaluation": {
   "primary": "TEST mean net $ per trade (1 contract) with 95% bootstrap CI resampling MARKETS; SUPPORTED only if the one-sided bootstrap p < 0.05/12 (Holm across 6 strategies x scalp/settle) AND the CI lower bound > 0 AND >= 50 TEST trades",
-  "also_reported": ["opportunities", "entry signals", "filled", "missed fills", "win rate", "average win", "average loss", "gross P&L", "fees", "net P&L", "max drawdown", "average hold", "recovery after a temporary loss", "signal-to-fill delay", "profitable sessions (per UTC day and per market)", "by regime: volatility tercile (DEVELOPMENT cut points), ask bucket, elapsed bucket, side"],
+  "also_reported": [
+   "opportunities",
+   "entry signals",
+   "filled",
+   "missed fills",
+   "win rate",
+   "average win",
+   "average loss",
+   "gross P&L",
+   "fees",
+   "net P&L",
+   "max drawdown",
+   "average hold",
+   "recovery after a temporary loss",
+   "signal-to-fill delay",
+   "profitable sessions (per UTC day and per market)",
+   "by regime: volatility tercile (DEVELOPMENT cut points), ask bucket, elapsed bucket, side"
+  ],
   "benchmark": "S0_ALL with the same exit policy = buying at the market's contemporaneous price; a strategy must beat S0 on TEST (paired by market) and be > 0 net",
   "descriptive": "probabilities of reaching each net target within 30/60/120/180/240 s, before each stop, MFE/MAE, time to target, recovery after an adverse move, by ask bucket and side, on DEVELOPMENT and TEST separately (no selection)"
  },
- "prohibitions": "no threshold, feature or exit change after TEST is seen; no live alert, order or model change from this study"
+ "prohibitions": "no threshold, feature or exit change after TEST is seen; no live alert, order or model change from this study",
+ "amendments": [
+  {
+   "id": "A",
+   "at": "2026-11-29T23:40:00Z",
+   "before_any_result": true,
+   "reason": "owner directive: allow several independent scalps per market; no one-trade-per-market limit",
+   "change": "positions: up to 3 concurrent open positions per strategy per market; 30 s cooldown between entry SIGNALS of one strategy in one market (missed fills count); per-market session loss cap $0.60 applied to realised P&L; S0 control alternates sides by minute (tie-break) in research and live alike"
+  }
+ ]
 }

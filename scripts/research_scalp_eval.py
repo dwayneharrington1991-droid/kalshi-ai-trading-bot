@@ -24,7 +24,8 @@ HOLDS = (30, 60, 120, 240)
 GRID_POLICIES = [("grid", t, s, h) for t in TARGETS for s in STOPS for h in HOLDS]
 EXTRA_POLICIES = [("trail", 0.05, None, 240), ("thesis", None, 0.20, 240), ("settle", None, None, None)]
 POLICIES = GRID_POLICIES + EXTRA_POLICIES
-COOLDOWN_S = 30.0
+COOLDOWN_S = 30.0            # between entries of one strategy in one market (amendment A)
+MAX_OPEN = 3                 # concurrent positions per strategy per market (amendment A)
 SESSION_CAP = 0.60
 STRATEGIES = {
     "S0_ALL": [None],
@@ -132,15 +133,20 @@ class Market:
 
 def replay(mk, strategy, p, policy):
     """Sequential non-overlapping trades in one market. Returns per-trade dicts and counters."""
-    trades, signals, missed, session, ready = [], 0, 0, 0.0, sc.FIRST_DECISION_S
+    trades, signals, missed, last_entry = [], 0, 0, -1e9
+    exits = []                    # (exit time, net) of entered positions
     d = sc.FIRST_DECISION_S
     while d <= sc.LAST_DECISION_S:
-        if d >= ready and session > -SESSION_CAP:
-            cands = [(score(strategy, mk.feat[(d, s)]), s) for s in sc.SIDES
+        open_now = sum(1 for te, _ in exits if te > d)
+        session = sum(n for te, n in exits if te <= d)          # realised P&L only
+        if d - last_entry >= COOLDOWN_S and open_now < MAX_OPEN and session > -SESSION_CAP:
+            cands = [((1.0 if (s == "UP") == (int(d // 60) % 2 == 0) else 0.0) if strategy == "S0_ALL"
+                      else score(strategy, mk.feat[(d, s)]), s) for s in sc.SIDES
                      if (d, s) in mk.feat and fires(strategy, p, mk.feat[(d, s)])]
             if cands:
                 side = max(cands)[1]
                 signals += 1
+                last_entry = d                                   # cooldown starts at the signal (as live)
                 if mk.fill[(d, side)] is None:
                     missed += 1
                 else:
@@ -152,8 +158,7 @@ def replay(mk, strategy, p, policy):
                                        "fill_delay": mk.times[k] - d, "ask_bucket": bucket(a),
                                        "mae_before_exit": min([v for t, v in mk.path(d, side)
                                                                if t <= hold] or [0.0])})
-                        session += net
-                        ready = t_exit + COOLDOWN_S
+                        exits.append((t_exit, net))
         d += sc.DECISION_STEP_S
     return trades, signals, missed
 

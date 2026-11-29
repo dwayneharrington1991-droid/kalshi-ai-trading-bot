@@ -92,7 +92,7 @@ def test_replay_never_overlaps_positions_and_respects_cooldown():
     trades, signals, missed = ev.replay(mk, "S0_ALL", None, ("grid", 0.03, 0.10, 60))
     assert trades and signals == len(trades) + missed   # a price that rose before the fill is MISSED
     for a, b in zip(trades, trades[1:]):
-        assert b["d"] >= a["d"] + a["fill_delay"] + a["hold"] + ev.COOLDOWN_S - 0.01
+        assert b["d"] >= a["d"] + ev.COOLDOWN_S - 0.01
     assert all(t["reason"] in ("TARGET", "STOP", "TIME") for t in trades)
 
 
@@ -108,5 +108,6 @@ def test_settle_policy_pays_one_dollar_without_exit_fee():
     import research_scalp_eval as ev
     mk = ev.Market(_market(lambda t: 0.48, outcome=1))
     trades, _, _ = ev.replay(mk, "S0_ALL", None, ("settle", None, None, None))
-    assert len(trades) == 1 and trades[0]["reason"] == "SETTLE"
-    assert trades[0]["net"] == pytest.approx(1 - trades[0]["entry"] - sc.fee(trades[0]["entry"]))
+    assert len(trades) == ev.MAX_OPEN and all(t["reason"] == "SETTLE" for t in trades)   # concurrent cap
+    won = [t for t in trades if t["side"] == "UP"]
+    assert won and won[0]["net"] == pytest.approx(1 - won[0]["entry"] - sc.fee(won[0]["entry"]))

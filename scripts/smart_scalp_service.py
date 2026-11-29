@@ -276,7 +276,10 @@ class Engine:
                 if (book != "S0_CONTROL" and not data_ok) or f is None:
                     continue
                 if self.fires(book, f, t):
-                    cands.append((sc_score(book, f), side, f))
+                    # the non-AI control alternates sides by minute (unbiased baseline), others take the stronger side
+                    s = ((1.0 if (side == "UP") == (int(t // 60) % 2 == 0) else 0.0) if book == "S0_CONTROL"
+                         else sc_score(book, f))
+                    cands.append((s, side, f))
             bstate = "NO TRADE" if cands == [] else "SIGNAL"
             if cands and (t < sc.FIRST_DECISION_S or t > sc.LAST_DECISION_S):
                 bstate = "NO TRADE"

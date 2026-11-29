@@ -63,3 +63,16 @@ def test_specs_load_under_the_frozen_evaluator_and_nest_ai_b(target):
     assert c["AI_B_walls"] == of1["candidates"]["AI_B_walls"]
     assert set(c["AI_B_walls"]) < set(c["AI_C_flow"]) < set(c["AI_C_flow_all"])
     assert spec["prospective_start"] >= ex2.START and spec["eval_start"] > spec["prospective_start"]
+
+
+def test_rows_after_the_decision_cannot_change_any_feature(tmp_path):
+    """Leakage guard: rewriting every collector row after the decision leaves all OF1/OF2 families unchanged."""
+    _db(tmp_path / "a.db")
+    decision = datetime.fromtimestamp(T0 + 350.5, timezone.utc)
+    before, _ = ex2.Flow(tmp_path / "a.db").families(decision)
+    db = sqlite3.connect(tmp_path / "a.db")
+    db.execute("UPDATE book_seconds SET mid=99999, buy_1s=50, sell_1s=0, cvd=1e6, top_bid_wall_px=1, "
+               "top_ask_wall_px=1e6 WHERE ts > ?", (decision.timestamp(),))
+    db.commit()
+    after, _ = ex2.Flow(tmp_path / "a.db").families(decision)
+    assert after == before

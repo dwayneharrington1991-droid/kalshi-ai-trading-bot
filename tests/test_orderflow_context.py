@@ -67,3 +67,14 @@ def test_messages_carry_the_context_line_without_changing_the_five_lines(tmp_pat
     lines = msg.split("\n")
     assert lines[1].startswith("COMBINED CALL:") and lines[5].startswith("MINUTE-6 FINAL:")
     assert lines[6] == "ORDER FLOW (60s; context, not a prediction): UNAVAILABLE — collector data stale or missing"
+
+
+def test_first6_lock_ignores_candles_at_or_after_the_open():
+    """Leakage guard for the FIRST 6 MIN shadow model: candles starting at/after the open never reach predict()."""
+    from src.signals_display import first6
+    opens = 1_795_900_500 - (1_795_900_500 % 900)
+    candles = [(opens - 60 * i, 1, 1, 1, 60000 + (i % 7)) for i in range(70, 0, -1)]
+    base = first6.closes_to_open(candles, opens)
+    later = candles + [(opens + 60 * i, 1, 1, 1, 10.0 * (i + 1)) for i in range(0, 8)]
+    assert first6.closes_to_open(later, opens) == base and len(base) == 65
+    assert first6.predict(first6.closes_to_open(later, opens)) == first6.predict(base)

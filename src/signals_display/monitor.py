@@ -2189,8 +2189,16 @@ class Journal:
             "model": {
                 "version": model.get("version"),
                 "baseline_probability_up": model.get("baseline_probability_up"),
+                # Storage: about 65% of the ~540 candidate values are null on every tick and were ~13 KB of each
+                # ~31 KB row (~0.6 GB/day). Null values are omitted; every reader uses dict.get /
+                # json_extract / json_type, for which an absent key and a JSON null are identical. Nothing
+                # live reads this copy back, and earlier rows are never rewritten.
                 "candidate_features": {
-                    "values": features.get("values") or {},
+                    "values": {
+                        name: value for name, value in (features.get("values") or {}).items()
+                        if value is not None
+                    },
+                    "null_values_omitted": True,
                     "cutoff": features.get("cutoff"),
                 },
                 "analysis_24h": {"regime": analysis.get("regime")},

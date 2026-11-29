@@ -938,6 +938,30 @@ def test_prediction_evidence_is_bounded_even_when_live_diagnostics_are_large(tmp
     assert "debug" not in raw
 
 
+def test_stored_candidate_values_omit_nulls_and_readers_see_identical_features(tmp_path):
+    from src.signals_display import learning
+    from src.signals_display.features import FEATURES
+
+    journal = Journal(tmp_path / "j.db")
+    state = analyze(frame(), NOW)
+    values = {name: None for name in FEATURES} | {"return_1m": 0.01, "distance_scaled": 0.0}
+    state["model"] = {"version": "null-omit-test", "candidate_features": {"values": dict(values)}}
+    journal.step(state)
+    with journal.read() as db:
+        raw = db.execute("SELECT payload FROM predictions").fetchone()[0]
+        kinds = db.execute(
+            "SELECT json_type(payload,'$.model.candidate_features.values.return_1m'),"
+            "json_type(payload,'$.model.candidate_features.values.return_3m') FROM predictions"
+        ).fetchone()
+    saved = json.loads(raw)["model"]["candidate_features"]
+    assert saved["values"] == {"return_1m": 0.01, "distance_scaled": 0.0}  # zero is kept, only None dropped
+    assert saved["null_values_omitted"] is True and kinds == ("real", None)
+    assert state["model"]["candidate_features"]["values"] == values       # live state untouched
+    prep = {"names": ["return_1m", "return_3m", "distance_scaled"], "means": [0.0, 0.0, 0.1],
+            "scales": [1.0, 1.0, 1.0]}
+    assert learning.transform(saved["values"], prep) == learning.transform(values, prep)
+
+
 def test_quick_learning_summary_uses_compact_records(tmp_path):
     journal = Journal(tmp_path / "signals.db")
     with journal.connect() as db:

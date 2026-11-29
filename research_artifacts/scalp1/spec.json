@@ -1,0 +1,44 @@
+{
+ "study": "SCALP1 - short-horizon Kalshi BTC 15-minute contract-price scalps (research / paper only)",
+ "registered_at": "2026-11-29T23:17:00Z",
+ "registered_before": "any scalp label, net P&L or hit rate was computed on any market",
+ "question": "Can a causal entry rule buy UP or DOWN at the executable ask and later sell at the executable bid for a positive NET (after Kalshi fees, spread, 2 s latency, missed fills) on held-out markets, better than unconditional entries?",
+ "data": {
+  "source": "8768 journal per-tick predictions rows: top-of-book Kalshi UP/DOWN bid, ask and displayed sizes, quote observed_at, Coinbase reference, strike, engine probability, per-tick BTC micro features",
+  "depth_limitation": "only the best Kalshi level is archived; an order larger than the displayed touch size is NOT filled (no invented depth)",
+  "retrospective_markets": "all closed KXBTC15M markets in the journal opening before 2026-11-30T00:00:00Z",
+  "split": "chronological by market open: first 60% DEVELOPMENT, last 40% TEST; TEST is evaluated once, after every rule below is frozen on DEVELOPMENT",
+  "prospective": {"start": "2026-12-01T00:00:00+00:00", "minimum_markets": 400, "rules": "exactly the frozen DEVELOPMENT selections, no change"}
+ },
+ "mechanics": {
+  "contracts_per_trade": 1,
+  "decision_grid_s": "every 15 s from open+15 s to open+840 s",
+  "entry": "taker BUY at the ask of the first fresh quote (<= 10 s old) observed at/after decision + 2 s, within 5 s; filled only if that ask <= the ask observed at the decision and its displayed size >= 1; else MISSED",
+  "exit": "taker SELL decided by the exit policy; fills at the bid of the first fresh quote observed at/after the exit decision + 2 s with displayed bid size >= 1",
+  "forced_exit": "exit decision no later than open+870 s; if no executable bid exists before the close the position settles ($1/$0, no settlement fee)",
+  "fees": "Kalshi taker fee ceil(0.07 x fee_multiplier x qty x p x (1-p)) to the cent on entry and on exit (fee_multiplier from the market record, default 1)",
+  "positions": "one open position per market at a time; re-entry allowed 30 s after an exit; per-market session loss cap $0.60 (no new entries after cumulative net <= -0.60 in that market)"
+ },
+ "strategies": {
+  "S0_ALL": "enter at every decision on the given side (cost baseline; also the 'trade at the market price' benchmark)",
+  "S1_DV_EDGE": "fair - ask >= m, fair = Gaussian strike-distance/volatility probability for the side (basis anchored at the open, volatility from the previous 300 s of observed reference prices, nothing fitted on outcomes); m in [0.03, 0.05, 0.08, 0.12]",
+  "S2_MOMENTUM_LAG": "side-signed 30 s reference return / (sigma sqrt 30) >= k AND side mid change over 30 s <= 0.02 (Kalshi has not followed); k in [1.0, 1.5, 2.0]",
+  "S3_CHEAP_REVERSAL": "ask in [0.10, 0.30] AND side-signed 120 s normalised return <= -1 (moved against the side) AND side-signed 15 s normalised return >= k (turning); k in [0.5, 1.0, 1.5]",
+  "S4_ENGINE_EDGE": "live engine probability for the side - ask >= m; m in [0.03, 0.05, 0.08, 0.12]",
+  "S5_LEARNED": "L2 logistic regression and histogram gradient boosting on the fixed decision-feature list (elapsed, ask, spread, z, edge, ret15/30/60/120, qmom30, engine_edge, touch_imb, micro features; missing -> indicator, never 0) predicting the selected exit policy's net > 0; enter when predicted P x avg win - (1-P) x avg loss (all from DEVELOPMENT) >= m, m in [0, 0.01, 0.02]; fitted on the first 2/3 of DEVELOPMENT, m and the exit policy chosen on the last 1/3"
+ },
+ "exit_policies": {
+  "grid": "target T in [0.03, 0.05, 0.10, 0.15] net, stop S in [0.05, 0.10, 0.20, none] net, time limit H in [30, 60, 120, 240] s",
+  "trailing": "after net >= +0.05, exit when net falls to half of the best net seen",
+  "thesis_break": "S1/S2/S3 only: exit when the entry condition's sign reverses (edge < 0, or side-signed 15 s return <= -1)",
+  "hold_to_settlement": "alternative reported for every strategy",
+  "selection": "per strategy, the parameter and exit policy with the highest DEVELOPMENT mean net per trade among those with >= 30 DEVELOPMENT trades; ties -> fewer parameters / shorter hold"
+ },
+ "evaluation": {
+  "primary": "TEST mean net $ per trade (1 contract) with 95% bootstrap CI resampling MARKETS; SUPPORTED only if the one-sided bootstrap p < 0.05/12 (Holm across 6 strategies x scalp/settle) AND the CI lower bound > 0 AND >= 50 TEST trades",
+  "also_reported": ["opportunities", "entry signals", "filled", "missed fills", "win rate", "average win", "average loss", "gross P&L", "fees", "net P&L", "max drawdown", "average hold", "recovery after a temporary loss", "signal-to-fill delay", "profitable sessions (per UTC day and per market)", "by regime: volatility tercile (DEVELOPMENT cut points), ask bucket, elapsed bucket, side"],
+  "benchmark": "S0_ALL with the same exit policy = buying at the market's contemporaneous price; a strategy must beat S0 on TEST (paired by market) and be > 0 net",
+  "descriptive": "probabilities of reaching each net target within 30/60/120/180/240 s, before each stop, MFE/MAE, time to target, recovery after an adverse move, by ask bucket and side, on DEVELOPMENT and TEST separately (no selection)"
+ },
+ "prohibitions": "no threshold, feature or exit change after TEST is seen; no live alert, order or model change from this study"
+}

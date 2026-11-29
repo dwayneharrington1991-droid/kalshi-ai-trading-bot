@@ -75,19 +75,49 @@ def row_at(db, ticker, when):
     return r
 
 
+def complete_rows(path):
+    """Rows of markets already extracted with all elapsed minutes (a timed-out run may leave a partial market)."""
+    by = {}
+    try:
+        for line in open(path):
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            by.setdefault(r["ticker"], []).append(r)
+    except FileNotFoundError:
+        return {}
+    return {t: rs for t, rs in by.items() if sorted(r["elapsed_min"] for r in rs) == list(ELAPSED_MIN)}
+
+
 def extract(args):
     db = sqlite3.connect(f"file:{args.journal}?mode=ro", uri=True, timeout=5)
+    now = datetime.now(timezone.utc).isoformat()
+    opened = db.execute("SELECT b.ticker, o.outcome FROM btc_engine_opening b LEFT JOIN forecast_outcomes o "
+                        "ON o.ticker=b.ticker AND o.origin='official' WHERE b.mode='PUBLIC MARKET DATA' "
+                        "AND b.cutoff >= ? AND b.closes_at <= ?", (args.since, now)).fetchall()
     markets = db.execute("SELECT b.ticker, b.cutoff, b.closes_at, b.up, o.outcome FROM btc_engine_opening b "
                          "JOIN forecast_outcomes o ON o.ticker=b.ticker AND o.origin='official' "
                          "WHERE b.mode='PUBLIC MARKET DATA' AND b.cutoff >= ? ORDER BY b.cutoff",
                          (args.since,)).fetchall()
+    done = complete_rows(args.resume_from) if args.resume_from else {}
+    meta = {"extracted_at": now, "since": args.since, "closed_markets_opened": len(opened),
+            "closed_markets_with_official_outcome": sum(1 for _, y in opened if y in (0, 1)),
+            "closed_markets_without_official_outcome": sorted(t for t, y in opened if y not in (0, 1)),
+            "reused_markets": 0, "new_markets": 0, "skipped_not_900s": []}
     with open(args.out, "w") as out:
         for ticker, opens, closes, ai1, y in markets:
             if y not in (0, 1):
                 continue
+            if ticker in done:
+                out.write("".join(json.dumps(r) + "\n" for r in done[ticker]))
+                meta["reused_markets"] += 1
+                continue
             o, c = ts(opens), ts(closes)
             if (c - o).total_seconds() != 900:
+                meta["skipped_not_900s"].append(ticker)
                 continue
+            buffered = []      # a market is written whole or not at all
             basis = None
             for e in ELAPSED_MIN:
                 when = o + timedelta(minutes=e)
@@ -114,7 +144,11 @@ def extract(args):
                         rec["dv"] = (dv_probability(price, basis, strike, sigma, (c - ts(r[0])).total_seconds())
                                      if basis is not None else None)
                         rec["distance_usd"] = price + (basis or 0) - strike
-                out.write(json.dumps(rec) + "\n")
+                buffered.append(json.dumps(rec) + "\n")
+            out.write("".join(buffered))
+            meta["new_markets"] += 1
+    with open(args.out + ".meta.json", "w") as f:
+        json.dump(meta, f, indent=1)
 
 
 def wilson(k, n, z=1.96):
@@ -201,6 +235,19 @@ def prospective(args):
         res = summary(er, cell["model"], cell["threshold"]) if er else {"eligible": 0}
         if er:
             k = res["right"] + res["wrong"]
+            # Reporting only (frozen rule unchanged): coverage over EVERY market in the period (a market with no
+            # value at this minute counts as WAIT), and Kalshi on the identical market-minutes.
+            res["markets_without_value"] = out["markets"] - len(er)
+            res["coverage_all_markets"] = k / out["markets"]
+            if cell["model"] != "kalshi":
+                both = [r for r in er if isinstance(r.get("kalshi"), (int, float))]
+                if both:
+                    kr = summary(both, "kalshi", cell["threshold"])
+                    mr = summary(both, cell["model"], cell["threshold"])
+                    res["kalshi_same_markets"] = {"matched": len(both), "model_accuracy": mr["accuracy"],
+                                                  "model_coverage": mr["coverage"], "kalshi_accuracy": kr["accuracy"],
+                                                  "kalshi_coverage": kr["coverage"], "model_brier": mr["brier"],
+                                                  "kalshi_brier": kr["brier"]}
             lo = res["accuracy_ci95"][0] if res["accuracy_ci95"] else None
             res["status"] = ("INSUFFICIENT_MARKETS" if out["markets"] < spec["minimum_markets"] else
                              "PASS" if res["accuracy"] is not None and res["accuracy"] >= spec["target_accuracy"]
@@ -217,6 +264,7 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     x = sub.add_parser("extract"); x.add_argument("--journal", required=True); x.add_argument("--out", required=True)
     x.add_argument("--since", default="", help="only markets whose open (cutoff) is >= this ISO time")
+    x.add_argument("--resume-from", default="", help="reuse complete markets from an earlier rows file")
     for name in ("evaluate", "prospective"):
         v = sub.add_parser(name)
         for k in ("--rows", "--spec", "--out"):

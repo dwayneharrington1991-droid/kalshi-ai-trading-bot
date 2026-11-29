@@ -25,10 +25,11 @@ import argparse
 import gzip
 import hashlib
 import json
-import os
 import sqlite3
 import time
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 FREEZE = datetime(2026, 11, 20, 6, 15, tzinfo=timezone.utc)     # v1 freeze: every forward test starts after this
@@ -37,6 +38,13 @@ QUOTE_SOURCES = ("Coinbase BTC/USD stream", "Kraken BTC/USD stream", "Kraken fut
 DEPTH_SOURCE = "Kraken spot"
 LOOKBACK_S = 120
 TIME_BUDGET_S = 900
+SCHEMA = "first6-dev-v2"
+CANDLE_SOURCES = (
+    "Coinbase BTC-USD public one-minute candles",
+    "Coinbase BTC-USD public one-minute candles; Exchange endpoint fills verified gaps",
+)
+CANDLE_QUERY = ("SELECT start, payload, first_received_at, source FROM btc_candles "
+                "WHERE source IN (?,?) AND start>=? AND start<=? ORDER BY start, source")
 
 
 def _iso(t):
@@ -45,12 +53,28 @@ def _iso(t):
 
 def candles_by_start(db, lo, hi):
     out = {}
-    for start, payload, received in db.execute(
-            "SELECT start, payload, first_received_at FROM btc_candles WHERE start>=? AND start<=? ORDER BY start",
-            (lo, hi)):
-        bar = json.loads(payload)
-        out.setdefault(int(start), (bar, received))          # one row per start per source; keep the first source
-    return out
+    values = {}
+    conflicts = set()
+    for start, payload, received, source in db.execute(CANDLE_QUERY, (*CANDLE_SOURCES, lo, hi)):
+        try:
+            receipt = datetime.fromisoformat(received)
+            if receipt.tzinfo is None or receipt.timestamp() < start + 60:
+                continue
+            bar = json.loads(payload)
+            o, h, l, c, v = (Decimal(str(bar[key])) for key in ("open", "high", "low", "close", "volume"))
+            if not all(x.is_finite() for x in (o, h, l, c, v)) or not (0 < l <= min(o, c) <= max(o, c) <= h and v >= 0):
+                continue
+        except (KeyError, TypeError, ValueError, InvalidOperation):
+            continue
+        prior = out.get(start)
+        prior_receipt = datetime.fromisoformat(prior[1]) if prior else None
+        if receipt == prior_receipt and values[start] != (o, h, l, c, v):
+            conflicts.add(start)
+        if prior_receipt is None or receipt < prior_receipt:
+            conflicts.discard(start)
+            out[start] = (bar, received, source)
+            values[start] = (o, h, l, c, v)
+    return {start: candle for start, candle in out.items() if start not in conflicts}
 
 
 def market(db, opens, bars):
@@ -60,16 +84,19 @@ def market(db, opens, bars):
            "feature_cutoff": opens.isoformat(), "label": None, "candles": [], "quotes": {}, "kraken_depth": []}
     for s in starts:
         if s in bars:
-            bar, received = bars[s]
+            bar, received, source = bars[s]
             row["candles"].append({"start": s, "open": bar.get("open"), "high": bar.get("high"), "low": bar.get("low"),
                                    "close": bar.get("close"), "volume": bar.get("volume"), "first_received_at": received,
-                                   "received_after_open": bool(received and received > opens.isoformat())})
+                                   "source": source, "received_after_open": datetime.fromisoformat(received) > opens})
     ref0, ref6 = bars.get(o - 60), bars.get(o + 300)
     if ref0 and ref6:
         a, b = float(ref0[0]["close"]), float(ref6[0]["close"])
         row["label"] = {"target": "first6", "reference_open": a, "reference_6m": b,
                         "outcome": "UP" if b > a else "DOWN" if b < a else "FLAT",
-                        "label_observed_at": ref6[1], "source": "Coinbase one-minute closes (btc_candles)"}
+                        "label_observed_at": max(ref0[1], ref6[1], key=datetime.fromisoformat),
+                        "reference_open_received_at": ref0[1], "reference_6m_received_at": ref6[1],
+                        "reference_open_source": ref0[2], "reference_6m_source": ref6[2],
+                        "source": "Coinbase one-minute closes (btc_candles)"}
     lo, hi = (opens - timedelta(seconds=LOOKBACK_S)).isoformat(), opens.isoformat()
     for source in QUOTE_SOURCES:
         rows = []
@@ -93,20 +120,31 @@ def export(journal, out_dir, since=DEFAULT_SINCE, until=FREEZE):
     out = Path(out_dir)
     if out.exists():
         raise SystemExit("refused: output folder already exists")
-    if until > FREEZE:
-        raise SystemExit("refused: the window must end at or before the v1 freeze (reserved markets follow)")
+    if since.utcoffset() is None or until.utcoffset() is None:
+        raise SystemExit("refused: export boundaries must be timezone-aware")
+    since, until = since.astimezone(timezone.utc), until.astimezone(timezone.utc)
+    if until > FREEZE or until.timestamp() % 900:
+        raise SystemExit("refused: use an aligned window ending at or before the v1 freeze")
+    first = since.replace(minute=since.minute // 15 * 15, second=0, microsecond=0)
+    if first < since:
+        first += timedelta(minutes=15)
+    if first >= until:
+        raise SystemExit("refused: the export window contains no cutoffs")
+    with closing(sqlite3.connect(f"{Path(journal).resolve().as_uri()}?mode=ro", uri=True, timeout=5)) as db:
+        return _export_window(db, out, first, until)
+
+
+def _export_window(db, out, first, until):
     deadline = time.monotonic() + TIME_BUDGET_S
-    db = sqlite3.connect(f"file:{journal}?mode=ro", uri=True, timeout=5)
     db.execute("PRAGMA query_only = 1")
     for sql, args in (("SELECT timestamp FROM feed_observations WHERE source=? AND timestamp>? AND timestamp<=?",
                        (QUOTE_SOURCES[0], "a", "b")),
-                      ("SELECT start FROM btc_candles WHERE start>=? AND start<=?", (0, 1))):
+                      (CANDLE_QUERY, (*CANDLE_SOURCES, 0, 1))):
         plan = [r[-1] for r in db.execute("EXPLAIN QUERY PLAN " + sql, args)]
         if any(step.startswith("SCAN") for step in plan):
             raise SystemExit(f"refused: not an indexed range search: {plan}")
-    first = since + timedelta(minutes=(-since.minute) % 15, seconds=-since.second, microseconds=-since.microsecond)
     bars = candles_by_start(db, int(first.timestamp()) - 66 * 60, int(until.timestamp()) + 360)
-    out.mkdir(parents=True)
+    out.mkdir(mode=0o700, parents=True)
     counts = {"markets": 0, "labelled": 0, "flat": 0, "missing_label": 0, "complete_candles": 0,
               "with_coinbase_quotes": 0, "with_kraken_quotes": 0, "candles_received_after_open": 0}
     path = out / "markets.jsonl.gz"
@@ -129,7 +167,8 @@ def export(journal, out_dir, since=DEFAULT_SINCE, until=FREEZE):
             counts["with_kraken_quotes"] += bool(row["quotes"][QUOTE_SOURCES[1]])
             t += timedelta(minutes=15)
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    manifest = {"generated_at": datetime.now(timezone.utc).isoformat(), "window": [first.isoformat(), until.isoformat()],
+    manifest = {"schema": SCHEMA, "generated_at": datetime.now(timezone.utc).isoformat(),
+                "window": [first.isoformat(), until.isoformat()],
                 "reserved_markets_excluded": 0,
                 "reserved_note": "The window ends at the v1 freeze; v1-v5, OF1 and OF2 reserve only later markets.",
                 "counts": counts, "files": {"markets.jsonl.gz": digest},
@@ -137,7 +176,6 @@ def export(journal, out_dir, since=DEFAULT_SINCE, until=FREEZE):
                                   "official Kalshi settlement (different target)"],
                 "timestamps": "All stored as recorded; nothing back-filled. row_timestamp = local observation time."}
     (out / "MANIFEST.json").write_text(json.dumps(manifest, indent=1))
-    os.chmod(out, 0o700)
     return manifest
 
 

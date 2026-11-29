@@ -26,10 +26,11 @@ MODE = "PUBLIC MARKET DATA"
 QUOTE_COLS = ("ub", "ua", "ubs", "uas", "db", "da", "dbs", "das")
 # Per-tick BTC features (Coinbase-primary micro windows). Absent/None stays None (never 0).
 FEATURES = (
-    "micro_15s_return", "micro_1m_return", "micro_5m_return",
-    "micro_15s_order_flow_imbalance", "micro_1m_order_flow_imbalance",
-    "micro_15s_cvd", "micro_1m_cvd",
-    "micro_1m_realized_volatility",
+    "micro_15s_return_fraction", "micro_1m_return_fraction", "micro_5m_return_fraction",
+    "micro_15s_trade_flow_imbalance", "micro_1m_trade_flow_imbalance",
+    "micro_15s_depth_imbalance", "micro_1m_depth_imbalance",
+    "micro_15s_acceleration_dollars_per_second_squared",
+    "micro_1m_realized_volatility_per_sqrt_second",
 )
 MIN_SPACING_S = 1.0
 
@@ -292,7 +293,7 @@ def decision_features(m, rows, times, d, side):
                         (r["engine"] if side == "UP" else 1 - r["engine"]) - ask)
     for name in FEATURES:
         v = r.get(name)
-        f[name] = None if v is None else (sgn * v if not name.endswith("volatility") else v)
+        f[name] = None if v is None else (sgn * v if "volatility" not in name else v)
     bs, as_ = r[SIDES[side][3]], r[SIDES[side][1]]
     f["touch_imb"] = None if not bs or not as_ else (bs - as_) / (bs + as_)
     return f

@@ -73,3 +73,40 @@ def test_features_never_use_quotes_after_the_decision():
     b = sc.decision_features({}, rows2, [r["t"] for r in rows2], 300, "UP")
     assert a == b
     assert a["ret60"] > 0 and sc.decision_features({}, rows, times, 300, "DOWN")["ret60"] < 0
+
+
+def _market(ub_of_t, outcome=1):
+    import research_scalp_eval as ev  # noqa: F401
+    rows = []
+    for t in range(0, 900):
+        ub = ub_of_t(t)
+        rows.append(row(t, ub=ub, ua=round(ub + 0.02, 2), db=round(1 - ub - 0.02, 2), da=round(1 - ub, 2),
+                        ref=100000 + t * 0.5))
+    return {"ticker": "T", "opens_at": "2026-11-20T00:00:00+00:00", "outcome": outcome, "fee_multiplier": 1.0,
+            "rows": rows}
+
+
+def test_replay_never_overlaps_positions_and_respects_cooldown():
+    import research_scalp_eval as ev
+    mk = ev.Market(_market(lambda t: 0.40 + 0.0003 * t))
+    trades, signals, missed = ev.replay(mk, "S0_ALL", None, ("grid", 0.03, 0.10, 60))
+    assert trades and signals == len(trades) + missed   # a price that rose before the fill is MISSED
+    for a, b in zip(trades, trades[1:]):
+        assert b["d"] >= a["d"] + a["fill_delay"] + a["hold"] + ev.COOLDOWN_S - 0.01
+    assert all(t["reason"] in ("TARGET", "STOP", "TIME") for t in trades)
+
+
+def test_flat_market_loses_spread_and_fees_and_target_never_fires():
+    import research_scalp_eval as ev
+    mk = ev.Market(_market(lambda t: 0.48))
+    trades, _, _ = ev.replay(mk, "S0_ALL", None, ("grid", 0.03, None, 30))
+    assert trades and all(t["net"] == pytest.approx(0.48 - 0.50 - 0.02 - 0.02) for t in trades if t["side"] == "UP")
+    assert all(t["reason"] == "TIME" for t in trades)
+
+
+def test_settle_policy_pays_one_dollar_without_exit_fee():
+    import research_scalp_eval as ev
+    mk = ev.Market(_market(lambda t: 0.48, outcome=1))
+    trades, _, _ = ev.replay(mk, "S0_ALL", None, ("settle", None, None, None))
+    assert len(trades) == 1 and trades[0]["reason"] == "SETTLE"
+    assert trades[0]["net"] == pytest.approx(1 - trades[0]["entry"] - sc.fee(trades[0]["entry"]))

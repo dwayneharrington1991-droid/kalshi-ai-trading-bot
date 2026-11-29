@@ -175,6 +175,12 @@ if [[ -f $FX1/scripts/fx1_status.py ]]; then
   ( cd "$FX1" && nice -n 19 ionice -c3 timeout 600 /home/opc/kalshi-ai-trading-bot/.venv/bin/python scripts/fx1_status.py > "$OUT/fx1.last" 2> "$OUT/fx1.err" )
   rc=$?; if (( rc == 0 )); then record fx1 OK; echo "fx1: $(cat "$OUT/fx1.last")"; else record fx1 "fx1_status exit $rc"; fi
 fi
+# IND1 (pre-registered 2026-11-29): frozen independent BTC-only opening model vs AI #1 and the Kalshi benchmark.
+IND1=/home/opc/dual-ai-alerts/ind1_code
+if [[ -f $IND1/scripts/ind1_status.py ]]; then
+  ( cd "$IND1" && nice -n 19 ionice -c3 timeout 600 /home/opc/dual-ai-alerts/research-venv/bin/python scripts/ind1_status.py > "$OUT/ind1.last" 2> "$OUT/ind1.err" )
+  rc=$?; if (( rc == 0 )); then record ind1 OK; echo "ind1: $(cat "$OUT/ind1.last")"; else record ind1 "ind1_status exit $rc"; fi
+fi
 # Keep no more than the export just used: each is tens of MB and is re-created on every run.
 [[ -n $dump ]] && rm -f "$dump"
 find "$OUT" -name 'journal_dump-*.json' -mmin +60 -delete 2>/dev/null

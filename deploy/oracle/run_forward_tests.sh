@@ -163,6 +163,12 @@ if [[ -f $MK1/scripts/mk1_status.py ]]; then
   nice -n 19 ionice -c3 timeout 300 /home/opc/dual-ai-alerts/research-venv/bin/python "$MK1/scripts/mk1_status.py" > "$OUT/mk1.last" 2> "$OUT/mk1.err"
   rc=$?; if (( rc == 0 )); then record mk1 OK; echo "mk1: $(cat "$OUT/mk1.last")"; else record mk1 "mk1_status exit $rc"; fi
 fi
+# OF3 (pre-registered 2026-11-29): receipt-proven order-flow cohort, strict cutoffs, append-only; pinned copy in of3_code.
+OF3=/home/opc/dual-ai-alerts/of3_code
+if [[ -f $OF3/scripts/of3_status.py ]]; then
+  ( cd "$OF3" && nice -n 19 ionice -c3 timeout 600 /home/opc/dual-ai-alerts/research-venv/bin/python scripts/of3_status.py > "$OUT/of3.last" 2> "$OUT/of3.err" )
+  rc=$?; if (( rc == 0 )); then record of3 OK; echo "of3: $(cat "$OUT/of3.last")"; else record of3 "of3_status exit $rc"; fi
+fi
 # Keep no more than the export just used: each is tens of MB and is re-created on every run.
 [[ -n $dump ]] && rm -f "$dump"
 find "$OUT" -name 'journal_dump-*.json' -mmin +60 -delete 2>/dev/null

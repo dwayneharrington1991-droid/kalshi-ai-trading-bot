@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a101b"><title>BTC Smart Scalp · PAPER</title>
+<style>
+:root{color-scheme:dark;--bg:#0a101b;--card:#111d2c;--line:#263448;--muted:#91a5be;--up:#22c55e;--down:#ef4444;--amber:#f59e0b;--white:#edf5ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--white);font:16px system-ui,sans-serif;padding:max(14px,env(safe-area-inset-top)) 16px 40px}
+main{max-width:720px;margin:auto;display:flex;flex-direction:column;gap:12px}
+.banner{font-size:12px;letter-spacing:.08em;color:var(--amber);border:1px solid #594d2f;background:#26231c;border-radius:10px;padding:8px 12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0}
+.lbl{font-size:12px;letter-spacing:.1em;color:var(--muted)}
+#action{font-size:clamp(30px,9vw,48px);font-weight:800;margin:6px 0}
+.up{color:var(--up)}.down{color:var(--down)}.wait{color:var(--amber)}.dead{color:#f85149}
+.row{display:flex;flex-wrap:wrap;gap:10px 18px}.row div{min-width:120px}.big{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}td:first-child,th:first-child{text-align:left}
+.scroll{overflow-x:auto}pre{white-space:pre-wrap;font-size:13px;margin:6px 0;padding:10px;background:#0b1420;border-radius:8px}
+form{display:flex;flex-wrap:wrap;gap:8px;align-items:end}label{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+input,select,button{font:inherit;min-height:44px;border-radius:8px;border:1px solid var(--line);background:#0b1420;color:var(--white);padding:6px 10px;max-width:130px}
+button{background:#1a2c40;cursor:pointer;max-width:none}#msg{font-size:13px;color:var(--amber)}
+</style></head><body><main>
+<div class="banner">PAPER / SHADOW MODE · no orders are placed · Telegram messages below are previews and are NOT sent · strategies are provisional and not validated</div>
+<section class="card"><div class="lbl">CURRENT MARKET</div><div id="market" class="big">—</div>
+<div class="lbl" style="margin-top:10px">SMART SCALP (paper)</div><div id="action" class="wait">—</div><div id="why" class="lbl"></div>
+<div class="row" style="margin-top:10px"><div><div class="lbl">UP bid / ask</div><div id="upq" class="big">—</div></div>
+<div><div class="lbl">DOWN bid / ask</div><div id="dnq" class="big">—</div></div><div><div class="lbl">TIME LEFT</div><div id="left" class="big">—</div></div>
+<div><div class="lbl">BTC vs strike</div><div id="dist" class="big">—</div></div><div><div class="lbl">Fair UP (model)</div><div id="fair" class="big">—</div></div></div></section>
+<section class="card"><div class="lbl">MY OPEN MANUAL POSITIONS · HOLD / EXIT</div><div id="manual">None confirmed.</div>
+<form id="buy"><label>Side<select name="side"><option>UP</option><option>DOWN</option></select></label>
+<label>Fill price ¢<input name="price" type="number" min="1" max="99" step="1" required></label>
+<label>Contracts<input name="qty" type="number" min="1" step="1" value="1" required></label>
+<label>Risk limit ¢<input name="risk" type="number" min="1" max="99" step="1" value="10"></label>
+<button>I BOUGHT — track it</button></form><div id="msg"></div></section>
+<section class="card"><div class="lbl">FINAL 5-MINUTE OUTLOOK &amp; ALERT PREVIEWS (not sent)</div><div id="previews"></div></section>
+<section class="card"><div class="lbl">PAPER RESULTS (every signal, missed fill and loss counted)</div><div class="scroll"><table id="perf"></table></div>
+<div id="f5" class="lbl" style="margin-top:8px"></div></section>
+<section class="card"><div class="lbl">OPEN PAPER POSITIONS</div><div class="scroll"><table id="paper"></table></div><div id="err" class="lbl"></div></section>
+</main><script>
+const base=location.pathname.replace(/\/$/,'');const $=id=>document.getElementById(id);
+const c=p=>p==null?'—':Math.round(p*100)+'¢';const m=x=>x==null?'—':(x>=0?'+':'-')+'$'+Math.abs(x).toFixed(2);
+async function post(path,body){const r=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
+$('buy').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);try{const j=await post('/api/manual/buy',{side:f.get('side'),price:+f.get('price')/100,qty:+f.get('qty'),risk_limit:+f.get('risk')/100});$('msg').textContent='Recorded position #'+j.id+' (no order placed).';load()}catch(err){$('msg').textContent='Not recorded: '+err.message}};
+async function sell(id){const p=prompt('Your actual SELL fill price in cents?');if(p==null)return;try{const j=await post('/api/manual/sell',{id:id,price:+p/100});$('msg').textContent='Closed #'+id+' net after fees '+m(j.net_after_fees);load()}catch(err){$('msg').textContent='Not recorded: '+err.message}}
+window.sell=sell;
+async function load(){let s;try{s=await (await fetch(base+'/api/status',{cache:'no-store'})).json()}catch(e){$('action').textContent='SYSTEM INACTIVE';$('action').className='dead';return}
+const age=(Date.now()-Date.parse(s.generated_at))/1000;const st=age>15?'SYSTEM INACTIVE':s.status;const k=s.market||{};
+$('action').textContent=st;$('action').className=st.includes('UP')?'up':st.includes('DOWN')?'down':st.includes('INACTIVE')?'dead':'wait';
+$('why').textContent=st==='NO TRADE'?'Monitoring is live; no rule fires right now.':st==='INSUFFICIENT DATA'?'Waiting for strike/volatility/fresh quotes (first ~2 min of each market).':st==='WAIT'?'Cooldown or position cap.':st.includes('BUY')?'Paper signal only — not validated for real money.':'Feed age '+age.toFixed(0)+' s';
+$('market').textContent=k.ticker||'—';const q=k.quote||{};$('upq').textContent=c(q.ub)+' / '+c(q.ua);$('dnq').textContent=c(q.db)+' / '+c(q.da);
+$('left').textContent=k.seconds_left==null?'—':Math.floor(k.seconds_left/60)+'m '+String(k.seconds_left%60).padStart(2,'0')+'s';
+$('dist').textContent=k.btc==null?'—':(k.btc-k.strike>=0?'+':'-')+'$'+Math.abs(k.btc-k.strike).toFixed(0);$('fair').textContent=c(k.fair_up);
+const man=(s.open_positions||[]).filter(p=>p.manual);const ass={};(k.manual||[]).forEach(a=>ass[a.id]=a);
+$('manual').innerHTML=man.length?man.map(p=>{const a=ass[p.id]||{};return `<pre><b class="${a.action==='HOLD'?'wait':'down'}">${a.action||'—'}</b> #${p.id} ${p.side} ${p.qty} @ ${c(p.entry)} · bid ${c(a.bid)} · est. net ${m(a.net_est)}\n${a.reason||''}</pre><button onclick="sell(${p.id})">I SOLD #${p.id}</button>`}).join(''):'None confirmed.';
+$('previews').innerHTML=(s.previews||[]).slice().reverse().map(p=>`<pre>${p.at.slice(11,19)} UTC\n${p.text.replace(/</g,'&lt;')}</pre>`).join('')||'None yet.';
+const P=(s.performance||{}).books||{};$('perf').innerHTML='<tr><th>Strategy</th><th>Signals</th><th>Filled</th><th>Missed</th><th>Closed</th><th>Win%</th><th>Net</th><th>Net/trade</th><th>Max DD</th></tr>'+Object.entries(P).map(([b,v])=>`<tr><td>${b}</td><td>${v.signals}</td><td>${v.filled}</td><td>${v.missed}</td><td>${v.closed}</td><td>${v.win_rate==null?'—':Math.round(v.win_rate*100)+'%'}</td><td>${m(v.net)}</td><td>${m(v.net_per_trade)}</td><td>${m(v.max_dd)}</td></tr>`).join('');
+const f=(s.performance||{}).final5||{};$('f5').textContent=`FINAL 5-MIN: ${f.correct??0}/${f.calls??0} correct calls`+(f.accuracy!=null?` (${Math.round(f.accuracy*100)}%)`:'')+`, ${f.wait??0} WAIT, ${f.scored_markets??0} scored markets`;
+const pp=(s.open_positions||[]).filter(p=>!p.manual);$('paper').innerHTML='<tr><th>#</th><th>Strategy</th><th>Side</th><th>Entry</th><th>Exit?</th></tr>'+pp.map(p=>`<tr><td>${p.id}</td><td>${p.book}</td><td>${p.side}</td><td>${c(p.entry)}</td><td>${p.pending_exit?p.pending_exit[1]:'HOLD'}</td></tr>`).join('');
+$('err').textContent=(s.errors||[]).length?'Recent feed errors: '+s.errors.slice(-2).join(' | '):''}
+load();setInterval(load,2000);
+</script></body></html>

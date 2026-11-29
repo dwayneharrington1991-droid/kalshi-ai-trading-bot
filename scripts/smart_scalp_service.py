@@ -1,0 +1,633 @@
+"""SMART SCALP - live SHADOW / PAPER service (BTC KXBTC15M only).
+
+Never places, cancels or modifies a real order; holds no credentials; sends NO Telegram message (the proposed alert
+texts are rendered into the status feed as previews only). Separate from the 8768 production server.
+
+Every 2 s: public Kalshi order book (depth 5) + Coinbase BTC-USD ticker -> one row in the same format the SCALP1
+research uses, so live decisions call exactly the research functions (research_scalp.decision_features, fill and
+fee rules). Several paper strategies run side by side, each allowed several positions per market (cooldown between
+entries). Manually confirmed positions (dashboard form / JSON POST) get HOLD / EXIT assessments from the same
+engine using YOUR entry price and quantity. At close - 300 s a FINAL 5-MINUTE outlook is logged and later scored
+against the official outcome.
+
+States: SYSTEM INACTIVE (feeds failing), INSUFFICIENT DATA (no strike/basis/volatility/fresh quote),
+NO TRADE (data fine, no rule fires), BUY UP NOW / BUY DOWN NOW (paper signal), WAIT (cooldown / position cap).
+"""
+import http.client
+import json
+import math
+import os
+import sqlite3
+import sys
+import threading
+import time
+from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlencode, urlsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import research_scalp as sc  # noqa: E402
+import scalp_alert_preview as preview  # noqa: E402
+
+HOME = Path(os.environ.get("SCALP_HOME", str(Path.home() / "dual-ai-alerts" / "scalp")))
+ALERTS = Path.home() / "dual-ai-alerts" / "sent.sqlite3"
+PORT = int(os.environ.get("SCALP_PORT", "8770"))
+TICK_S = 2.0
+KALSHI_HOST = "api.elections.kalshi.com"
+KALSHI_BASE = "/trade-api/v2"
+UA = {"User-Agent": "btc-paper-research-client", "Accept": "application/json"}
+FINAL5_AT_S = 600.0
+STALE_S = 10.0
+INACTIVE_S = 15.0
+MAX_POSITIONS_PER_MARKET = 3
+ENTRY_COOLDOWN_S = 30.0
+SESSION_CAP = 0.60
+VALIDATION = {"status": "PROVISIONAL", "label": "PAPER ONLY - not validated; SCALP1 retrospective test pending"}
+
+# Paper strategies (SCALP1 rule families). Parameters are PROVISIONAL mid-grid values until the SCALP1 development
+# selection is frozen; they are recorded with every event so results are never mixed across versions.
+STRATEGIES = {
+    "S1_DV_EDGE": {"param": 0.05, "exit": ("grid", 0.05, 0.10, 120), "label": "fair value above ask"},
+    "S2_MOMENTUM_LAG": {"param": 1.5, "exit": ("grid", 0.05, 0.10, 60), "label": "BTC moved, Kalshi lagging"},
+    "S3_CHEAP_REVERSAL": {"param": 1.0, "exit": ("grid", 0.10, 0.10, 120), "label": "cheap side turning"},
+    "S0_CONTROL": {"param": None, "exit": ("grid", 0.05, 0.10, 120), "label": "non-AI control: enter every 60 s"},
+}
+PRIMARY = "S1_DV_EDGE"     # the strategy whose signal is shown as BUY UP / BUY DOWN in the preview feed
+STRATEGY_VERSION = "provisional-2026-11-29"
+
+
+def now_ts():
+    return time.time()
+
+
+def iso(t):
+    return datetime.fromtimestamp(t, timezone.utc).isoformat()
+
+
+class Http:
+    """Persistent HTTPS connections (one per host) so TLS handshakes do not burn the shared CPU."""
+
+    def __init__(self):
+        self.conns = {}
+
+    def get(self, host, path, timeout=4):
+        for attempt in (0, 1):
+            c = self.conns.get(host)
+            if c is None:
+                c = self.conns[host] = http.client.HTTPSConnection(host, timeout=timeout)
+            try:
+                c.request("GET", path, headers=UA)
+                r = c.getresponse()
+                body = r.read()
+                if r.status != 200:
+                    raise ValueError(f"HTTP {r.status} {host}{path[:60]}")
+                return json.loads(body)
+            except (http.client.HTTPException, OSError):
+                c.close()
+                self.conns.pop(host, None)
+                if attempt:
+                    raise
+
+
+def discover(h, now):
+    q = urlencode({"series_ticker": "KXBTC15M", "min_close_ts": int(now), "max_close_ts": int(now) + 1800,
+                   "limit": 50})
+    for raw in h.get(KALSHI_HOST, f"{KALSHI_BASE}/markets?{q}").get("markets", []):
+        if not str(raw.get("ticker", "")).startswith("KXBTC15M-") or raw.get("status") not in ("open", "active"):
+            continue
+        if raw.get("strike_type") not in ("greater", "greater_or_equal", "above"):
+            continue                       # never guess the YES -> UP mapping
+        close = datetime.fromisoformat(raw["close_time"].replace("Z", "+00:00")).timestamp()
+        opens = max(datetime.fromisoformat(raw["open_time"].replace("Z", "+00:00")).timestamp(), close - 900)
+        strike = raw.get("floor_strike")
+        if opens <= now < close and type(strike) in (int, float):
+            return {"ticker": raw["ticker"], "opens": opens, "closes": close, "strike": float(strike)}
+    return None
+
+
+def parse_book(data):
+    """Kalshi lists YES bids and NO bids (ascending); UP ask = 1 - best NO bid (size = that NO bid's size)."""
+    fp = data.get("orderbook_fp")
+    if isinstance(fp, dict):
+        yes, no, scale = fp.get("yes_dollars") or [], fp.get("no_dollars") or [], 1.0
+    else:
+        ob = data.get("orderbook") or {}
+        yes, no, scale = ob.get("yes") or [], ob.get("no") or [], 100.0
+
+    def lv(levels):
+        out = []
+        for p, n in levels:
+            try:
+                out.append((float(p) / scale, float(n)))
+            except (TypeError, ValueError):
+                pass
+        return sorted(out)
+    y, n = lv(yes), lv(no)
+    yb, ys = (y[-1] if y else (None, None))
+    nb, ns = (n[-1] if n else (None, None))
+    q = {"ub": yb, "ubs": ys, "db": nb, "dbs": ns,
+         "ua": None if nb is None else round(1 - nb, 4), "uas": ns,
+         "da": None if yb is None else round(1 - yb, 4), "das": ys,
+         "up_bid_depth5": sum(s for _, s in y[-5:]) if y else 0.0,
+         "down_bid_depth5": sum(s for _, s in n[-5:]) if n else 0.0}
+    return q
+
+
+class Ledger:
+    def __init__(self, path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(str(path), check_same_thread=False)
+        self.db.executescript(
+            "CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, ts REAL, kind TEXT, book TEXT, ticker TEXT,"
+            " side TEXT, qty REAL, price REAL, fee REAL, net REAL, detail TEXT);"
+            "CREATE TABLE IF NOT EXISTS final5(ticker TEXT PRIMARY KEY, ts REAL, p_up_kalshi REAL, p_up_fair REAL,"
+            " forecast TEXT, up_bid REAL, up_ask REAL, distance REAL, outcome TEXT, detail TEXT);"
+            "CREATE TRIGGER IF NOT EXISTS events_append_only BEFORE UPDATE ON events BEGIN"
+            " SELECT RAISE(ABORT, 'append-only'); END;")
+        self.lock = threading.Lock()
+
+    def add(self, ts, kind, book, ticker=None, side=None, qty=None, price=None, fee=None, net=None, **detail):
+        with self.lock:
+            cur = self.db.execute("INSERT INTO events(ts,kind,book,ticker,side,qty,price,fee,net,detail) "
+                                  "VALUES(?,?,?,?,?,?,?,?,?,?)",
+                                  (ts, kind, book, ticker, side, qty, price, fee, net, json.dumps(detail, default=str)))
+            self.db.commit()
+            return cur.lastrowid
+
+
+class Position:
+    def __init__(self, pid, book, ticker, side, entry, qty, opened_t, opened_ts, exit_policy, manual=False):
+        self.id, self.book, self.ticker, self.side, self.entry, self.qty = pid, book, ticker, side, entry, qty
+        self.opened_t, self.opened_ts, self.exit_policy, self.manual = opened_t, opened_ts, exit_policy, manual
+        self.best, self.worst, self.pending_exit, self.last = -math.inf, math.inf, None, None
+
+    def to_dict(self):
+        return {k: (None if isinstance(v, float) and not math.isfinite(v) else v)
+                for k, v in self.__dict__.items() if not k.startswith("_")}
+
+
+class Engine:
+    """Paper books + manual positions for the live market. All prices from the live rows; fills causal."""
+
+    def __init__(self, ledger):
+        self.ledger = ledger
+        self.market, self.rows, self.times = None, [], []
+        self.positions = {}          # id -> Position
+        self.pending_entries = []    # (book, side, decided_t, limit, qty)
+        self.last_entry = {}         # (book, ticker) -> t
+        self.session = {}            # (book, ticker) -> net
+        self.state = {"status": "STARTING"}
+        self.previews = []
+        self.lock = threading.Lock()
+        self.final5_done = set()
+        self.last_ok = 0.0
+        self.errors = []
+
+    # ---------------------------------------------------------------- feed
+    def new_market(self, m):
+        self.market, self.rows, self.times = m, [], []
+        self.pending_entries = []
+        self.ledger.add(now_ts(), "MARKET", "system", m["ticker"], strike=m["strike"], opens=iso(m["opens"]),
+                        closes=iso(m["closes"]))
+
+    def add_row(self, ts, quote, ref, ref_ts):
+        t = ts - self.market["opens"]
+        row = {"t": round(t, 3), "engine": None, "quote_age": 0.0, "ref": ref,
+               "ref_age": None if ref_ts is None else max(0.0, ts - ref_ts), "strike": self.market["strike"],
+               **{k: quote.get(k) for k in sc.QUOTE_COLS}, **{f: None for f in sc.FEATURES},
+               "depth": {"up": quote.get("up_bid_depth5"), "down": quote.get("down_bid_depth5")}}
+        self.rows.append(row)
+        self.times.append(row["t"])
+
+    # ---------------------------------------------------------------- decisions
+    def features(self, t, side):
+        if not self.rows or t - self.times[-1] > STALE_S:
+            return None
+        return sc.decision_features(self.market, self.rows, self.times, t, side)
+
+    def fires(self, name, f, t):
+        if f is None or f.get("ask") is None:
+            return False
+        p = STRATEGIES[name]["param"]
+        if name == "S0_CONTROL":
+            return int(t // 60) != int(self.last_entry.get((name, self.market["ticker"]), -999) // 60)
+        if name == "S1_DV_EDGE":
+            return f["edge"] is not None and f["edge"] >= p
+        if name == "S2_MOMENTUM_LAG":
+            return f["ret30"] is not None and f["qmom30"] is not None and f["ret30"] >= p and f["qmom30"] <= 0.02
+        if name == "S3_CHEAP_REVERSAL":
+            return (0.10 <= f["ask"] <= 0.30 and f["ret120"] is not None and f["ret15"] is not None
+                    and f["ret120"] <= -1 and f["ret15"] >= p)
+        return False
+
+    def open_count(self, book):
+        return sum(1 for p in self.positions.values() if p.book == book and p.ticker == self.market["ticker"])
+
+    def step(self, ts):
+        m = self.market
+        t = ts - m["opens"]
+        fm = 1.0
+        out = {"ticker": m["ticker"], "elapsed_s": round(t, 1), "seconds_left": int(max(0, m["closes"] - ts)),
+               "strike": m["strike"], "books": {}}
+        last = self.rows[-1]
+        out["quote"] = {k: last.get(k) for k in sc.QUOTE_COLS}
+        out["quote"]["depth5"] = last.get("depth")
+        out["btc"] = last["ref"]
+        feats = {s: self.features(t, s) for s in sc.SIDES}
+        out["fair_up"] = feats["UP"]["fair"] if feats["UP"] else None
+        # 1) pending entries: fill on the first quote >= decision + latency, at ask <= limit with size
+        still = []
+        for book, side, decided, limit, qty in self.pending_entries:
+            ask_k, size_k = sc.SIDES[side][0], sc.SIDES[side][1]
+            if t < decided + sc.LATENCY_S:
+                still.append((book, side, decided, limit, qty))
+                continue
+            a, sz = last[ask_k], last[size_k]
+            if a is not None and sz is not None and a <= limit + 1e-9 and sz >= qty and 0 < a < 1 and \
+                    t <= decided + sc.LATENCY_S + sc.FILL_WINDOW_S:
+                pid = self.ledger.add(ts, "PAPER_FILL", book, m["ticker"], side, qty, a, sc.fee(a, qty, fm),
+                                      decided_t=decided, fill_delay=t - decided, version=STRATEGY_VERSION)
+                self.positions[pid] = Position(pid, book, m["ticker"], side, a, qty, t, ts,
+                                               STRATEGIES[book]["exit"])
+            elif t > decided + sc.LATENCY_S + sc.FILL_WINDOW_S or (a is not None and a > limit + 1e-9):
+                self.ledger.add(ts, "PAPER_MISSED", book, m["ticker"], side, qty, a, decided_t=decided,
+                                limit=limit, reason="ask above limit" if a is not None and a > limit else "no fill")
+            else:
+                still.append((book, side, decided, limit, qty))
+        self.pending_entries = still
+        # 2) manage open positions (paper and manual)
+        for pos in list(self.positions.values()):
+            if pos.ticker != m["ticker"]:
+                continue
+            out_p = self.manage(pos, t, ts, feats[pos.side], fm)
+            if pos.manual:
+                out.setdefault("manual", []).append(out_p)
+        # 3) entries
+        data_ok = all(feats[s] is not None and feats[s]["fair"] is not None for s in sc.SIDES)
+        status = "INSUFFICIENT DATA" if not data_ok else "NO TRADE"
+        if t > sc.LAST_DECISION_S:
+            status = "NO TRADE"
+        for book in STRATEGIES:
+            key = (book, m["ticker"])
+            cands = []
+            for side in sc.SIDES:
+                f = feats[side]
+                if (book != "S0_CONTROL" and not data_ok) or f is None:
+                    continue
+                if self.fires(book, f, t):
+                    cands.append((sc_score(book, f), side, f))
+            bstate = "NO TRADE" if cands == [] else "SIGNAL"
+            if cands and (t < sc.FIRST_DECISION_S or t > sc.LAST_DECISION_S):
+                bstate = "NO TRADE"
+            elif cands and (t - self.last_entry.get(key, -1e9) < ENTRY_COOLDOWN_S
+                            or self.open_count(book) >= MAX_POSITIONS_PER_MARKET
+                            or self.session.get(key, 0.0) <= -SESSION_CAP
+                            or any(b == book for b, *_ in self.pending_entries)):
+                bstate = "WAIT"
+            if bstate == "SIGNAL":
+                _, side, f = max(cands, key=lambda c: c[0])
+                self.pending_entries.append((book, side, t, f["ask"], 1))
+                self.last_entry[key] = t
+                self.ledger.add(ts, "PAPER_SIGNAL", book, m["ticker"], side, 1, f["ask"], t=t,
+                                features={k: v for k, v in f.items() if not k.startswith("micro_")},
+                                version=STRATEGY_VERSION)
+                if book == PRIMARY:
+                    self.preview(ts, preview.buy_alert(
+                        m["ticker"], side, f["ask"], last[sc.SIDES[side][1]] or 0,
+                        f["ask"] + STRATEGIES[book]["exit"][1] + 0.04, min(0.99, f["ask"] + 0.15),
+                        (30, STRATEGIES[book]["exit"][3]), STRATEGIES[book]["exit"][2],
+                        iso(m["opens"] + t + 10), VALIDATION) + f"\n[PAPER: would say BUY {side} NOW at {round(f['ask']*100)}¢]")
+                    status = f"BUY {side} NOW"
+            out["books"][book] = bstate
+            if book == PRIMARY and bstate == "WAIT" and status == "NO TRADE":
+                status = "WAIT"
+        out["status"] = status
+        # 4) final 5-minute outlook
+        if t >= FINAL5_AT_S and m["ticker"] not in self.final5_done:
+            self.final5(ts, t, feats)
+        return out
+
+    def manage(self, pos, t, ts, f, fm):
+        """HOLD vs EXIT. Hard limits first (stop, time, end of market, stale data); then target; then thesis.
+        A temporary loss alone is never an exit reason while it stays above the hard stop."""
+        bid_k, bsz_k = sc.SIDES[pos.side][2], sc.SIDES[pos.side][3]
+        last = self.rows[-1]
+        bid, bsz = last[bid_k], last[bsz_k]
+        executable = bid is not None and bsz is not None and bsz >= pos.qty
+        net = sc.exit_net(bid, pos.entry, fm, pos.qty) if executable else None
+        kind, target, stop, hold = pos.exit_policy
+        if net is not None:
+            pos.best, pos.worst = max(pos.best, net), min(pos.worst, net)
+        reason = None
+        if pos.pending_exit is not None:
+            if t >= pos.pending_exit[0] + sc.LATENCY_S and executable:
+                self.close(pos, ts, bid, net, pos.pending_exit[1], fm)
+                return {"id": pos.id, "action": "EXITED", "reason": pos.pending_exit[1]}
+            return {"id": pos.id, "action": "EXIT NOW", "reason": pos.pending_exit[1]}
+        if t - self.times[-1] > STALE_S or f is None:
+            reason = "stale data"
+        elif net is not None and stop is not None and net <= -stop * pos.qty:
+            reason = "risk limit"
+        elif t >= sc.LAST_EXIT_S:
+            reason = "end of market"
+        elif not pos.manual and t - pos.opened_t >= hold:
+            reason = "time limit"
+        elif net is not None and target is not None and net >= target * pos.qty:
+            reason = "target reached"
+        elif f is not None and f.get("edge") is not None and f["edge"] < -0.05 and (net or 0) < 0:
+            reason = "thesis broken (fair value now below the bid by > 5¢)"
+        if reason:
+            if pos.manual:
+                text = preview.position_alert(pos.ticker, pos.side, pos.entry, pos.qty, bid, bsz, "EXIT NOW", reason,
+                                              None, None, None, int(self.market["closes"] - ts))
+                self.preview(ts, text, dedupe=(pos.id, "EXIT"))
+                return {"id": pos.id, "action": "EXIT NOW", "reason": reason, "bid": bid, "net_est": net}
+            pos.pending_exit = (t, reason)
+            return {"id": pos.id, "action": "EXIT NOW", "reason": reason}
+        why = "setup intact" + ("" if f is None or f.get("fair") is None else
+                                f" (fair {round(f['fair'] * 100)}¢ vs bid {round(bid * 100) if bid else '—'}¢)")
+        if net is not None and net < 0:
+            why += f"; dip {net:+.2f} is above the {stop:.2f} risk limit"
+        if pos.manual:
+            self.preview(ts, preview.position_alert(pos.ticker, pos.side, pos.entry, pos.qty, bid, bsz, "HOLD", why,
+                                                    pos.entry + (target or 0.05), {"status": "PENDING"},
+                                                    pos.entry - (stop or 0.10), int(self.market["closes"] - ts)),
+                         dedupe=(pos.id, "HOLD", int(t // 60)))
+        return {"id": pos.id, "action": "HOLD", "reason": why, "bid": bid, "net_est": net}
+
+    def close(self, pos, ts, bid, net, reason, fm):
+        self.ledger.add(ts, "PAPER_EXIT", pos.book, pos.ticker, pos.side, pos.qty, bid, sc.fee(bid, pos.qty, fm), net,
+                        entry=pos.entry, hold_s=ts - pos.opened_ts, reason=reason, best=pos.best, worst=pos.worst,
+                        version=STRATEGY_VERSION)
+        key = (pos.book, pos.ticker)
+        self.session[key] = self.session.get(key, 0.0) + net
+        self.positions.pop(pos.id, None)
+
+    def settle_leftovers(self, ts, outcomes):
+        for pos in list(self.positions.values()):
+            if pos.ticker in outcomes and not pos.manual:
+                won = (outcomes[pos.ticker] == "UP") == (pos.side == "UP")
+                net = pos.qty * ((1.0 if won else 0.0) - pos.entry) - sc.fee(pos.entry, pos.qty)
+                self.ledger.add(ts, "PAPER_SETTLED", pos.book, pos.ticker, pos.side, pos.qty, 1.0 if won else 0.0, 0.0,
+                                net, entry=pos.entry, reason="no executable exit before close; settled")
+                self.positions.pop(pos.id, None)
+
+    def final5(self, ts, t, feats):
+        m, last = self.market, self.rows[-1]
+        ub, ua = last["ub"], last["ua"]
+        p_k = None if ub is None or ua is None else (ub + ua) / 2
+        p_f = feats["UP"]["fair"] if feats["UP"] else None
+        p = p_k if p_k is not None else p_f
+        forecast = "WAIT" if p is None else ("UP" if p >= 0.55 else "DOWN" if p <= 0.45 else "WAIT")
+        dist = (last["ref"] - m["strike"]) if last["ref"] is not None else None
+        agree = ("fair-value model " + ("UP" if p_f >= 0.5 else "DOWN") if p_f is not None else "fair value n/a") + \
+                (", Kalshi " + ("UP" if p_k >= 0.5 else "DOWN") if p_k is not None else "")
+        with self.ledger.lock:
+            self.ledger.db.execute("INSERT OR IGNORE INTO final5(ticker,ts,p_up_kalshi,p_up_fair,forecast,up_bid,up_ask,"
+                                   "distance,detail) VALUES(?,?,?,?,?,?,?,?,?)",
+                                   (m["ticker"], ts, p_k, p_f, forecast, ub, ua, dist, json.dumps({"t": t})))
+            self.ledger.db.commit()
+        self.final5_done.add(m["ticker"])
+        self.preview(ts, preview.final5_alert(m["ticker"], forecast, p if forecast != "WAIT" else None,
+                                              dist or 0.0, ub, ua, last["db"], last["da"], agree,
+                                              last["ref_age"] or 0.0,
+                                              {"label": "retrospective holdout only (FRONTIER1 minute 10); "
+                                                        "Kalshi price is the best-calibrated input"}, None))
+
+    def preview(self, ts, text, dedupe=None):
+        if dedupe is not None:
+            if dedupe in getattr(self, "_seen", set()):
+                return
+            self.__dict__.setdefault("_seen", set()).add(dedupe)
+        self.previews.append({"at": iso(ts), "text": text})
+        self.previews = self.previews[-30:]
+        self.ledger.add(ts, "TELEGRAM_PREVIEW_NOT_SENT", "system", self.market["ticker"] if self.market else None,
+                        text=text)
+
+    # ---------------------------------------------------------------- manual positions
+    def manual_buy(self, data, ts):
+        side = data.get("side")
+        price, qty = data.get("price"), data.get("qty")
+        if side not in ("UP", "DOWN") or type(price) not in (int, float) or not 0 < price < 1 \
+                or type(qty) not in (int, float) or not 0 < qty <= 10000 or self.market is None:
+            raise ValueError("need side UP/DOWN, price in (0,1) dollars, qty > 0, and a live market")
+        ticker = data.get("ticker") or self.market["ticker"]
+        if ticker != self.market["ticker"]:
+            raise ValueError("ticker is not the live market")
+        stop = data.get("risk_limit") if type(data.get("risk_limit")) in (int, float) else 0.10
+        target = data.get("target") if type(data.get("target")) in (int, float) else 0.05
+        pid = self.ledger.add(ts, "MANUAL_BUY_CONFIRMED", "manual", ticker, side, qty, price, sc.fee(price, qty),
+                              note="recorded from your confirmation; no order was placed by this system")
+        t = ts - self.market["opens"]
+        self.positions[pid] = Position(pid, "manual", ticker, side, float(price), float(qty), t, ts,
+                                       ("grid", target, stop, 900), manual=True)
+        return pid
+
+    def manual_sell(self, data, ts):
+        pid, price = data.get("id"), data.get("price")
+        pos = self.positions.get(pid)
+        if pos is None or not pos.manual or type(price) not in (int, float) or not 0 <= price <= 1:
+            raise ValueError("unknown manual position id or bad price")
+        net = sc.exit_net(price, pos.entry, 1.0, pos.qty)
+        self.ledger.add(ts, "MANUAL_SELL_CONFIRMED", "manual", pos.ticker, pos.side, pos.qty, price,
+                        sc.fee(price, pos.qty), net, entry=pos.entry, actual_filled=True)
+        self.positions.pop(pid, None)
+        return net
+
+
+def sc_score(book, f):
+    return {"S1_DV_EDGE": f.get("edge"), "S2_MOMENTUM_LAG": f.get("ret30"),
+            "S3_CHEAP_REVERSAL": f.get("ret15")}.get(book) or 0.0
+
+
+def performance(ledger):
+    with ledger.lock:
+        rows = ledger.db.execute("SELECT kind, book, net, detail FROM events WHERE kind IN "
+                                 "('PAPER_SIGNAL','PAPER_FILL','PAPER_MISSED','PAPER_EXIT','PAPER_SETTLED',"
+                                 "'MANUAL_SELL_CONFIRMED')").fetchall()
+        f5 = ledger.db.execute("SELECT forecast, outcome, p_up_kalshi FROM final5 WHERE outcome IN ('UP','DOWN')").fetchall()
+    out = {}
+    for kind, book, net, detail in rows:
+        b = out.setdefault(book, {"signals": 0, "filled": 0, "missed": 0, "closed": 0, "wins": 0, "net": 0.0,
+                                  "win_sum": 0.0, "loss_sum": 0.0, "hold_sum": 0.0, "dips": 0, "dip_recovered": 0,
+                                  "peak": 0.0, "max_dd": 0.0, "cum": 0.0})
+        if kind == "PAPER_SIGNAL":
+            b["signals"] += 1
+        elif kind == "PAPER_FILL":
+            b["filled"] += 1
+        elif kind == "PAPER_MISSED":
+            b["missed"] += 1
+        elif net is not None:
+            d = json.loads(detail or "{}")
+            b["closed"] += 1
+            b["net"] += net
+            b["wins"] += net > 0
+            b["win_sum" if net > 0 else "loss_sum"] += net
+            b["hold_sum"] += d.get("hold_s") or 0
+            if (d.get("worst") or 0) < -0.03:
+                b["dips"] += 1
+                b["dip_recovered"] += net > 0
+            b["cum"] += net
+            b["peak"] = max(b["peak"], b["cum"])
+            b["max_dd"] = min(b["max_dd"], b["cum"] - b["peak"])
+    for b in out.values():
+        c = b["closed"]
+        b["win_rate"] = b["wins"] / c if c else None
+        b["net_per_trade"] = b["net"] / c if c else None
+        b["avg_win"] = b["win_sum"] / b["wins"] if b["wins"] else None
+        b["avg_loss"] = b["loss_sum"] / (c - b["wins"]) if c - b["wins"] else None
+        b["avg_hold_s"] = b["hold_sum"] / c if c else None
+        b["fill_rate"] = b["filled"] / (b["filled"] + b["missed"]) if b["filled"] + b["missed"] else None
+        for k in ("win_sum", "loss_sum", "hold_sum", "cum", "peak"):
+            b.pop(k)
+    calls = [(fc, o) for fc, o, _ in f5 if fc in ("UP", "DOWN")]
+    out_f5 = {"scored_markets": len(f5), "calls": len(calls), "correct": sum(fc == o for fc, o in calls),
+              "wait": len(f5) - len(calls),
+              "brier_kalshi": (sum((p - (o == "UP")) ** 2 for _, o, p in f5 if p is not None) /
+                               max(1, sum(1 for *_, p in f5 if p is not None))) if f5 else None}
+    out_f5["accuracy"] = out_f5["correct"] / out_f5["calls"] if out_f5["calls"] else None
+    return {"books": out, "final5": out_f5}
+
+
+def score_final5(ledger):
+    if not ALERTS.exists():
+        return {}
+    a = sqlite3.connect(f"file:{ALERTS}?mode=ro", uri=True, timeout=5)
+    try:
+        outcomes = {t: o for t, o in a.execute("SELECT ticker, outcome FROM outcomes7") if o in ("UP", "DOWN")}
+    finally:
+        a.close()
+    with ledger.lock:
+        pending = [t for (t,) in ledger.db.execute("SELECT ticker FROM final5 WHERE outcome IS NULL")]
+        for t in pending:
+            if t in outcomes:
+                ledger.db.execute("UPDATE final5 SET outcome=? WHERE ticker=?", (outcomes[t], t))
+        ledger.db.commit()
+    return outcomes
+
+
+PAGE = (Path(__file__).resolve().parent / "smart_scalp_page.html")
+
+
+def serve(engine, ledger):
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def send(self, code, body, ctype="application/json"):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            path = urlsplit(self.path).path.rstrip("/") or "/"
+            if path in ("/", "/scalp"):
+                self.send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
+            elif path.endswith("/api/status"):
+                with engine.lock:
+                    body = json.dumps(engine.state, default=str, allow_nan=False).encode()
+                self.send(200, body)
+            else:
+                self.send(404, b'{"error":"not found"}')
+
+        def do_POST(self):
+            path = urlsplit(self.path).path
+            origin = urlsplit(self.headers.get("Origin", ""))
+            hosts = {self.headers.get("Host", ""), self.headers.get("X-Forwarded-Host", "").split(",")[0].strip()}
+            if not origin.netloc or origin.netloc not in hosts:
+                return self.send(403, b'{"error":"same-origin only"}')
+            if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+                return self.send(415, b'{"error":"json only"}')
+            try:
+                n = int(self.headers.get("Content-Length", "0"))
+                if not 0 < n <= 4096:
+                    raise ValueError("bad size")
+                data = json.loads(self.rfile.read(n))
+                with engine.lock:
+                    if path.endswith("/api/manual/buy"):
+                        res = {"recorded": True, "id": engine.manual_buy(data, now_ts()), "order_placed": False}
+                    elif path.endswith("/api/manual/sell"):
+                        res = {"recorded": True, "net_after_fees": engine.manual_sell(data, now_ts()),
+                               "order_placed": False}
+                    else:
+                        return self.send(404, b'{"error":"not found"}')
+                self.send(200, json.dumps(res).encode())
+            except (ValueError, TypeError) as exc:
+                self.send(400, json.dumps({"error": str(exc)[:200]}).encode())
+
+    srv = ThreadingHTTPServer(("127.0.0.1", PORT), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv
+
+
+def main():
+    ledger = Ledger(HOME / "scalp.sqlite3")
+    engine = Engine(ledger)
+    serve(engine, ledger)
+    h = Http()
+    ledger.add(now_ts(), "START", "system", note="paper/shadow only; no orders; no Telegram sends",
+               version=STRATEGY_VERSION, strategies=STRATEGIES)
+    next_disc, next_slow, ref_cache = 0.0, 0.0, (None, None)
+    while True:
+        ts = now_ts()
+        try:
+            if engine.market is None or ts >= engine.market["closes"] or ts >= next_disc:
+                if engine.market is None or ts >= engine.market["closes"]:
+                    m = discover(h, ts)
+                    if m and (engine.market is None or m["ticker"] != engine.market["ticker"]):
+                        with engine.lock:
+                            engine.new_market(m)
+                    next_disc = ts + (5 if m is None else 60)
+                else:
+                    next_disc = ts + 60
+            if engine.market is not None and ts < engine.market["closes"]:
+                book = h.get(KALSHI_HOST, f"{KALSHI_BASE}/markets/{engine.market['ticker']}/orderbook?depth=5")
+                q = parse_book(book)
+                tk = h.get("api.exchange.coinbase.com", "/products/BTC-USD/ticker")
+                ref = float(tk["price"])
+                ref_ts = datetime.fromisoformat(tk["time"].replace("Z", "+00:00")).timestamp() if tk.get("time") else None
+                ts = now_ts()
+                with engine.lock:
+                    engine.add_row(ts, q, ref, ref_ts)
+                    view = engine.step(ts)
+                engine.last_ok = ts
+            else:
+                view = {"status": "INSUFFICIENT DATA", "note": "no live KXBTC15M market found"}
+        except Exception as exc:  # noqa: BLE001 - a failed read is recorded; the page shows SYSTEM INACTIVE
+            engine.errors = (engine.errors + [f"{iso(ts)} {type(exc).__name__}: {str(exc)[:120]}"])[-5:]
+            view = None
+        if ts >= next_slow:
+            next_slow = ts + 60
+            try:
+                outcomes = score_final5(ledger)
+                with engine.lock:
+                    engine.settle_leftovers(ts, outcomes)
+                perf = performance(ledger)
+            except Exception as exc:  # noqa: BLE001
+                engine.errors = (engine.errors + [f"{iso(ts)} perf {type(exc).__name__}: {exc}"])[-5:]
+                perf = engine.state.get("performance")
+            engine.state["performance"] = perf
+        with engine.lock:
+            alive = ts - engine.last_ok <= INACTIVE_S
+            engine.state.update({
+                "generated_at": iso(ts), "mode": "PAPER / SHADOW", "live_trading": "DISABLED - manual trading only",
+                "telegram": "NOT SENT - previews only", "strategy_version": STRATEGY_VERSION,
+                "validation": VALIDATION, "primary": PRIMARY,
+                "status": (view or {}).get("status", "SYSTEM INACTIVE") if alive else "SYSTEM INACTIVE",
+                "market": view if view else engine.state.get("market"),
+                "open_positions": [p.to_dict() for p in engine.positions.values()],
+                "previews": engine.previews[-10:], "errors": engine.errors,
+                "strategies": {k: {"label": v["label"], "param": v["param"], "exit": v["exit"]}
+                               for k, v in STRATEGIES.items()},
+            })
+            tmp = HOME / "scalp_latest.json.tmp"
+            tmp.write_text(json.dumps(engine.state, default=str))
+            os.replace(tmp, HOME / "scalp_latest.json")
+        time.sleep(max(0.2, TICK_S - (now_ts() - ts)))
+
+
+if __name__ == "__main__":
+    main()

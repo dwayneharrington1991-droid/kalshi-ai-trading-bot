@@ -1,0 +1,133 @@
+"""SMART SCALP paper service: causal paper fills, several positions per market, HOLD through small dips,
+hard limits, manual positions use YOUR price/qty, final-5 logged once, nothing is ever sent or ordered."""
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import smart_scalp_service as ss  # noqa: E402
+
+OPEN = 1_800_000_000.0
+
+
+def quote(ub, ua, size=100):
+    return {"ub": ub, "ua": ua, "ubs": size, "uas": size, "db": round(1 - ua, 4), "da": round(1 - ub, 4),
+            "dbs": size, "das": size, "up_bid_depth5": size, "down_bid_depth5": size}
+
+
+def engine(tmp_path):
+    e = ss.Engine(ss.Ledger(tmp_path / "l.sqlite3"))
+    e.new_market({"ticker": "KXBTC15M-TEST", "opens": OPEN, "closes": OPEN + 900, "strike": 100000.0})
+    return e
+
+
+def feed(e, t0, t1, ub_of, ref_of, step=2.0):
+    t, views = t0, []
+    while t <= t1:
+        ub = ub_of(t)
+        e.add_row(OPEN + t, quote(ub, round(ub + 0.02, 2)), ref_of(t), OPEN + t - 0.5)
+        views.append(e.step(OPEN + t))
+        t += step
+    return views
+
+
+def kinds(e, kind):
+    return e.ledger.db.execute("SELECT book, side, price, net, detail FROM events WHERE kind=?", (kind,)).fetchall()
+
+
+def test_insufficient_data_until_volatility_is_known_then_no_trade(tmp_path):
+    e = engine(tmp_path)
+    views = feed(e, 0, 200, lambda t: 0.48, lambda t: 100000 + (t % 20) * 3)
+    assert views[0]["status"] == "INSUFFICIENT DATA"
+    assert views[-1]["status"] in ("NO TRADE", "WAIT", "BUY UP NOW", "BUY DOWN NOW")
+    assert views[-1]["fair_up"] is not None
+
+
+def test_dv_edge_signal_fills_causally_and_exits_at_target(tmp_path):
+    e = engine(tmp_path)
+    # BTC jumps $150 above the strike at t=200 while the UP quote stays 48/50 -> fair UP >> ask -> S1 signal
+    ref = lambda t: 100000 + (t % 20) * 3 + (150 if t >= 200 else 0)
+    ub = lambda t: 0.48 if t < 240 else 0.70          # Kalshi catches up at t=240 -> target
+    feed(e, 0, 300, ub, ref)
+    sig = [r for r in kinds(e, "PAPER_SIGNAL") if r[0] == "S1_DV_EDGE"]
+    fills = [r for r in kinds(e, "PAPER_FILL") if r[0] == "S1_DV_EDGE"]
+    exits = [r for r in kinds(e, "PAPER_EXIT") if r[0] == "S1_DV_EDGE"]
+    assert sig and all(json.loads(f[4])["fill_delay"] >= ss.sc.LATENCY_S for f in fills)
+    tgt = [x for x in exits if json.loads(x[4])["reason"] == "target reached"]
+    assert tgt and tgt[0][1] == "UP" and json.loads(tgt[0][4])["entry"] == 0.50
+    assert tgt[0][3] == pytest.approx(0.70 - 0.50 - 0.02 - 0.02)
+    assert all(json.loads(x[4])["reason"] in ("target reached", "time limit", "risk limit") for x in exits)
+
+
+def test_several_positions_per_market_with_cooldown_and_cap(tmp_path):
+    e = engine(tmp_path)
+    ref = lambda t: 100000 + (t % 20) * 3 + (200 if t >= 150 else 0)
+    feed(e, 0, 400, lambda t: 0.48, ref)                 # edge persists, quote never moves
+    fills = [json.loads(r[4])["decided_t"] for r in kinds(e, "PAPER_FILL") if r[0] == "S1_DV_EDGE"]
+    assert len(fills) >= 2
+    assert all(b - a >= ss.ENTRY_COOLDOWN_S - 1e-6 for a, b in zip(fills, fills[1:]))
+    assert max(sum(1 for p in e.positions.values() if p.book == "S1_DV_EDGE"), 0) <= ss.MAX_POSITIONS_PER_MARKET
+
+
+def test_manual_position_holds_through_small_dip_and_exits_at_risk_limit(tmp_path):
+    e = engine(tmp_path)
+    feed(e, 0, 150, lambda t: 0.48, lambda t: 100000 + (t % 20) * 3)
+    pid = e.manual_buy({"side": "UP", "price": 0.50, "qty": 3, "risk_limit": 0.10}, OPEN + 150)
+    v = feed(e, 152, 160, lambda t: 0.47, lambda t: 100000 + (t % 20) * 3)[-1]
+    a = next(x for x in v["manual"] if x["id"] == pid)
+    assert a["action"] == "HOLD" and a["net_est"] < 0                    # small dip: HOLD, not panic
+    v = feed(e, 162, 166, lambda t: 0.38, lambda t: 100000 + (t % 20) * 3)[-1]
+    a = next(x for x in v["manual"] if x["id"] == pid)
+    assert a["action"] == "EXIT NOW" and a["reason"] == "risk limit"
+    assert pid in e.positions                                            # never auto-sold: you confirm the sale
+    net = e.manual_sell({"id": pid, "price": 0.38}, OPEN + 170)
+    assert net == pytest.approx(3 * (0.38 - 0.50) - ss.sc.fee(0.38, 3) - ss.sc.fee(0.50, 3))
+    assert pid not in e.positions
+
+
+def test_manual_buy_validation(tmp_path):
+    e = engine(tmp_path)
+    for bad in ({"side": "SIDEWAYS", "price": 0.5, "qty": 1}, {"side": "UP", "price": 50, "qty": 1},
+                {"side": "UP", "price": 0.5, "qty": 0}, {"side": "UP", "price": 0.5, "qty": 1, "ticker": "OTHER"}):
+        with pytest.raises(ValueError):
+            e.manual_buy(bad, OPEN + 10)
+
+
+def test_final5_logged_once_and_previews_never_claim_validation(tmp_path):
+    e = engine(tmp_path)
+    feed(e, 590, 610, lambda t: 0.80, lambda t: 100100 + (t % 20) * 3)
+    rows = e.ledger.db.execute("SELECT forecast, p_up_kalshi FROM final5").fetchall()
+    assert rows == [("UP", pytest.approx(0.81))]
+    texts = [p["text"] for p in e.previews]
+    assert any("FINAL 5-MINUTE OUTLOOK" in t and "Trade: NO TRADE" in t for t in texts)
+    assert not any("ACTION: BUY" in t for t in texts)                    # provisional rules never say BUY for real
+    sent = e.ledger.db.execute("SELECT COUNT(*) FROM events WHERE kind='TELEGRAM_PREVIEW_NOT_SENT'").fetchone()[0]
+    assert sent == len(texts)
+
+
+def test_ledger_is_append_only(tmp_path):
+    e = engine(tmp_path)
+    with pytest.raises(Exception):
+        e.ledger.db.execute("UPDATE events SET net=1")
+
+
+def test_parse_book_maps_no_bids_to_up_asks():
+    q = ss.parse_book({"orderbook_fp": {"yes_dollars": [["0.40", "10"], ["0.45", "7"]],
+                                        "no_dollars": [["0.50", "3"], ["0.52", "9"]]}})
+    assert (q["ub"], q["ubs"], q["ua"], q["uas"]) == (0.45, 7.0, 0.48, 9.0)
+    assert (q["db"], q["da"], q["das"]) == (0.52, 0.55, 7.0)
+    assert ss.parse_book({"orderbook": {"yes": [[45, 7]], "no": None}})["ua"] is None
+
+
+def test_performance_counts_missed_fills_and_losses(tmp_path):
+    e = engine(tmp_path)
+    e.ledger.add(OPEN, "PAPER_SIGNAL", "S1_DV_EDGE")
+    e.ledger.add(OPEN, "PAPER_MISSED", "S1_DV_EDGE")
+    e.ledger.add(OPEN, "PAPER_SIGNAL", "S1_DV_EDGE")
+    e.ledger.add(OPEN, "PAPER_FILL", "S1_DV_EDGE")
+    e.ledger.add(OPEN, "PAPER_EXIT", "S1_DV_EDGE", net=-0.07, hold_s=60, worst=-0.07)
+    b = ss.performance(e.ledger)["books"]["S1_DV_EDGE"]
+    assert (b["signals"], b["missed"], b["closed"], b["win_rate"], b["fill_rate"]) == (2, 1, 1, 0.0, 0.5)
+    assert b["net"] == pytest.approx(-0.07) and b["dips"] == 1 and b["dip_recovered"] == 0

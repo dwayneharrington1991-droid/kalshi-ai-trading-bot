@@ -23,6 +23,10 @@ HORIZONS = (0.5, 1, 5, 15, 30, 60, 180, 300, 900, 1800, 3600, 14400, 86400)
 WITHDRAWAL_V2_MIN_LEVELS = 10
 WITHDRAWAL_V2_MIN_DEPTH = 1.0          # same units as the supplied depth (BTC for BTC books)
 WITHDRAWAL_V2_DEPTH_SOURCE = "Kraken BTC/USD stream"   # 20-level book; used when the primary has no multi-level depth
+# CPU: v2 is computed only for the four windows the FX2 study uses (the defective v1 inputs of AI #1). Computing it
+# for all 13 windows (incl. the 1440-bin 24 h window) every tick raised 8768 CPU past the deploy gate (+12 points).
+WITHDRAWAL_V2_SECONDS = (5, 15, 30, 60)
+WITHDRAWAL_V2_LABELS = ("5s", "15s", "30s", "1m")
 WINDOW_LABELS = (
     "500ms",
     "1s",
@@ -456,7 +460,8 @@ class MarketIntelligence:
             "liquidity_withdrawal_fraction": (1 - depths[-1].depth / depths[0].first_depth)
             if depth_fresh and depths[0].first_depth > 0
             else None,
-            "liquidity_withdrawal_fraction_v2": withdrawal_v2(rows, cutoff),
+            "liquidity_withdrawal_fraction_v2": (withdrawal_v2(rows, cutoff) if seconds in WITHDRAWAL_V2_SECONDS
+                                                  else None),
             "price_impact_per_net_volume": (last - first) / (buy - sell)
             if volume is not None and known_direction == trades and abs(buy - sell) > 1e-12
             else None,
@@ -543,7 +548,7 @@ class MarketIntelligence:
         if primary_source is not None:
             # v2 (shadow): from the primary source if it supplies consistent multi-level depth, else from the
             # 20-level Kraken book. Names end in _v2, so no existing model input (matched by name) changes.
-            for label in WINDOW_LABELS:
+            for label in WITHDRAWAL_V2_LABELS:
                 name = "micro_" + label + "_liquidity_withdrawal_fraction_v2"
                 value, used = None, None
                 for src in (primary_source, WITHDRAWAL_V2_DEPTH_SOURCE):

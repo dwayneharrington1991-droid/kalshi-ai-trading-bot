@@ -5,27 +5,32 @@ Each first lock per market is classified from its timestamps (lines are never re
   DELAYED_FROZEN  inputs frozen at/before the open, but locked later (still before the close)
   LATE            recorded at/after the close (never counted)
   INVALID_TIMING  an input cutoff after the open, or a required timestamp missing/unparseable
-Only OPENING_LIVE counts toward prospective opening accuracy; DELAYED_FROZEN is reported separately.
+OPENING_LIVE describes the registered 30-second LOCK2 convention. The stricter proven_at_open result requires
+inference and original receipt evidence and immutable publication by the market opening.
 Retrospective reconstructions never enter the lock file and are never counted here.
 
 Probabilities must be finite real numbers in [0, 1]; anything else is excluded from paired metrics and counted as
 invalid (separately from missing). Nothing is replaced with 0.5.
 
 Kalshi benchmark (evaluation only, never a model input): the last recorded opening quote observed at or before AI #1's
-opening call (generated_at), at most KALSHI_MAX_AGE_S old, with 0 <= bid <= ask <= 1; P(UP) = UP mid.
+opening call (generated_at), at most KALSHI_MAX_AGE_S old, with 0 <= bid <= ask <= 1 and original event,
+receipt and persistence clocks in order at or before that call. P(UP) is the YES mid.
 """
+import argparse
 import json
 import math
 import os
-import sqlite3
 import statistics
 import sys
-from datetime import datetime, timezone
+from collections import Counter
+from contextlib import closing
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from fx1_status import paired_ci  # noqa: E402
+from opening_research_evidence import classify_opening, diagnostics, official_settlements, probability, reader  # noqa: E402
 
 HOME = Path.home() / "dual-ai-alerts"
 LOCKS = HOME / "shadow_locks.jsonl"
@@ -40,7 +45,7 @@ CLASSES = ("OPENING_LIVE", "DELAYED_FROZEN", "LATE", "INVALID_TIMING")
 
 
 def valid_p(x):
-    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x) and 0.0 <= x <= 1.0
+    return probability(x)
 
 
 def _ts(x):
@@ -55,13 +60,14 @@ def metrics(ps, ys, threshold=THRESHOLD):
     n = len(ys)
     if not n:
         return {"n": 0}
-    calls = [(p, y) for p, y in zip(ps, ys) if p >= threshold or p <= 1 - threshold]
+    calls = [(p, y) for p, y in zip(ps, ys) if p >= threshold or p <= round(1 - threshold, 15)]
     right = sum(1 for p, y in calls if (p >= .5) == (y == 1))
     ll = -sum(y * math.log(min(max(p, LOGLOSS_EPS), 1 - LOGLOSS_EPS)) +
               (1 - y) * math.log(1 - min(max(p, LOGLOSS_EPS), 1 - LOGLOSS_EPS)) for p, y in zip(ps, ys)) / n
     return {"n": n, "brier": sum((p - y) ** 2 for p, y in zip(ps, ys)) / n, "log_loss": ll,
             "calls": len(calls), "right": right, "wrong": len(calls) - right,
-            "accuracy": right / len(calls) if calls else None, "coverage": len(calls) / n}
+            "accuracy": right / len(calls) if calls else None, "coverage": len(calls) / n,
+            "calibration": diagnostics(ps, ys)["calibration"]}
 
 
 def valid_locks(path=LOCKS):
@@ -92,16 +98,30 @@ def first_locks(path=LOCKS):
 def classify(lock, journal_meta=None):
     """Timing class of one lock. journal_meta supplies AI #1 timestamps for v1 locks that predate the timing fields."""
     timing = dict(journal_meta or {})
-    timing.update({k: v for k, v in (lock.get("timing") or {}).items() if v is not None})
+    supplied = lock.get("timing")
+    if supplied is not None and not isinstance(supplied, dict):
+        return "INVALID_TIMING"
+    timing.update({k: v for k, v in (supplied or {}).items() if v is not None})
     opens, close, rec = _ts(lock.get("opens_at")), _ts(lock.get("closes_at")), _ts(lock.get("recorded_at"))
     if opens is None or close is None or rec is None:
+        return "INVALID_TIMING"
+    if rec < opens or close != opens + timedelta(minutes=15):
         return "INVALID_TIMING"
     if rec >= close:
         return "LATE"
     cutoff = _ts(timing.get("ai1_input_cutoff"))
     if cutoff is None or cutoff > opens:
         return "INVALID_TIMING"
-    for v in (timing.get("flow_last_row_at") or {}).values():   # v1 locks: flow_at enforces ts <= open in code
+    for field, upper in (("inference_started_at", rec), ("ai1_generated_at", rec),
+                         ("ai1_max_input_received_at", cutoff), ("flow_cutoff", opens)):
+        if timing.get(field) is not None:
+            stamp = _ts(timing[field])
+            if stamp is None or stamp > upper:
+                return "INVALID_TIMING"
+    flow = timing.get("flow_last_row_at")
+    if flow is not None and not isinstance(flow, dict):
+        return "INVALID_TIMING"
+    for v in (flow or {}).values():   # v1 locks: flow_at enforces ts <= open in code
         if v is not None and (_ts(v) is None or _ts(v) > opens):
             return "INVALID_TIMING"
     return "OPENING_LIVE" if (rec - opens).total_seconds() <= OPENING_WINDOW_S else "DELAYED_FROZEN"
@@ -136,9 +156,26 @@ def journal_meta(j, ticker):
     return {"ai1_generated_at": p.get("generated_at"), "ai1_input_cutoff": p.get("input_data_cutoff")}
 
 
-def journal_quotes(j, ticker):
-    return j.execute("SELECT observed_at, up_bid, up_ask FROM opening_quote_snapshots WHERE mode=? AND ticker=?",
-                     (MODE, ticker)).fetchall()
+def journal_quotes(j, ticker, opens, cutoff):
+    """Only archived quotes with original event, receipt and persistence clocks."""
+    bound, opening = _ts(cutoff), _ts(opens)
+    if bound is None or opening is None:
+        return
+    start = bound - timedelta(seconds=KALSHI_MAX_AGE_S)
+    for obs, opened, event, bid, ask, payload in j.execute(
+            "SELECT observed_at,opens_at,quote_event_time,up_bid,up_ask,payload FROM opening_quote_snapshots "
+            "WHERE mode=? AND ticker=? AND observed_at>=? AND observed_at<=?",
+            (MODE, ticker, start.astimezone(timezone.utc).isoformat(), bound.astimezone(timezone.utc).isoformat())):
+        observed, exchange = _ts(obs), _ts(event)
+        try:
+            evidence = json.loads(payload)
+            receipt, persisted = _ts(evidence["received_at"]), _ts(evidence["recorded_at"])
+        except (TypeError, ValueError, KeyError):
+            continue
+        if (_ts(opened) == opening and receipt == observed and None not in (exchange, observed, persisted)
+                and start <= exchange <= observed <= persisted <= bound
+                and valid_p(bid) and valid_p(ask) and bid <= ask):
+            yield obs, bid, ask
 
 
 def score_class(rows, outcome, kalshi):
@@ -152,7 +189,15 @@ def score_class(rows, outcome, kalshi):
     for name in CANDIDATES:
         paired, invalid, missing = [], 0, 0
         for r in rows:
-            ai1, c = r.get("ai1_recorded_p_up"), (r.get("candidates") or {}).get(name, {}).get("p_up")
+            ai1, members = r.get("ai1_recorded_p_up"), r.get("candidates")
+            if members is not None and not isinstance(members, dict):
+                invalid += 1
+                continue
+            member = (members or {}).get(name)
+            if member is not None and not isinstance(member, dict):
+                invalid += 1
+                continue
+            c = (member or {}).get("p_up")
             if c is None:
                 missing += 1
                 continue
@@ -184,33 +229,97 @@ def score_class(rows, outcome, kalshi):
     return res
 
 
-def report(alerts, journal=JOURNAL, locks_path=LOCKS):
-    a = sqlite3.connect(f"file:{alerts}?mode=ro", uri=True)
-    outcome = {t: o for t, o in a.execute("SELECT ticker, outcome FROM outcomes7") if o in ("UP", "DOWN")}
-    j = sqlite3.connect(f"file:{journal}?mode=ro", uri=True, timeout=5)
-    j.execute("PRAGMA query_only = 1")
+def report(alerts, journal=JOURNAL, locks_path=LOCKS, window=None):
+    with closing(reader(alerts)) as a:
+        verified = official_settlements(a)
+    if window is not None:
+        start, end = window
+        if start >= end:
+            raise ValueError("start must precede end")
+        verified = {t: row for t, row in verified.items() if start <= row[0] < end}
+    with closing(reader(journal)) as j:
+        return _report(j, verified, locks_path, window)
+
+
+def _report(j, verified, locks_path, window):
+    outcome = {t: row[1] for t, row in verified.items()}
     locks = first_locks(locks_path)
     by_class, kalshi = {c: [] for c in CLASSES}, {}
+    strict = Counter()
+    exact = []
+    seen_scoped = set()
     for r in locks:
-        meta = journal_meta(j, r.get("ticker")) if not (r.get("timing") or {}).get("ai1_input_cutoff") else {}
+        ticker = r.get("ticker")
+        timing = r["timing"] if isinstance(r.get("timing"), dict) else {}
+        meta = journal_meta(j, ticker) if not timing.get("ai1_input_cutoff") else {}
+        if window is not None and ticker not in outcome:
+            continue
         cls = classify(r, meta)
+        if ticker in verified:
+            opening = verified[ticker][0]
+            close = opening + timedelta(minutes=15)
+            if (_ts(r.get("opens_at")), _ts(r.get("closes_at"))) != (opening, close):
+                cls = "INVALID_TIMING"
+            else:
+                # Inference start is a lower bound. The immutable publication is
+                # the upper bound on when the result itself was available.
+                clock = classify_opening(dict(r, inferred_at=timing.get("inference_started_at"),
+                                              latest_feature_received_at=timing.get("ai1_max_input_received_at")),
+                                         opening, close)
+                if clock == "OPENING_PROSPECTIVE" and cls != "OPENING_LIVE":
+                    clock = "UNVERIFIED"
+                if clock == "OPENING_PROSPECTIVE":
+                    members = r.get("candidates")
+                    gbx = members.get("GBX1", {}) if isinstance(members, dict) else {}
+                    flow = timing.get("flow_last_row_at") or {}
+                    if (isinstance(gbx, dict) and valid_p(gbx.get("p_up"))
+                            and not all(_ts(flow.get(venue)) is not None for venue in ("coinbase", "kraken"))):
+                        clock = "UNVERIFIED"
+                if clock == "OPENING_PROSPECTIVE":
+                    exact.append(r)
+                if clock == "RETROSPECTIVE" and cls != "LATE":
+                    cls = "INVALID_TIMING"
+                strict[clock] += 1
+                seen_scoped.add(ticker)
         by_class[cls].append(r)
-        if cls in ("OPENING_LIVE", "DELAYED_FROZEN") and r.get("ticker") in outcome:
-            cutoff = (r.get("timing") or {}).get("ai1_generated_at") or meta.get("ai1_generated_at") \
-                or journal_meta(j, r["ticker"]).get("ai1_generated_at")
-            kalshi[r["ticker"]] = kalshi_at(journal_quotes(j, r["ticker"]), cutoff)
+        if cls in ("OPENING_LIVE", "DELAYED_FROZEN") and ticker in outcome:
+            cutoff = timing.get("ai1_generated_at") or meta.get("ai1_generated_at") \
+                or journal_meta(j, ticker).get("ai1_generated_at")
+            at, recorded = _ts(cutoff), _ts(r.get("recorded_at"))
+            if at is not None and verified[ticker][0] <= at <= recorded:
+                kalshi[ticker] = kalshi_at(journal_quotes(j, ticker, r["opens_at"], cutoff), cutoff)
     res = {"opening_window_s": OPENING_WINDOW_S, "kalshi_max_age_s": KALSHI_MAX_AGE_S, "threshold": THRESHOLD,
-           "first_locks": len(locks), "class_counts": {c: len(v) for c, v in by_class.items()}}
+           "first_locks": len(locks), "class_counts": {c: len(v) for c, v in by_class.items()},
+           "strict_timing_counts": dict(strict), "proven_at_open": score_class(exact, outcome, kalshi),
+           "registered_settled_opportunities": len(verified) if window is not None else None,
+           "missing_settled_locks": len(verified) - len(seen_scoped) if window is not None else None}
     for cls in ("OPENING_LIVE", "DELAYED_FROZEN"):
         res[cls] = score_class([r for r in by_class[cls] if r.get("ticker") in outcome], outcome, kalshi)
     return res
 
 
 def main():
-    res = {"generated_at": datetime.now(timezone.utc).isoformat(), **report(HOME / "sent.sqlite3"),
-           "note": "Only OPENING_LIVE locks count as prospective opening results. Research only; no live call changes."}
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--alerts", type=Path, default=HOME / "sent.sqlite3")
+    parser.add_argument("--journal", type=Path, default=JOURNAL)
+    parser.add_argument("--locks", type=Path, default=LOCKS)
+    parser.add_argument("--start")
+    parser.add_argument("--end")
+    parser.add_argument("--stdout", action="store_true")
+    args = parser.parse_args()
+    window = None
+    if args.start is not None or args.end is not None:
+        window = (_ts(args.start), _ts(args.end))
+        if None in window or window[0] >= window[1]:
+            parser.error("start and end need UTC offsets and start must precede end")
+    res = {"generated_at": datetime.now(timezone.utc).isoformat(),
+           **report(args.alerts, args.journal, args.locks, window),
+           "note": "OPENING_LIVE uses the LOCK2 30-second convention. Use proven_at_open for strict opening results."}
+    if args.stdout:
+        print(json.dumps(res, indent=1, allow_nan=False))
+        return
     tmp = HOME / "shadow_lock_report.json.tmp"
-    tmp.write_text(json.dumps(res, indent=1))
+    tmp.write_text(json.dumps(res, indent=1, allow_nan=False))
     os.replace(tmp, HOME / "shadow_lock_report.json")
     print(json.dumps({"class_counts": res["class_counts"],
                       "settled": {c: res[c]["settled"] for c in ("OPENING_LIVE", "DELAYED_FROZEN")}}))

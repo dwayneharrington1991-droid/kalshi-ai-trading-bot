@@ -18,7 +18,7 @@ THRESHOLD = .55
 MIN_FIT = 100
 MIN_CALIBRATION = 30
 MIN_ASSESSMENT = 30
-FREEZES = PROTECTED_PROGRAMS | {"OF3", "IND1", "CAND2", "FX1", "FX2", "MK1"}
+FREEZES = PROTECTED_PROGRAMS | {"OF3", "IND1", "CAND2", "FX1", "FX2", "MK1", "LOCK2"}
 BENCHMARKS = {"AI1", "AI2", "COMBINED", "IND1", "GBX1", "KALSHI"}
 FILTERS = (
     np.ones(5) / 5,
@@ -125,7 +125,9 @@ def _benchmark(name, value, opening):
     probability = _probability(value["p_up"], "benchmark P(UP)")
     if name == "KALSHI":
         return probability, None, None
-    if (value.get("call") not in ("UP", "DOWN", "WAIT")
+    inferred = _ts(value["inferred_at"], "benchmark inference") if value.get("inferred_at") else None
+    if (inferred is None or not event <= inferred <= lock
+            or value.get("reconstructed") is True or value.get("call") not in ("UP", "DOWN", "WAIT")
             or not isinstance(value.get("model_version"), str) or not value["model_version"].strip()):
         return None
     return probability, value["call"], value["model_version"]

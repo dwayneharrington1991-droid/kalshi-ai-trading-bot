@@ -76,3 +76,33 @@ Eligible non-reserved openings only exist once those studies close their invento
 - Do not merge `codex/opening-sequence-research` wholesale. Its three useful commits are already on `fix/opening-selection-learning` (above).
 - Future Codex work should branch from `fix/opening-selection-learning` at or after the commit that adds this document, and touch only `scripts/research_*`, `tests/test_research_*` and `docs/`.
 - The scoring files it should treat as read-only are `scripts/shadow_lock*.py`, `scripts/*_status.py` and `research_artifacts/*/spec.json`. Registered specs are immutable.
+
+## XM0: exploratory cross-asset check (retrospective, not a registered test)
+
+Method: `scripts/research_xm0_candles.py`, using Coinbase public 1-minute candles. Only candles that closed at or before the open are used. A minute with no trades takes the previous close, if that close is at most 5 minutes old.
+- Data: 610 settled markets, Nov 23–29. The first 60% were used to fit and the last 40% (244 markets) were evaluated once.
+- Model: L2 logistic with C = 0.1.
+
+| On the 244 evaluation markets | Brier | Calls at 0.55 | Accuracy | Coverage |
+| --- | --- | --- | --- | --- |
+| Base rate | 0.2532 | – | – | – |
+| BTC-only returns, 1/5/15 min | 0.2521 | 32 | 59.4% | 13% |
+| BTC + all six cross assets | 0.2657 | 142 | 46.5% | 58% |
+| AI #1 as recorded | 0.2429 | 97 | 58.8% | 40% |
+
+**Full cross-asset model vs BTC-only:** Brier difference CI [+0.003, +0.024], so it is significantly worse (it overfits).
+
+**Single-asset additions** (Brier difference vs BTC-only, 95% CI):
+
+| Asset added | CI |
+| --- | --- |
+| ETH | [−0.000, +0.007] |
+| SOL | [−0.007, +0.000] |
+| XRP | [−0.003, +0.003] |
+| DOGE | [−0.002, +0.005] |
+| BNB | [−0.002, +0.009] |
+| PAXG | [−0.001, +0.002] |
+
+None helps significantly. SOL is the only borderline lead.
+
+This is retrospective, at 1-minute granularity, and the markets overlap other protected evaluations. It neither passes nor rejects anything. XM1 (second-level data, pre-registered) is the real test, and its freeze rule rejects XM automatically if development shows no gain over BTC-only.

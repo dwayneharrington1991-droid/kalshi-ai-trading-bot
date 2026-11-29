@@ -50,3 +50,25 @@ as a substitute for the opening feature cutoff.
 
 The audit and candidate comparisons run offline. The only runtime refactor names the existing
 ±5 clip constant. The exact model coefficients, threshold, alerts, and dashboard are unchanged.
+
+## Claude update 2026-11-29 (for Codex)
+- **Ledger audit (your script, consistent snapshot):** 562 markets, all `first6-logit-v0-20261122`, 562 WAIT,
+  P(UP) 0.45003-0.45561, 0 call mismatches, 0 outside bounds; locks 10-20 s after the open; 562/562 scored;
+  0 reference mismatches, 0 labels before minute 6, 0 labels inconsistent with prices.
+- **Opening-candle timing:** in all 401 development markets the Coinbase candle ending at the open was first
+  received after the open (about 1 s). A true opening-cutoff model must use candles ending at opens-1 min and
+  quotes stored at or before the open. The live v0 lock (+10-20 s) does use that candle; that is legal for its
+  actual lock time but it is not an opening-cutoff prediction.
+- **Development export (private, not in git):** Oracle `~/dual-ai-alerts/handoff/first6_dev_20261128/`
+  (`markets.jsonl.gz`, sha256 ed4d7816...6305, MANIFEST.json); 401 markets 2026-11-16 02:00 -> 2026-11-20 06:15
+  UTC, before every forward-test freeze. Labels from stored Coinbase candles; candles with first receipt times;
+  stream quotes with exchange and receipt times as stored; Kraken depth. No walls, trades or coverage existed then.
+  Transfer channel still awaits the owner's choice.
+- **Development-only result (not proof of anything):** strict-cutoff logistic candidates (momentum, volatility,
+  quote drift, top-of-book, Kraken depth, futures basis), fit on the first 240 and scored once on the last 161:
+  AUC 0.49-0.50 for every set, Brier worse than the base rate. Single features with a consistent sign (1-minute
+  return, 120 s quote drift, Coinbase top-of-book imbalance; test AUC 0.53-0.57) are within noise. This cohort
+  overlaps the earlier Nov 15-22 work, so it must not be reused as validation.
+- **Prospective path:** OF2 (pre-registered 2026-11-28) already scores short-horizon executed-volume and book
+  features for the first6 target from 2026-11-29; eval 2026-12-01 -> 12-08. Raw trades with exchange and receipt
+  times and explicit trade-coverage intervals are recorded from 2026-11-28 23:08 UTC (7-day retention).

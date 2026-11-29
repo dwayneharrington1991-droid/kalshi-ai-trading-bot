@@ -79,7 +79,8 @@ def extract(args):
     db = sqlite3.connect(f"file:{args.journal}?mode=ro", uri=True, timeout=5)
     markets = db.execute("SELECT b.ticker, b.cutoff, b.closes_at, b.up, o.outcome FROM btc_engine_opening b "
                          "JOIN forecast_outcomes o ON o.ticker=b.ticker AND o.origin='official' "
-                         "WHERE b.mode='PUBLIC MARKET DATA' ORDER BY b.cutoff").fetchall()
+                         "WHERE b.mode='PUBLIC MARKET DATA' AND b.cutoff >= ? ORDER BY b.cutoff",
+                         (args.since,)).fetchall()
     with open(args.out, "w") as out:
         for ticker, opens, closes, ai1, y in markets:
             if y not in (0, 1):
@@ -215,6 +216,7 @@ def main():
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest="cmd", required=True)
     x = sub.add_parser("extract"); x.add_argument("--journal", required=True); x.add_argument("--out", required=True)
+    x.add_argument("--since", default="", help="only markets whose open (cutoff) is >= this ISO time")
     for name in ("evaluate", "prospective"):
         v = sub.add_parser(name)
         for k in ("--rows", "--spec", "--out"):

@@ -115,6 +115,11 @@ def test_manual_buy_validation(tmp_path):
                 {"side": "UP", "price": 0.5, "qty": 0}, {"side": "UP", "price": 0.5, "qty": 1, "ticker": "OTHER"}):
         with pytest.raises(ValueError):
             e.manual_buy(bad, OPEN + 10)
+    for invalid in (float("nan"), float("inf"), -.1, 1.1):
+        with pytest.raises(ValueError):
+            e.manual_buy({"side": "UP", "price": .5, "qty": 1, "risk_limit": invalid}, OPEN + 10)
+    with pytest.raises(ValueError):
+        e.manual_buy({"side": "UP", "price": .5, "qty": 1}, OPEN + 900)
 
 
 def test_loopback_api_preserves_executable_quotes_and_only_records_manual_fills(tmp_path, monkeypatch):

@@ -636,10 +636,12 @@ class Engine:
                 or type(qty) not in (int, float) or not 0 < qty <= 10000 or self.market is None:
             raise ValueError("need side UP/DOWN, price in (0,1) dollars, qty > 0, and a live market")
         ticker = data.get("ticker") or self.market["ticker"]
-        if ticker != self.market["ticker"]:
+        if ticker != self.market["ticker"] or not self.market["opens"] <= ts < self.market["closes"]:
             raise ValueError("ticker is not the live market")
-        stop = data.get("risk_limit") if type(data.get("risk_limit")) in (int, float) else 0.10
-        target = data.get("target") if type(data.get("target")) in (int, float) else 0.05
+        stop = sc.num(data.get("risk_limit", 0.10), 0, 1)
+        target = sc.num(data.get("target", 0.05), 0, 1)
+        if stop is None or target is None:
+            raise ValueError("risk_limit and target must be finite dollar amounts between 0 and 1")
         pid = self.ledger.add(ts, "MANUAL_BUY_CONFIRMED", "manual", ticker, side, qty, price, sc.fee(price, qty),
                               note="recorded from your confirmation; no order was placed by this system",
                               risk_limit=stop, target=target, opened_t=ts - self.market["opens"])

@@ -127,11 +127,11 @@ def test_parse_book_maps_no_bids_to_up_asks():
 
 def test_performance_counts_missed_fills_and_losses(tmp_path):
     e = engine(tmp_path)
-    e.ledger.add(OPEN, "PAPER_SIGNAL", "S1_DV_EDGE")
-    e.ledger.add(OPEN, "PAPER_MISSED", "S1_DV_EDGE")
-    e.ledger.add(OPEN, "PAPER_SIGNAL", "S1_DV_EDGE")
-    e.ledger.add(OPEN, "PAPER_FILL", "S1_DV_EDGE")
-    e.ledger.add(OPEN, "PAPER_EXIT", "S1_DV_EDGE", net=-0.07, hold_s=60, worst=-0.07)
+    e.ledger.add(OPEN, "PAPER_SIGNAL", "S1_DV_EDGE", version=ss.STRATEGY_VERSION)
+    e.ledger.add(OPEN, "PAPER_MISSED", "S1_DV_EDGE", version=ss.STRATEGY_VERSION)
+    e.ledger.add(OPEN, "PAPER_SIGNAL", "S1_DV_EDGE", version=ss.STRATEGY_VERSION)
+    e.ledger.add(OPEN, "PAPER_FILL", "S1_DV_EDGE", version=ss.STRATEGY_VERSION)
+    e.ledger.add(OPEN, "PAPER_EXIT", "S1_DV_EDGE", net=-0.07, hold_s=60, worst=-0.07, version=ss.STRATEGY_VERSION)
     b = ss.performance(e.ledger)["books"]["S1_DV_EDGE"]
     assert (b["signals"], b["missed"], b["closed"], b["win_rate"], b["fill_rate"]) == (2, 1, 1, 0.0, 0.5)
     assert b["net"] == pytest.approx(-0.07) and b["dips"] == 1 and b["dip_recovered"] == 0
@@ -153,8 +153,8 @@ def test_mid_market_start_has_no_opening_anchor_and_s1_never_fires(tmp_path):
 
 def test_data_defect_events_exclude_book_ticker_from_performance(tmp_path):
     e = engine(tmp_path)
-    e.ledger.add(OPEN, "PAPER_EXIT", "S1_DV_EDGE", "BAD", net=-0.1)
-    e.ledger.add(OPEN, "PAPER_EXIT", "S1_DV_EDGE", "GOOD", net=0.05)
+    e.ledger.add(OPEN, "PAPER_EXIT", "S1_DV_EDGE", "BAD", net=-0.1, version=ss.STRATEGY_VERSION)
+    e.ledger.add(OPEN, "PAPER_EXIT", "S1_DV_EDGE", "GOOD", net=0.05, version=ss.STRATEGY_VERSION)
     e.ledger.add(OPEN, "DATA_DEFECT", "system", "BAD", books=["S1_DV_EDGE"], reason="test")
     p = ss.performance(e.ledger)
     assert p["books"]["S1_DV_EDGE"]["closed"] == 1 and p["books"]["S1_DV_EDGE"]["net"] == pytest.approx(0.05)
@@ -173,8 +173,10 @@ def test_exit_records_decision_bid_and_net(tmp_path, monkeypatch):
 
 def test_performance_reports_target_hit_rate_and_entry_bands(tmp_path):
     e = engine(tmp_path)
-    e.ledger.add(OPEN, "PAPER_EXIT", "S2_MOMENTUM_LAG", "M", net=0.05, entry=0.20, reason="target reached", target_net=.05)
-    e.ledger.add(OPEN, "PAPER_EXIT", "S2_MOMENTUM_LAG", "M", net=-0.10, entry=0.55, reason="risk limit", target_net=.05)
+    e.ledger.add(OPEN, "PAPER_EXIT", "S2_MOMENTUM_LAG", "M", net=0.05, entry=0.20,
+                 reason="target reached", target_net=.05, version=ss.STRATEGY_VERSION)
+    e.ledger.add(OPEN, "PAPER_EXIT", "S2_MOMENTUM_LAG", "M", net=-0.10, entry=0.55,
+                 reason="risk limit", target_net=.05, version=ss.STRATEGY_VERSION)
     b = ss.performance(e.ledger)["books"]["S2_MOMENTUM_LAG"]          # a book whose policy has a target
     assert b["target_hit_rate"] == 0.5 and b["exit_reasons"] == {"target reached": 1, "risk limit": 1}
     assert b["by_entry_band"]["10-30c"] == {"closed": 1, "wins": 1, "net": 0.05}
@@ -185,10 +187,11 @@ def test_performance_uses_each_books_policy_and_chronological_drawdown(tmp_path)
     e = engine(tmp_path)
     for book in ("S2_MOMENTUM_LAG", "S2_MOMENTUM_LAG_SETTLE"):
         target = .05 if book == "S2_MOMENTUM_LAG" else None
-        e.ledger.add(OPEN + 4, "PAPER_EXIT", book, net=.04, reason="target reached", target_net=target)
-        e.ledger.add(OPEN + 3, "PAPER_EXIT", book, net=-.04, target_net=target)
-        e.ledger.add(OPEN + 1, "PAPER_EXIT", book, net=.05, target_net=target)
-        e.ledger.add(OPEN + 2, "PAPER_EXIT", book, net=-.04, target_net=target)
+        metadata = {"target_net": target, "version": ss.STRATEGY_VERSION}
+        e.ledger.add(OPEN + 4, "PAPER_EXIT", book, net=.04, reason="target reached", **metadata)
+        e.ledger.add(OPEN + 3, "PAPER_EXIT", book, net=-.04, **metadata)
+        e.ledger.add(OPEN + 1, "PAPER_EXIT", book, net=.05, **metadata)
+        e.ledger.add(OPEN + 2, "PAPER_EXIT", book, net=-.04, **metadata)
     books = ss.performance(e.ledger)["books"]
     assert books["S2_MOMENTUM_LAG"]["target_hit_rate"] == .25
     assert books["S2_MOMENTUM_LAG_SETTLE"]["target_hit_rate"] is None
@@ -198,8 +201,10 @@ def test_performance_uses_each_books_policy_and_chronological_drawdown(tmp_path)
 def test_target_hit_rate_uses_executed_net_and_excludes_missing_policies(tmp_path):
     e = engine(tmp_path)
     book = "S2_MOMENTUM_LAG"
-    e.ledger.add(OPEN + 1, "PAPER_EXIT", book, net=.03, reason="target reached", target_net=.05)
-    e.ledger.add(OPEN + 2, "PAPER_EXIT", book, net=.20, reason="target reached")
+    e.ledger.add(OPEN + 1, "PAPER_EXIT", book, net=.03, reason="target reached", target_net=.05,
+                 version=ss.STRATEGY_VERSION)
+    e.ledger.add(OPEN + 2, "PAPER_EXIT", book, net=.20, reason="target reached",
+                 version=ss.STRATEGY_VERSION)
     perf = ss.performance(e.ledger)["books"][book]
     assert perf["target_hit_rate"] == 0.0
     assert perf["target_hit_sample"] == 1
@@ -424,10 +429,10 @@ def test_status_reports_unrealized_and_performance_breakdowns(tmp_path):
     assert e.unrealized(pos) == pytest.approx(0.48 - 0.40 - 0.02 - 0.02)
     assert e.unrealized(pos, OPEN + 161) is None
     f = e.ledger.add(OPEN, "PAPER_FILL", "S2_MOMENTUM_LAG", "KXBTC15M-TEST", "DOWN", 1, 0.4, decided_t=350,
-                     fill_delay=2)
+                     fill_delay=2, version=ss.STRATEGY_VERSION)
     for n in (-0.1, -0.1, 0.2):
         e.ledger.add(OPEN, "PAPER_EXIT", "S2_MOMENTUM_LAG", "KXBTC15M-TEST", "DOWN", net=n, position_id=f,
-                     concurrent_at_entry=True)
+                     concurrent_at_entry=True, version=ss.STRATEGY_VERSION)
     b = ss.performance(e.ledger)
     s2 = b["books"]["S2_MOMENTUM_LAG"]
     assert s2["longest_losing_streak"] == 2 and s2["by_side"]["DOWN"]["closed"] == 3
@@ -437,10 +442,10 @@ def test_status_reports_unrealized_and_performance_breakdowns(tmp_path):
 
 def test_restart_closes_interrupted_spike_windows_and_pending_entries(tmp_path):
     e = engine(tmp_path)
-    s1 = e.ledger.add(OPEN, "PAPER_SIGNAL", "S2_MOMENTUM_LAG", "KXBTC15M-TEST", "UP", 1, 0.40, t=300.0)
-    s2 = e.ledger.add(OPEN, "PAPER_SIGNAL", "S2_MOMENTUM_LAG", "KXBTC15M-TEST", "UP", 1, 0.41, t=360.0)
-    e.ledger.add(OPEN, "PAPER_FILL", "S2_MOMENTUM_LAG", "KXBTC15M-TEST", "UP", 1, 0.40, decided_t=300.0, fill_delay=2)
-    e.ledger.add(OPEN, "SIGNAL_OUTCOME", "S2_MOMENTUM_LAG", "KXBTC15M-TEST", "UP", signal_id=s1, spike=True)
+    s1 = e.ledger.add(OPEN, "PAPER_SIGNAL", "S2_MOMENTUM_LAG", "KXBTC15M-TEST", "UP", 1, 0.40, t=300.0, version=ss.STRATEGY_VERSION)
+    s2 = e.ledger.add(OPEN, "PAPER_SIGNAL", "S2_MOMENTUM_LAG", "KXBTC15M-TEST", "UP", 1, 0.41, t=360.0, version=ss.STRATEGY_VERSION)
+    e.ledger.add(OPEN, "PAPER_FILL", "S2_MOMENTUM_LAG", "KXBTC15M-TEST", "UP", 1, 0.40, decided_t=300.0, fill_delay=2, version=ss.STRATEGY_VERSION)
+    e.ledger.add(OPEN, "SIGNAL_OUTCOME", "S2_MOMENTUM_LAG", "KXBTC15M-TEST", "UP", signal_id=s1, spike=True, version=ss.STRATEGY_VERSION)
     e2 = ss.Engine(e.ledger)
     e2.restore(OPEN + 400)
     out = [json.loads(d) for (d,) in e.ledger.db.execute("SELECT detail FROM events WHERE kind='SIGNAL_OUTCOME'")]
@@ -455,3 +460,14 @@ def test_restart_closes_interrupted_spike_windows_and_pending_entries(tmp_path):
     e3.restore(OPEN + 500)                                    # a second restart adds nothing new
     assert e.ledger.db.execute("SELECT COUNT(*) FROM events WHERE kind='SIGNAL_OUTCOME'").fetchone()[0] == 2
     assert e.ledger.db.execute("SELECT COUNT(*) FROM events WHERE kind='PAPER_MISSED'").fetchone()[0] == 1
+
+
+def test_performance_never_mixes_strategy_versions(tmp_path):
+    e = engine(tmp_path)
+    e.ledger.add(OPEN, "PAPER_EXIT", "S1_DV_EDGE", "M", net=-0.5)                              # legacy, no version
+    e.ledger.add(OPEN, "PAPER_EXIT", "S1_DV_EDGE", "M", net=0.05, version=ss.STRATEGY_VERSION)
+    books = ss.performance(e.ledger)["books"]
+    assert books["S1_DV_EDGE"]["closed"] == 1 and books["S1_DV_EDGE"]["net"] == pytest.approx(0.05)
+    old = books["S1_DV_EDGE [old provisional-2026-11-29]"]
+    assert old["closed"] == 1 and old["net"] == pytest.approx(-0.5)
+    assert ss.performance(e.ledger)["overall_rule_books"]["completed"] == 1

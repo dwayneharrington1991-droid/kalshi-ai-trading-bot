@@ -37,7 +37,7 @@ def feed(e, t0, t1, ub_of, ref_of, step=2.0):
         t += step
 
 
-CFG = dict(sn.DEFAULT_CONFIG, enabled=True)
+CFG = dict(sn.DEFAULT_CONFIG, enabled=True, kinds=sorted(sn.KIND_PRIORITY))  # policy tests cover every kind
 
 
 def ob(tmp_path):
@@ -62,9 +62,7 @@ def test_buy_message_has_every_required_field_and_labels():
     txt = sn.paper_buy("KXBTC15M-X", "UP", 0.42, 37, 0.41, 12, OPEN + 100, OPEN + 105,
                        [("S2_MOMENTUM_LAG", ("grid", 0.15, 0.20, 240)), ("S1_DV_EDGE_SETTLE", ("settle", None, None, 900))],
                        "PAPER ONLY - no strategy supported")
-    for must in ("PAPER / UNVALIDATED", "No order is placed", "KXBTC15M-X",
-                 "PAPER BUY UP", "Ask 42¢ × 37", "Bid 41¢ × 12", "Expires",
-                 "target +15¢ net after fees", "stop −20¢", "S2_MOMENTUM_LAG", "entry risk"):
+    for must in ("🟢 PAPER BUY UP — 42¢", "KXBTC15M-X", "Expires in 5s"):
         assert must in txt, must
     assert len(txt.splitlines()) <= 4
     assert "BUY NOW" not in txt
@@ -201,7 +199,7 @@ def test_paper_signal_queues_one_expiring_labelled_buy_per_minute(tmp_path, monk
     first = buys[0]
     created = e.outbox.db.execute("SELECT created_at FROM notices WHERE kind='PAPER_BUY' ORDER BY id").fetchone()[0]
     assert first[4] == pytest.approx(created + ss.SIGNAL_EXPIRY_S)
-    assert "PAPER / UNVALIDATED" in first[3] and "S1_DV_EDGE" in first[3]
+    assert first[3].startswith("🟢 PAPER BUY ") and "Expires in" in first[3]
     assert e.active_signal and e.active_signal["expires_ts"] - e.active_signal["signal_ts"] == ss.SIGNAL_EXPIRY_S
 
 
@@ -223,10 +221,9 @@ def test_exit_and_closed_only_from_confirmed_paper_fills(tmp_path, monkeypatch):
         got = e.outbox.db.execute("SELECT position_id, text FROM notices WHERE kind=?", (kind,)).fetchall()
         assert got, kind
         assert all(pid in fills for pid, _ in got)
-        assert all(f"#{pid}" in txt and ("CONFIRMED PAPER FILL" if kind == "PAPER_EXIT" else "PAPER CLOSED") in txt
-                   for pid, txt in got)
+        assert all(f"#{pid}" in txt and "PAPER" in txt for pid, txt in got), got
     closed = [r[0] for r in e.outbox.db.execute("SELECT text FROM notices WHERE kind='PAPER_CLOSED'")]
-    assert all("net after both fees" in c for c in closed) and any("(WIN)" in c for c in closed)
+    assert all("NET " in c for c in closed) and any("(WIN)" in c for c in closed)
 
 
 def test_hold_notices_only_on_state_change_with_minimum_interval(tmp_path):
@@ -241,7 +238,7 @@ def test_hold_notices_only_on_state_change_with_minimum_interval(tmp_path):
     if len(holds) == 2:
         assert holds[1][0] - holds[0][0] >= ss.HOLD_NOTICE_MIN_S
     txt = e.outbox.db.execute("SELECT text FROM notices WHERE kind='MANUAL_HOLD'").fetchone()[0]
-    assert "YOUR CONFIRMED POSITION" in txt and "NOT VALIDATED" in txt and "No order is placed" in txt
+    assert txt.startswith("🟡 HOLD UP") and "your typed position" in txt and "Manual decision" in txt
 
 
 def test_manual_exit_and_risk_warning_are_informational(tmp_path):
@@ -254,7 +251,7 @@ def test_manual_exit_and_risk_warning_are_informational(tmp_path):
     assert "MANUAL_RISK" in k and "MANUAL_EXIT" in k
     assert any(r[1].endswith("|risk limit") for r in got if r[0] == "MANUAL_EXIT")
     assert len({r[1] for r in got}) == len(got)          # repeated EXIT NOW ticks never re-queue the same advice
-    assert all("informational" in r[2] and "No order is placed" in r[2] for r in got)
+    assert all("your typed position" in r[2] and "Manual decision" in r[2] for r in got)
 
 
 def test_stale_feed_notice_once_per_outage_then_recovery(tmp_path):
@@ -347,6 +344,51 @@ def test_queued_position_advice_expires_at_the_market_rollover():
     assert sn.decide(dict(item, kind="PAPER_CLOSED"), OPEN + 940, CFG, 0, {})[0] == "SEND"
 
 
+def test_messages_use_the_owner_short_formats():
+    tk = "KXBTC15M-26NOV301730-30"
+    assert sn.market_label(tk) == "BTC 15M 17:30 ET"
+    buy = sn.paper_buy(tk, "DOWN", 0.22, 5, 0.21, 9, OPEN + 100, OPEN + 105, [("S1_DV_EDGE", ("thesis", None, 0.2, 240))], "x")
+    assert buy == "🟢 PAPER BUY DOWN — 22¢\nBTC 15M 17:30 ET · Expires in 5s (" + sn.hms(OPEN + 105) + ")"
+    v = {"cycle_id": "c", "ticker": tk, "side": "DOWN", "qty": 5.0, "avg_entry": 0.22, "net_est": 0.61,
+         "bid": 0.36, "state": "EXIT WATCH", "reason": "target reached", "level": "exit", "seconds_left": 300}
+    t = sn.real_position(v).splitlines()
+    assert t[0] == "🔴 EXIT WATCH DOWN — 36¢"
+    assert t[1] == "Est. net +$0.61 · you hold 5 @ 22¢ · BTC 15M 17:30 ET · Estimated net profit available · Manual decision"
+    hard = sn.real_position(dict(v, reason="hard risk limit reached", level="risk", net_est=-0.55, bid=0.12))
+    assert hard.startswith("⚠️ RISK LIMIT DOWN — 12¢") and "Experimental" not in hard
+    assert sn.real_position(dict(v, state="HOLD", level="hold")).startswith("🟡 HOLD DOWN — 36¢")
+    stale = sn.real_position(dict(v, state="DATA STALE", level="stale", net_est=None, bid=None, reason="no fresh quote"))
+    assert stale.startswith("⚠️ DATA STALE DOWN — value unknown") and "Value unknown" in stale
+    assert sn.final5_short(tk, "UP") == "🎯 FINAL 5 MIN — UP\nForecast: closes UP · BTC 15M 17:30 ET · Research only"
+    assert sn.final5_short(tk, "WAIT").startswith("🎯 FINAL 5 MIN — WAIT\nNo clear call")
+    for msg in (buy, sn.real_position(v), sn.final5_short(tk, "DOWN")):
+        assert len(msg.splitlines()) == 2 and len(msg) < 160
+
+
+def test_routine_hold_and_paper_closings_stay_off_telegram_by_default():
+    kinds = set(sn.DEFAULT_CONFIG["kinds"])
+    assert {"PAPER_HOLD", "PAPER_CLOSED", "REAL_HOLD", "MANUAL_HOLD", "RISK_WARNING", "TIME_WARNING"}.isdisjoint(kinds)
+    assert {"PAPER_BUY", "PAPER_EXIT", "FINAL5", "REAL_FILL", "REAL_CLOSED", "REAL_EXIT", "REAL_RISK", "REAL_TIME",
+            "REAL_STALE", "DATA_STALE", "FEED_FAILURE", "ACCOUNT_SYNC"} <= kinds
+    n = {"kind": "PAPER_HOLD", "priority": sn.P_HOLD, "ticker": "T", "created_at": 1000.0, "expires_at": None,
+         "market_opens": None}
+    assert sn.decide(n, 1000.5, dict(sn.DEFAULT_CONFIG, enabled=True), 0, {})[0] == "KIND_DISABLED_NOT_SENT"
+
+
+def test_old_market_settlement_is_recorded_without_a_notice(tmp_path):
+    e = engine(tmp_path)
+    e.outbox = sn.Outbox(tmp_path / "n.sqlite3")
+    book = next(iter(ss.SIGNAL_BOOKS))
+    old = ss.Position(1, book, "KXBTC15M-OLD", "UP", 0.40, 1.0, 100, OPEN - 4 * 3600, ("settle", None, None, 900))
+    fresh = ss.Position(2, book, "KXBTC15M-RECENT", "UP", 0.40, 1.0, 100, OPEN - 600, ("settle", None, None, 900))
+    e.positions = {1: old, 2: fresh}
+    e.settle_leftovers(OPEN + 60, {"KXBTC15M-OLD": "UP", "KXBTC15M-RECENT": "DOWN"})
+    assert e.positions == {}
+    assert e.ledger.db.execute("SELECT COUNT(*) FROM events WHERE kind='PAPER_SETTLED'").fetchone()[0] == 2
+    got = e.outbox.db.execute("SELECT position_id FROM notices WHERE kind='PAPER_CLOSED'").fetchall()
+    assert got == [(2,)]
+
+
 def test_paper_buy_notice_is_withheld_on_thin_size_and_quote_expiry(tmp_path, monkeypatch):
     e = eng(tmp_path)
     monkeypatch.setattr(e, "fires", lambda book, f, t: book == "S1_DV_EDGE" and t >= 120)
@@ -372,9 +414,9 @@ def test_paper_position_never_describes_a_thin_bid_as_executable():
     position = {"id": 12, "ticker": "KXBTC15M-X", "side": "UP", "qty": 3, "entry": .48,
                 "exit_policy": ("grid", .05, .10, 240), "book": "S1", "opened_ts": OPEN}
     text = sn.paper_position("PAPER HOLD", position, .50, 1, None, "thin book", 700)
-    assert "Executable bid unavailable for 3" in text
-    assert "KXBTC15M-X" in text and "#12" in text and "Risk" in text
-    assert len(text.splitlines()) <= 5
+    assert "no bid for full size" in text and "Value unknown" in text
+    assert "KXBTC15M-X" in text and "#12" in text
+    assert len(text.splitlines()) == 2
 
 
 def test_reporting_a_manual_sale_invalidates_unsent_position_advice(tmp_path):
@@ -400,27 +442,7 @@ def test_sender_rechecks_expiry_after_claim_before_transport(tmp_path):
 def test_paper_quote_text_preserves_fractional_prices_and_sizes():
     msg = sn.paper_buy("KXBTC15M-X", "DOWN", .425, 2.75, .414, 1.25, OPEN, OPEN + 5,
                        [("S1", ("grid", .05, .10, 240))], "fixture")
-    assert "Ask 42.5¢ × 2.75" in msg
-    assert "Bid 41.4¢ × 1.25" in msg
-
-
-def test_messages_are_short():
-    txt = sn.paper_buy("KXBTC15M-X", "DOWN", 0.22, 5, 0.21, 9, OPEN + 100, OPEN + 105,
-                       [("S1_DV_EDGE", ("thesis", None, 0.2, 240))], "x")
-    assert len(txt.splitlines()) <= 5 and len(txt) < 260
-    v = {"cycle_id": "c", "ticker": "KXBTC15M-X", "side": "DOWN", "qty": 5.0, "avg_entry": 0.22, "net_est": 0.61,
-         "bid": 0.36, "state": "EXIT WATCH", "reason": "target reached", "level": "exit", "seconds_left": 300}
-    t = sn.real_position(v)
-    assert t.splitlines()[0] == "🧾 EXIT WATCH DOWN — bid 36¢ (target reached, experimental)"
-    assert "You hold DOWN 5 @ 22¢ (confirmed)" in t and "+$0.61" in t and len(t.splitlines()) == 3
-    hard = sn.real_position(dict(v, reason="hard risk limit reached", level="risk", net_est=-0.55, bid=0.12))
-    assert hard.startswith("⚠️ EXIT WATCH DOWN — bid 12¢ (hard risk limit reached)") and "experimental" not in hard
-    hold = sn.real_position(dict(v, state="HOLD", level="hold"))
-    assert hold.startswith("🧾 HOLD DOWN (experimental)")
-    stale = sn.real_position(dict(v, state="DATA STALE", level="stale", net_est=None, bid=None, reason="no fresh Kalshi quote"))
-    assert "value UNKNOWN" in stale and "est —" in stale
-
-
+    assert msg.startswith("🟢 PAPER BUY DOWN — 42.5¢")
 def test_old_market_settlement_is_recorded_without_a_notice(tmp_path):
     e = engine(tmp_path)
     e.outbox = sn.Outbox(tmp_path / "n.sqlite3")
@@ -433,3 +455,14 @@ def test_old_market_settlement_is_recorded_without_a_notice(tmp_path):
     assert e.ledger.db.execute("SELECT COUNT(*) FROM events WHERE kind='PAPER_SETTLED'").fetchone()[0] == 2
     got = e.outbox.db.execute("SELECT position_id FROM notices WHERE kind='PAPER_CLOSED'").fetchall()
     assert got == [(2,)]
+
+
+def test_paper_settlement_age_uses_market_close_even_for_late_entry(tmp_path):
+    e = eng(tmp_path)
+    book = next(iter(ss.SIGNAL_BOOKS))
+    pos = ss.Position(1, book, "KXBTC15M-OLD", "UP", .40, 1.0, 840, OPEN + 840,
+                      ("settle", None, None, 900))
+    e.positions = {1: pos}
+    e.settle_leftovers(OPEN + 900 + ss.SETTLE_NOTICE_MAX_S + 1, {pos.ticker: "UP"})
+    assert e.ledger.db.execute("SELECT COUNT(*) FROM events WHERE kind='PAPER_SETTLED'").fetchone() == (1,)
+    assert not rows(e.outbox, "kind='PAPER_CLOSED'")

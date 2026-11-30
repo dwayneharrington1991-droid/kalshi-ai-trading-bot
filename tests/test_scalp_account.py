@@ -267,7 +267,7 @@ def test_buy_is_detected_alerted_once_and_survives_restart(tmp_path):
     assert KEY not in json.dumps(st)
     n = notices(ob)
     assert [k for k, _, _ in n] == ["REAL_FILL"]
-    assert n[0][2].splitlines()[:2] == ["🧾 REAL FILL CONFIRMED", "BOUGHT DOWN — 22¢ × 5"]
+    assert n[0][2].splitlines() == ["BOUGHT DOWN — 22¢ × 5", "BTC 15M 15:30 ET · real fill · fee +$0.09"]
     assert all(u.split("?")[0] in sa.ALLOWED_GET for _, u, _ in rec.calls)
     # restart: a new process on the same files rebuilds the same position and queues nothing new
     sy2, _, ob2 = syncer(tmp_path, account_routes(fl, pos), clock)
@@ -291,10 +291,10 @@ def test_partial_sell_then_close_alerts_with_actual_net(tmp_path):
     sy.tick()
     n = notices(ob)
     assert [k for k, _, _ in n] == ["REAL_FILL", "REAL_FILL", "REAL_CLOSED"]
-    assert n[1][2].splitlines()[:3] == ["🧾 REAL SALE CONFIRMED", "SOLD DOWN — 36¢ × 2",
-                                        "NET: +$0.22 (this sale, after fees)"]     # 2*(.36-.22) - .02 - .036 = .224
-    assert "Left: DOWN 3" in n[1][2]
-    assert n[2][2].splitlines()[1] == "SOLD DOWN — 36¢ × 3" and "Position closed · total +$0.56" in n[2][2]
+    assert n[1][2].splitlines() == ["SOLD DOWN — 36¢ × 2 · NET +$0.22",   # 2*(.36-.22) - .02 - .036 = .224
+                                    "BTC 15M 15:30 ET · real fill · 3 left"]
+    assert n[2][2].splitlines() == ["SOLD DOWN — 36¢ × 3 · NET +$0.34",
+                                    "BTC 15M 15:30 ET · real fill · position closed · total +$0.56"]
     st = sy.state(clock.t)
     assert st["open"] == [] and st["closed"][0]["realized"] == pytest.approx(5 * 0.14 - 0.09 - 0.05)
 
@@ -448,13 +448,13 @@ def test_alerts_dedup_and_hold_does_not_spam(tmp_path):
         account_file(tmp_path, OPEN + 300, [cyc()])
         view(e, tmp_path, OPEN + 300 + k * 0.0)
     holds = e.outbox.db.execute("SELECT text FROM notices WHERE kind='REAL_HOLD'").fetchall()
-    assert len(holds) == 1 and holds[0][0].startswith("🧾 HOLD UP (experimental)")
+    assert len(holds) == 1 and holds[0][0].startswith("🟡 HOLD UP — 42¢")
     e.rows[-1]["ub"] = 0.50
     for _ in range(5):
         view(e, tmp_path, OPEN + 300)
     ex = e.outbox.db.execute("SELECT text FROM notices WHERE kind='REAL_EXIT'").fetchall()
-    assert len(ex) == 1 and "EXIT WATCH UP — bid 50¢ (target reached, experimental)" in ex[0][0]
-    assert "You hold UP 5 @ 40¢ (confirmed)" in ex[0][0]
+    assert len(ex) == 1 and ex[0][0].startswith("🔴 EXIT WATCH UP — 50¢")
+    assert "you hold 5 @ 40¢" in ex[0][0] and "Estimated net profit available · Manual decision" in ex[0][0]
 
 
 def test_no_account_service_shows_not_installed(tmp_path):
@@ -559,3 +559,51 @@ def test_position_snapshot_mismatch_defers_a_new_fill_notice(tmp_path):
     clock.t += 6
     sy.tick()
     assert [kind for kind, _, _ in notices(ob)] == ["REAL_FILL"]
+
+
+def test_duplicate_credential_metadata_never_permits_portfolio_reads(tmp_path):
+    clock = Clock(T0)
+    routes = account_routes([])
+    routes["/trade-api/v2/api_keys"] = (200, {"api_keys": [
+        {"id": KEY, "scopes": ["read"]}, {"api_key_id": KEY, "scopes": ["read", "write"]},
+    ]})
+    sy, recorder, _ = syncer(tmp_path, routes, clock)
+    sy.tick()
+    assert sy.status == "SCOPE_UNVERIFIED"
+    assert [url for _, url, _ in recorder.calls] == ["/trade-api/v2/api_keys"]
+
+
+def test_future_fill_cannot_advance_checkpoint(tmp_path):
+    store = sa.Store(tmp_path / "a.sqlite3")
+    assert not store.add_fill(fill("future", "no", 2, .55, .02, T0 + 100), T0)
+    assert store.latest_fill_ts() is None
+    assert TK in store.quarantined_tickers()
+
+
+def test_partial_sale_suppresses_old_hold_before_queueing_fact(tmp_path):
+    clock = Clock(T0)
+    fills = [fill("first", "yes", 2, .50, .04, T0)]
+    positions = [{"ticker": TK, "position_fp": "2"}]
+    sy, _, ob = syncer(tmp_path, account_routes(fills, lambda: positions), clock)
+    sy.tick()
+    [position] = sy.state(clock.t)["open"]
+    ob.queue(T0 + 1, "REAL_HOLD", "old-advice", "HOLD", ticker=TK,
+             position_id=position["cycle_id"], book="account", expires_at=T0 + 9)
+    fills.append(fill("partial", "no", 1, .55, .02, T0 + 2))
+    positions[0]["position_fp"] = "1"
+    clock.t += 5
+    sy.tick()
+    row = ob.db.execute("SELECT status FROM notices WHERE dedup_key='old-advice'").fetchone()
+    assert row == ("POSITION_CHANGED_NOT_SENT",)
+    assert notices(ob)[-1][2].startswith("SOLD UP")
+
+
+def test_invalid_account_state_snapshot_fails_closed(tmp_path):
+    engine = engine_at(tmp_path, 300)
+    path = tmp_path / "account_state.json"
+    path.write_text(json.dumps({"health": "CONNECTED", "updated_at": "not a time", "open": [cyc()]}))
+    invalid = view(engine, tmp_path, OPEN + 300)
+    assert invalid["health"] == "SERVICE DOWN" and not invalid["positions"]
+    account_file(tmp_path, OPEN + 305, [cyc()])
+    future = view(engine, tmp_path, OPEN + 300)
+    assert future["health"] == "SERVICE DOWN" and future["positions"][0]["net_est"] is None

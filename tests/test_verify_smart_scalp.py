@@ -98,7 +98,8 @@ def test_installer_only_reports_success_for_both_active_units_and_fresh_paper_st
     marker = "for unit in kalshi-smart-scalp kalshi-scalp-telegram kalshi-scalp-account; do"
     postflight = installer[installer.index(marker):].replace(
         "/home/opc/kalshi-ai-trading-bot/.venv/bin/python", sys.executable
-    )
+    ).replace("/home/opc/dual-ai-alerts/scalp/account_state.json", str(tmp_path / "account_state.json"))
+    (tmp_path / "account_state.json").write_text('{"health":"NOT_CONFIGURED"}')
     commands = """
 set -Eeuo pipefail
 systemctl() { [[ "$CASE" != sender_inactive || "${@: -1}" != kalshi-scalp-telegram ]]; }

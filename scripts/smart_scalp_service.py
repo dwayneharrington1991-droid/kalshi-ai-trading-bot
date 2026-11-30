@@ -925,7 +925,7 @@ class Engine:
                                               {"label": "retrospective holdout only (FRONTIER1 minute 10); "
                                                         "probability is unvalidated"}, None,
                                               remaining_s=m["closes"] - ts))
-        self.notify(ts, "FINAL5", f"FINAL5|{m['ticker']}", notify.final5_notice(text))
+        self.notify(ts, "FINAL5", f"FINAL5|{m['ticker']}", notify.final5_short(m["ticker"], forecast))
 
     def feed_watch(self, ts):
         """DATA STALE / DATA RECOVERED notices (once per outage) for the live market."""
@@ -953,11 +953,17 @@ class Engine:
             return self.account
         if mtime != self.account_mtime:
             try:
-                self.account = json.loads(path.read_text())
+                snapshot = json.loads(path.read_text())
+                if not isinstance(snapshot, dict) or isinstance(snapshot.get("updated_at"), bool):
+                    raise ValueError("invalid account snapshot")
+                updated = float(snapshot["updated_at"])
+                if not math.isfinite(updated):
+                    raise ValueError("invalid account snapshot time")
+                self.account = dict(snapshot, updated_at=updated)
                 self.account_mtime = mtime
-            except (OSError, ValueError):
-                pass
-        if ts - float(self.account.get("updated_at") or 0) > ACCOUNT_SERVICE_DOWN_S:
+            except (OSError, KeyError, TypeError, ValueError):
+                return dict(self.account, health="SERVICE DOWN", reason="account snapshot unreadable")
+        if not 0 <= ts - self.account.get("updated_at", 0) <= ACCOUNT_SERVICE_DOWN_S:
             return dict(self.account, health="SERVICE DOWN")
         return self.account
 

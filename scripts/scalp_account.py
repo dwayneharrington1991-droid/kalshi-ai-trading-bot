@@ -26,6 +26,7 @@ import http.client
 import json
 import math
 import os
+import re
 import sqlite3
 import sys
 import time
@@ -226,7 +227,7 @@ def dec(v, what):
         d = Decimal(str(v))
     except (InvalidOperation, ValueError):
         raise AccountError(f"bad {what}") from None
-    if not d.is_finite():
+    if not d.is_finite() or not math.isfinite(float(d)):
         raise AccountError(f"bad {what}")
     return d
 
@@ -526,35 +527,28 @@ def _t(ts):
     return datetime.fromtimestamp(ts, timezone.utc).strftime("%H:%M:%S UTC")
 
 
+def market_label(ticker):
+    m = re.search(r"-\d{2}[A-Z]{3}\d{2}(\d{2})(\d{2})(?:-|$)", ticker or "")
+    return f"BTC 15M {m.group(1)}:{m.group(2)} ET" if m else (ticker or "BTC 15M")
+
+
 def fill_message(kind, c, ev, received_at):
-    """Short, fact-only message from authenticated fill/settlement records (no model content)."""
-    side, tk = c["side"], c["ticker"]
-    lag = f"seen {received_at - ev['ts']:.1f}s after fill"
+    """Two short lines, facts only, from authenticated fill/settlement records (no model content)."""
+    side, mk = c["side"], market_label(c["ticker"])
     if kind in ("BUY", "BUY_ADD"):
-        lines = ["🧾 REAL FILL CONFIRMED" + (" (added)" if kind == "BUY_ADD" else ""),
-                 f"BOUGHT {side} — {_c(ev['price'])} × {_q(ev['qty'])}",
-                 f"{tk} · fee {_m(ev['fee'])} · {_t(ev['ts'])}"]
-        if kind == "BUY_ADD":
-            lines.append(f"Now {side} {_q(ev['qty_after'])} @ {_c(ev.get('avg_entry', c['avg_entry']))} avg")
-        lines.append(lag + (" · monitoring started" if kind == "BUY" else ""))
-        return "\n".join(lines)
+        extra = f" · now {_q(ev['qty_after'])} @ {_c(ev.get('avg_entry', c['avg_entry']))} avg" if kind == "BUY_ADD" else ""
+        return f"BOUGHT {side} — {_c(ev['price'])} × {_q(ev['qty'])}\n{mk} · real fill · fee {_m(ev['fee'])}{extra}"
     if kind == "SETTLED":
-        return "\n".join(["🧾 POSITION SETTLED", f"{side} × {_q(ev['qty'])} paid {_c(ev['price'])} "
-                          f"({ev.get('market_result', '').upper()})", f"NET: {_m(c['realized'])} (whole position, after fees)",
-                          tk])
-    lines = ["🧾 REAL SALE CONFIRMED", f"SOLD {side} — {_c(ev['price'])} × {_q(ev['qty'])}",
-             f"NET: {_m(ev['realized'])} (this sale, after fees)"]
-    if kind == "SELL_CLOSE":
-        lines.append(f"Position closed · total {_m(c['realized'])}")
-    else:
-        lines.append(f"Left: {side} {_q(ev['qty_after'])}")
-    lines.append(f"{tk} · {_t(ev['ts'])} · {lag}")
-    return "\n".join(lines)
+        return (f"SETTLED {side} × {_q(ev['qty'])} — {_c(ev['price'])} · NET {_m(c['realized'])}\n"
+                f"{mk} · market result {ev.get('market_result', '').upper()} · whole position after fees")
+    left = "position closed" if kind == "SELL_CLOSE" else f"{_q(ev['qty_after'])} left"
+    total = f" · total {_m(c['realized'])}" if kind == "SELL_CLOSE" and c["realized"] != ev["realized"] else ""
+    return (f"SOLD {side} — {_c(ev['price'])} × {_q(ev['qty'])} · NET {_m(ev['realized'])}\n"
+            f"{mk} · real fill · {left}{total}")
 
 
 def account_message(title, detail):
-    return "\n".join([f"🧾 SMART SCALP ACCOUNT SYNC · {title}", detail,
-                      "Position alerts pause until the read-only account sync is healthy again."])
+    return f"⚠️ ACCOUNT SYNC {title}\n{detail}"
 
 
 # ---------------------------------------------------------------------------------------------- state
@@ -584,6 +578,7 @@ class Syncer:
         self.position_snapshot_at, self.alerted_stale, self.started = None, False, clock()
         self.cycles = []
         self.dirty = True
+        self.pending_notices = False
         self.retry_at = 0.0
 
     def _err(self, msg):
@@ -641,7 +636,7 @@ class Syncer:
                 self.position_snapshot_at = self.ok["positions"] = self.clock()
                 self.next["positions"] = now + POSITIONS_POLL_S
                 positions_refreshed = True
-            if self.dirty or positions_refreshed:
+            if self.dirty or (positions_refreshed and self.pending_notices):
                 self.rebuild(now)
                 self.dirty = False
             self.backoff = 0.0
@@ -672,6 +667,7 @@ class Syncer:
         quarantined = self.store.quarantined_tickers()
         tracked = {c["ticker"]: c["qty"] * (1 if c["side"] == "UP" else -1)
                    for c in self.cycles if c["status"] == "OPEN"}
+        self.pending_notices = False
         for c in self.cycles:
             for ev in c["events"]:
                 key = f"{c['cycle_id']}|{ev['kind']}|{ev['fill_id'] or 'settle'}"
@@ -683,7 +679,10 @@ class Syncer:
                     and self.position_snapshot_at >= last_receipt.get(ticker, 0)
                     and tracked.get(ticker, D0) == self.account_positions.get(ticker, D0)
                 )
-                if fresh and (not positions_match or ticker in quarantined):
+                if fresh and ticker in quarantined:
+                    continue
+                if fresh and not positions_match:
+                    self.pending_notices = True
                     continue
                 if self.store.record_event(key, now, ev["kind"], c["ticker"], c["cycle_id"], ev["ts"], fresh,
                                            {"qty": ev["qty"], "price": ev["price"], "received_at": seen}):
@@ -757,9 +756,10 @@ class Syncer:
                     "reconciliation": "MISMATCH (exchange position has no matching open fill history)",
                 })
         rows = self.store.db.execute(
-            "SELECT received_at - exchange_ts FROM fills WHERE received_at >= ? ORDER BY received_at DESC LIMIT 50",
-            (now - 7 * 86400,)).fetchall()
-        lat = sorted(r[0] for r in rows if r[0] is not None and r[0] >= -5)
+            "SELECT received_at - exchange_ts FROM fills WHERE received_at >= ? "
+            "AND received_at - exchange_ts BETWEEN 0 AND ? ORDER BY received_at DESC LIMIT 50",
+            (now - 7 * 86400, NOTIFY_MAX_FILL_AGE_S)).fetchall()
+        lat = sorted(r[0] for r in rows)
         day0 = now - (now % 86400)
         return {"updated_at": now, "health": h, "status": self.status, "reason": self.reason,
                 "policy": "READ ONLY: GET on fills/positions/settlements/api_keys only; no order capability",
@@ -808,7 +808,7 @@ def run():
         syncer.tick()
         try:
             write_state(syncer.state(time.time()))
-        except (OSError, sqlite3.Error) as exc:
+        except (OSError, sqlite3.Error, ValueError) as exc:
             syncer._err(f"state {type(exc).__name__}")
         time.sleep(max(0.2, 0.5 - (time.time() - now)))
 

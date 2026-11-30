@@ -16,6 +16,7 @@ the opening alerts use (mode 0600) and are never logged or written anywhere.
 import argparse
 import json
 import os
+import re
 import sqlite3
 import sys
 import time
@@ -51,9 +52,13 @@ ACTIVE_MARKET_KINDS = frozenset({
 })
 EXPIRY_MARGIN_S = 1.0         # an expiring signal must arrive with at least this much life left, else not sent
 
+# routine/explanatory notices kept OFF Telegram by default (still recorded and shown on the dashboard)
+QUIET_KINDS = frozenset({"PAPER_HOLD", "PAPER_CLOSED", "RISK_WARNING", "TIME_WARNING", "DATA_RECOVERED",
+                         "MANUAL_HOLD", "REAL_HOLD"})
+
 DEFAULT_CONFIG = {
     "enabled": False,               # master switch for the scalp stream (opening alerts are unaffected either way)
-    "kinds": sorted(KIND_PRIORITY),  # which notice kinds may be delivered
+    "kinds": sorted(KIND_PRIORITY.keys() - QUIET_KINDS),  # delivered kinds (QUIET_KINDS: dashboard only)
     "per_minute": 6,                # global scalp messages per rolling 60 s (urgent notices get +3 reserve)
     "per_market_low": 12,           # BUY + HOLD messages per 15-minute market
     # seconds after each market open when NOTHING is sent: openings go out ~6-12 s, minute-6 at ~366-371 s
@@ -77,6 +82,12 @@ def hms(t):
 
 def cents(p):
     return "—" if p is None else f"{p * 100:.4f}".rstrip("0").rstrip(".") + "¢"
+
+
+def market_label(ticker):
+    """KXBTC15M-26NOV301730-30 -> 'BTC 15M 17:30 ET' (the market's close time, unique per adjacent market)."""
+    m = re.search(r"-\d{2}[A-Z]{3}\d{2}(\d{2})(\d{2})(?:-|$)", ticker or "")
+    return f"BTC 15M {m.group(1)}:{m.group(2)} ET" if m else (ticker or "BTC 15M")
 
 
 def money(x):
@@ -156,74 +167,68 @@ def _sz(x):
 
 
 def paper_buy(ticker, side, ask, ask_size, bid, bid_size, signal_ts, expires_ts, books, validation_label):
-    plans = []
-    for name, (kind, target, stop, _) in books:
-        if kind == "trail":
-            plan = f"trail starts at +{cents(target)} net"
-        elif target is not None:
-            plan = f"target +{cents(target)} net after fees"
-        else:
-            plan = "held to settlement"
-        risk = f"stop −{cents(stop)} modeled net" if stop is not None else f"entry risk {cents(ask)} plus fee"
-        plans.append(f"{name}: {plan}, {risk}")
-    bid_text = f"{cents(bid)} × {bid_size:g}" if bid and bid_size else "—"
-    return "\n".join([
-        f"SMART SCALP · PAPER BUY {side} | {ticker}",
-        f"Ask {cents(ask)} × {ask_size:g} · Bid {bid_text} · Expires {hms(expires_ts)}",
-        " | ".join(plans),
-        LABEL,
-    ])
+    """🟢 PAPER BUY DOWN — 22¢ / BTC 15M 17:30 ET · Expires in 5s. Strategy detail stays on the dashboard."""
+    secs = max(0, round(expires_ts - signal_ts))
+    return (f"🟢 PAPER BUY {side} — {cents(ask)}\n"
+            f"{market_label(ticker)} · Expires in {secs}s ({hms(expires_ts)})")
 
 
 def paper_position(title, pos, bid, bid_size, net_est, reason, seconds_left):
-    _, target, stop, _ = pos["exit_policy"]
+    """Paper (or user-typed fallback) position advice in two lines; full-size executable bid required."""
     qty = pos["qty"]
     executable = bid is not None and 0 < bid < 1 and bid_size is not None and bid_size >= qty
-    quote = (f"Bid {cents(bid)} × {bid_size:g} · Est. net {money(net_est)} after modeled fees" if executable
-             else f"Executable bid unavailable for {qty:g} contracts")
-    if pos["book"] == "manual":
-        position = f"User-reported #{pos['id']} · {pos['side']} {qty:g} @ {cents(pos['entry'])}"
-        heading = f"{title} | {pos['ticker']} · informational"
-        label = "NOT VALIDATED · No order is placed."
+    price = cents(bid) if executable else "no bid for full size"
+    who = "your typed position" if pos.get("book") == "manual" else f"paper #{pos['id']}"
+    if "EXIT" in title:
+        head = f"🔴 {'EXIT WATCH' if pos.get('book') == 'manual' else 'PAPER EXIT'} {pos['side']} — {price}"
+    elif "RISK" in title:
+        head = f"⚠️ NEAR RISK LIMIT {pos['side']} — {price}"
+    elif "TIME" in title:
+        head = f"⏱ {max(0, seconds_left)}s LEFT {pos['side']} — {price}"
     else:
-        position = (f"PAPER #{pos['id']} · {pos['side']} {qty:g} @ {cents(pos['entry'])}"
-                    " · CONFIRMED PAPER FILL")
-        heading = f"{title} | {pos['ticker']}"
-        label = LABEL
-    risk = f"−{cents(stop)} modeled net/contract" if stop is not None else "full entry plus fee"
-    target_text = f" · Target +{cents(target)} net/contract" if target is not None else ""
-    return "\n".join([heading, position, quote, f"Risk {risk}{target_text} · {reason} · {max(0, seconds_left)} s left", label])
+        head = f"🟡 HOLD {pos['side']} — {price}"
+    est = f"Est. net {money(net_est)}" if executable and net_est is not None else "Value unknown"
+    return f"{head}\n{est} · {market_label(pos['ticker'])} · {who} · Manual decision"
 
 
 def paper_closed(pos, exit_px, net, reason, hold_s):
     outcome = "WIN" if net > 0 else "LOSS" if net < 0 else "FLAT"
-    return "\n".join([
-        f"PAPER CLOSED | {pos['ticker']} · #{pos['id']} {pos['side']} × {pos['qty']:g}",
-        f"{cents(pos['entry'])} → {cents(exit_px)} · {money(net)} net after both fees ({outcome})",
-        f"{reason} · held {hold_s:.0f} s",
-        LABEL,
-    ])
+    return (f"PAPER CLOSED {pos['side']} — {cents(exit_px)} · NET {money(net)} ({outcome})\n"
+            f"{market_label(pos['ticker'])} · paper #{pos['id']}")
 
 
 def real_position(v):
-    """YOUR confirmed position (facts from the read-only account sync) + the current state. Hard limits are
-    labelled LIMIT; model-based states are labelled experimental. Never an order; you decide."""
-    side, state = v["side"], v["state"]
+    """YOUR account-confirmed position (quantity/entry are facts; the state is an assessment). Two lines."""
+    side, state, bid = v["side"], v["state"], v.get("bid")
     hard = v.get("level") == "risk"
-    if state == "HOLD":
-        head = f"HOLD {side} (experimental)"
+    mk = market_label(v["ticker"])
+    est = f"Est. net {money(v.get('net_est'))}" if v.get("net_est") is not None else "Value unknown"
+    held = f"you hold {v['qty']:g} @ {cents(v['avg_entry'])}"
+    if state == "EXIT WATCH" and hard:
+        head = (f"⚠️ RISK LIMIT {side} — {cents(bid)}" if "risk" in v["reason"]
+                else f"⚠️ CLOSING SOON {side} — {cents(bid)}")
+        tail = "Manual decision"
     elif state == "EXIT WATCH":
-        head = f"EXIT WATCH {side} — bid {cents(v.get('bid'))} ({v['reason'].split(';')[0]}" + \
-            ("" if hard or "experimental" in v["reason"] else ", experimental") + ")"
+        head = f"🔴 EXIT WATCH {side} — {cents(bid)}"
+        tail = ("Estimated net profit available · Manual decision" if "target" in v["reason"]
+                else "Experimental · Manual decision")
+    elif state == "RISK LIMIT APPROACHING":
+        head, tail = f"⚠️ NEAR RISK LIMIT {side} — {cents(bid)}", "Manual decision"
+    elif state == "TIME RUNNING OUT":
+        head, tail = f"⏱ {v.get('seconds_left')}s LEFT {side} — {cents(bid)}", "Manual decision"
     elif state in ("DATA STALE", "NO BID"):
-        head = f"DATA STALE {side} — value UNKNOWN ({v['reason']})"
+        head, tail = f"⚠️ DATA STALE {side} — value unknown", v["reason"]
+    elif state == "CHECK POSITION":
+        head, tail = f"⚠️ CHECK POSITION {side}", "account and fills disagree"
     else:
-        head = f"{state} {side}" + (f" — bid {cents(v.get('bid'))}" if v.get("bid") is not None else "")
-    left = v.get("seconds_left")
-    return "\n".join([
-        ("⚠️ " if hard else "🧾 ") + head,
-        f"You hold {side} {v['qty']:g} @ {cents(v['avg_entry'])} (confirmed) · est {money(v.get('net_est'))}",
-        f"{v['ticker']}" + ("" if left is None else f" · {left // 60}m{left % 60:02d}s left")])
+        head, tail = f"🟡 HOLD {side} — {cents(bid)}", "Experimental"
+    return f"{head}\n{est} · {held} · {mk} · {tail}"
+
+
+def final5_short(ticker, forecast):
+    """🎯 FINAL 5 MIN — UP / Forecast: closes UP · Research only (the detailed outlook stays on the dashboard)."""
+    line2 = "No clear call" if forecast == "WAIT" else f"Forecast: closes {forecast}"
+    return f"🎯 FINAL 5 MIN — {forecast}\n{line2} · {market_label(ticker)} · Research only"
 
 
 def manual_notice(text):

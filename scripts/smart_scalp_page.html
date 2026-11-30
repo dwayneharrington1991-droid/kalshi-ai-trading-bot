@@ -186,7 +186,8 @@ const pp=(s.open_positions||[]).filter(p=>!p.manual);$('paper').innerHTML='<tr><
 {const g=s.telegram||{};const L=g.last_hour||{};const B=L.by_status||{};$('tg').textContent=g.updated_at?`Scalp notices: ${g.enabled?'ENABLED':'DISABLED'} · credentials ${g.credentials?'ok':'MISSING'} · last hour sent ${L.sent||0}`+Object.entries(B).filter(([k])=>k!=='SENT').map(([k,v])=>` · ${k.toLowerCase().replace(/_/g,' ')} ${v}`).join('')+` · delivery median ${L.latency_median_s==null?'—':L.latency_median_s.toFixed(2)+' s'} (max ${L.latency_max_s==null?'—':L.latency_max_s.toFixed(2)+' s'}) · last sent ${g.last_sent_at?g.last_sent_at.slice(11,19)+' UTC':'—'}`+(g.last_error?` · last error: ${g.last_error}`:'')+((Date.now()+skew-Date.parse(g.updated_at))>30000?' · SENDER NOT RUNNING':''):'Scalp notices: sender not running';
 const oa=s.opening_alerts||{};$('openings').textContent=oa.opening?`Opening alerts (separate service): last ${oa.opening[0]} ${String(oa.opening[1]).slice(11,19)} UTC ${oa.opening[2]} · minute-6 last ${oa.minute6?oa.minute6[0]+' '+String(oa.minute6[1]).slice(11,19)+' UTC '+oa.minute6[2]:'—'}`:'';
 $('notices').innerHTML='<tr><th>Queued UTC</th><th>Kind</th><th>Status</th><th>Delivery</th></tr>'+(s.notices||[]).map(n=>`<tr><td>${hms(n.created_at*1000)}</td><td>${n.kind}</td><td>${n.status}</td><td>${n.latency_s==null?'—':n.latency_s.toFixed(2)+' s'}</td></tr>`).join('')}
-renderAccount(s.account||{});
+renderAccount(!Number.isFinite(snapshotAge)||snapshotAge>15||snapshotAge< -2
+  ? {health:'STALE',reason:'Smart Scalp status is unavailable'} : (s.account||{}));
 $('err').textContent=(s.errors||[]).length?'Recent feed errors: '+s.errors.slice(-2).join(' | '):''}
 load();setInterval(load,2000);setInterval(tick,250);
 window.addEventListener('online',load);

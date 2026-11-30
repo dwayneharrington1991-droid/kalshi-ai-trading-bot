@@ -55,4 +55,12 @@ if (state.get("mode") != "PAPER / SHADOW"
         or state.get("status") in (None, "STARTING", "SYSTEM INACTIVE") or not 0 <= age <= 15):
     raise SystemExit("POSTFLIGHT FAILED: Smart Scalp state is inactive, stale, or outside paper mode")
 '
+/home/opc/kalshi-ai-trading-bot/.venv/bin/python -P -c '
+import json
+raw = open("/home/opc/dual-ai-alerts/scalp/account_state.json").read()
+state = json.loads(raw)
+if "KALSHI-ACCESS" in raw or "PRIVATE KEY" in raw:
+    raise SystemExit("POSTFLIGHT FAILED: credential material in account state")
+print("account sync:", state.get("health"), "-", state.get("reason") or "")
+'
 echo INSTALL_OK "$SHA"

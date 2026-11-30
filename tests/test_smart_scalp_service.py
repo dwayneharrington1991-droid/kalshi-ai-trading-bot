@@ -628,3 +628,16 @@ def test_status_exposes_quote_age(tmp_path):
     e = engine(tmp_path)
     v = feed(e, 0, 20, lambda t: 0.48, lambda t: 100000)[-1]
     assert v["quote_age_s"] is not None and 0 <= v["quote_age_s"] <= 1
+
+
+def test_buy_preview_expires_five_seconds_after_the_signal(tmp_path, monkeypatch):
+    monkeypatch.setattr(ss, "VALIDATION", {"status": "SUPPORTED", "p_target": 0.4, "ci": (0.3, 0.5), "n": 100,
+                                           "net_per_contract": 0.01, "label": "test"})
+    e = engine(tmp_path)
+    ref = lambda t: 100000 + (t % 20) * 3 + (400 if t >= 200 else 0)
+    feed(e, 0, 260, lambda t: 0.48, ref)
+    sig = e.ledger.db.execute("SELECT ts FROM events WHERE kind='PAPER_SIGNAL' AND book LIKE 'S%' AND book != 'S0_CONTROL' "
+                              "ORDER BY id LIMIT 1").fetchone()
+    txt = next(p["text"] for p in e.previews if "ACTION: BUY" in p["text"])
+    exp = ss.datetime.fromtimestamp(sig[0] + ss.SIGNAL_EXPIRY_S, ss.timezone.utc).strftime("%H:%M:%S UTC")
+    assert f"Signal expiry: {exp}" in txt and ss.SIGNAL_EXPIRY_S == 5.0

@@ -274,11 +274,20 @@ class Engine:
             return False
         try:
             ticker = kw.pop("ticker", self.market["ticker"] if self.market else None)
+            if kind in notify.POSITION_ADVICE and self.rows and self.market and ticker == self.market["ticker"]:
+                kw.setdefault("expires_at", self.market["opens"] + self.rows[-1]["quote_t"] + sc.MAX_QUOTE_AGE_S)
             return self.outbox.queue(ts, kind, key, text, ticker=ticker,
                                      market_opens=self.market["opens"] if self.market else None, **kw)
         except Exception as exc:  # noqa: BLE001
-            self.errors = (self.errors + [f"{iso(ts)} notify {type(exc).__name__}: {str(exc)[:80]}"])[-5:]
+            self.errors = (self.errors + [f"{iso(ts)} notice queue unavailable: {type(exc).__name__}"])[-5:]
             return False
+
+    def invalidate_position_notices(self, pos):
+        if self.outbox is not None:
+            try:
+                self.outbox.invalidate_position(pos.ticker, pos.id)
+            except sqlite3.Error as exc:
+                self.errors = (self.errors + [f"position notice cleanup unavailable: {type(exc).__name__}"])[-5:]
 
     # ---------------------------------------------------------------- feed
     def new_market(self, m, ts=None):
@@ -576,7 +585,8 @@ class Engine:
                                       features={k: v for k, v in f.items() if not k.startswith("micro_")},
                                       version=STRATEGY_VERSION, execution_version=EXECUTION_VERSION)
                 self.spike_watch.append([book, m["ticker"], side, f["ask"], t, -math.inf, sid])
-                if book in SIGNAL_BOOKS:
+                ask_size = last[sc.SIDES[side][1]]
+                if book in SIGNAL_BOOKS and ask_size is not None and ask_size >= 1:
                     ex = STRATEGIES[book]["exit"]
                     fired.setdefault(side, []).append((book, tuple(ex), f["ask"]))
                     tgt = ex[1] if ex[1] is not None else 0.10
@@ -595,17 +605,18 @@ class Engine:
                 status = "WAIT"
         out["status"] = status
         for side, books in fired.items():
+            expiry = min(ts + SIGNAL_EXPIRY_S, m["opens"] + last["quote_t"] + sc.MAX_QUOTE_AGE_S, m["closes"])
             ask_k, size_k, bid_k, bsz_k = sc.SIDES[side][:4]
             self.active_signal = {"ticker": m["ticker"], "side": side, "ask": books[0][2], "books": [b[0] for b in books],
-                                  "signal_at": iso(ts), "signal_ts": ts, "expires_ts": ts + SIGNAL_EXPIRY_S,
-                                  "expires_at": iso(ts + SIGNAL_EXPIRY_S)}
+                                  "signal_at": iso(ts), "signal_ts": ts, "expires_ts": expiry,
+                                  "expires_at": iso(expiry)}
             if t - self.last_buy_notice.get((m["ticker"], side), -1e9) < BUY_NOTICE_MIN_S:
                 continue
             self.last_buy_notice[(m["ticker"], side)] = t
             self.notify(ts, "PAPER_BUY", f"BUY|{m['ticker']}|{side}|{t:.1f}", notify.paper_buy(
-                m["ticker"], side, books[0][2], last[size_k], last[bid_k], last[bsz_k], ts, ts + SIGNAL_EXPIRY_S,
+                m["ticker"], side, books[0][2], last[size_k], last[bid_k], last[bsz_k], ts, expiry,
                 [(b, ex) for b, ex, _ in books], VALIDATION["label"]),
-                book=",".join(b for b, _, _ in books), expires_at=ts + SIGNAL_EXPIRY_S)
+                book=",".join(b for b, _, _ in books), expires_at=expiry)
         # 4) final 5-minute outlook
         if (FINAL5_AT_S <= t <= FINAL5_AT_S + FINAL5_GRACE_S and
                 self.usable_quote(t, FINAL5_AT_S) and m["ticker"] not in self.final5_done):
@@ -618,7 +629,7 @@ class Engine:
         bid_k, bsz_k = sc.SIDES[pos.side][2], sc.SIDES[pos.side][3]
         last = self.rows[-1]
         bid, bsz = (last[bid_k], last[bsz_k]) if self.usable_quote(t) else (None, None)
-        executable = bid is not None and bsz is not None and bsz >= pos.qty
+        executable = bid is not None and 0 < bid < 1 and bsz is not None and bsz >= pos.qty
         net = sc.exit_net(bid, pos.entry, fm, pos.qty) if executable else None
         kind, target, stop, hold = pos.exit_policy
         if net is not None:
@@ -660,11 +671,16 @@ class Engine:
             pos._next_thesis = t + 5.0                     # thesis checked every 5 s, as in the replay
         if reason:
             if pos.manual:
+                if not executable:
+                    return {"id": pos.id, "action": "WAIT", "reason": "no executable bid for confirmed size",
+                            "bid": None, "net_est": None}
                 text = preview.position_alert(pos.ticker, pos.side, pos.entry, pos.qty, bid, bsz, "EXIT NOW", reason,
                                               None, None, None, int(self.market["closes"] - ts),
                                               risk_net=stop * pos.qty if stop is not None else None)
                 self.preview(ts, text, dedupe=(pos.id, "EXIT"))
-                self.notify(ts, "MANUAL_EXIT", f"MEXIT|{pos.id}|{reason}", notify.manual_notice(text),
+                self.notify(ts, "MANUAL_EXIT", f"MEXIT|{pos.id}|{reason}", notify.paper_position(
+                                "YOUR CONFIRMED POSITION · EXIT assessment", pos.to_dict(), bid, bsz, net,
+                                reason, int(self.market["closes"] - ts)),
                             book="manual", position_id=pos.id, ticker=pos.ticker)
                 return {"id": pos.id, "action": "EXIT NOW", "reason": reason, "bid": bid, "net_est": net}
             self.ledger.add(ts, "PAPER_EXIT_REQUEST", pos.book, pos.ticker, pos.side, pos.qty, bid,
@@ -690,7 +706,9 @@ class Engine:
                                           target_net=target * pos.qty if target is not None else None,
                                           risk_net=stop * pos.qty if stop is not None else None)
             self.preview(ts, text, dedupe=(pos.id, "HOLD", int(t // 60)))
-            self._hold_notice(pos, t, ts, net, "MANUAL_HOLD", notify.manual_notice(text))
+            self._hold_notice(pos, t, ts, net, "MANUAL_HOLD", notify.paper_position(
+                "YOUR CONFIRMED POSITION · HOLD assessment", pos.to_dict(), bid, bsz, net, why,
+                int(self.market["closes"] - ts)))
         elif pos.book in SIGNAL_BOOKS:
             self._hold_notice(pos, t, ts, net, "PAPER_HOLD", notify.paper_position(
                 "PAPER HOLD update", pos.to_dict(), bid, bsz, net, why, int(self.market["closes"] - ts)))
@@ -715,7 +733,7 @@ class Engine:
                                          f"estimated net {net:+.2f} is within {RISK_WARN_MARGIN * 100:.0f}¢ of the "
                                          f"-{stop:.2f} risk limit", left)
             self.notify(ts, "MANUAL_RISK" if pos.manual else "RISK_WARNING", f"RISK|{pos.id}",
-                        notify.manual_notice(body) if pos.manual else body, book=pos.book, position_id=pos.id,
+                        body, book=pos.book, position_id=pos.id,
                         ticker=pos.ticker)
         near_hold = not pos.manual and kind != "settle" and hold - TIME_WARN_S <= t - pos.opened_t < hold
         if pos.pending_exit is None and (near_hold or 0 < left <= 90):
@@ -724,7 +742,7 @@ class Engine:
                                          f"registered maximum hold ({hold:.0f} s) ends in "
                                          f"{hold - (t - pos.opened_t):.0f} s", left)
             self.notify(ts, "TIME_WARNING", f"TIME|{pos.id}|{'close' if left <= 90 else 'hold'}",
-                        notify.manual_notice(body) if pos.manual else body, book=pos.book, position_id=pos.id,
+                        body, book=pos.book, position_id=pos.id,
                         ticker=pos.ticker)
 
     def unrealized(self, pos, ts=None):
@@ -750,6 +768,7 @@ class Engine:
         key = (pos.book, pos.ticker)
         self.session[key] = self.session.get(key, 0.0) + net
         self.positions.pop(pos.id, None)
+        self.invalidate_position_notices(pos)
         if pos.book in SIGNAL_BOOKS:
             self.notify(ts, "PAPER_CLOSED", f"CLOSED|{pos.id}", notify.paper_closed(
                 pos.to_dict(), bid, net, reason, ts - pos.opened_ts), book=pos.book, position_id=pos.id,
@@ -863,6 +882,7 @@ class Engine:
                                 reason=("held to settlement (policy)" if pos.exit_policy[0] == "settle"
                                         else "no executable exit before close; settled"))
                 self.positions.pop(pos.id, None)
+                self.invalidate_position_notices(pos)
                 if pos.book in SIGNAL_BOOKS:
                     self.notify(ts, "PAPER_CLOSED", f"CLOSED|{pos.id}", notify.paper_closed(
                         pos.to_dict(), 1.0 if won else 0.0, net, "settled at the official outcome",
@@ -1003,6 +1023,7 @@ class Engine:
                         sc.fee(price, pos.qty), net, entry=pos.entry, actual_filled=True, position_id=pid,
                         hold_s=ts - pos.opened_ts, **confirmation)
         self.positions.pop(pid, None)
+        self.invalidate_position_notices(pos)
         return net
 
 

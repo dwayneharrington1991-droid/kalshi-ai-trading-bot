@@ -86,3 +86,39 @@ def test_wrong_dashboard_at_tailnet_root_fails_even_with_http_200(verifier, monk
     monkeypatch.setenv("SCALP_TEST_ROOT_SWAP", "yes")
     result = verifier()
     assert result.returncode != 0 and "did not render the opening dashboard" in result.stderr
+
+
+@pytest.mark.parametrize("case,success", [
+    ("healthy", True), ("sender_inactive", False), ("http_error", False),
+    ("invalid_json", False), ("stale", False), ("wrong_mode", False),
+])
+def test_installer_only_reports_success_for_both_active_units_and_fresh_paper_state(tmp_path, case, success):
+    installer = (ROOT / "deploy/oracle/install_smart_scalp.sh").read_text()
+    # Run only the read-only postflight with stub commands. No install actions are executed.
+    marker = "for unit in kalshi-smart-scalp kalshi-scalp-telegram; do"
+    postflight = installer[installer.index(marker):].replace(
+        "/home/opc/kalshi-ai-trading-bot/.venv/bin/python", sys.executable
+    )
+    commands = """
+set -Eeuo pipefail
+systemctl() { [[ "$CASE" != sender_inactive || "${@: -1}" != kalshi-scalp-telegram ]]; }
+curl() {
+  case "$CASE" in
+    http_error) return 22 ;;
+    invalid_json) echo '<html>unready</html>'; return ;;
+  esac
+  stamp=$(date -u +%FT%TZ)
+  mode='PAPER / SHADOW'
+  [[ "$CASE" != stale ]] || stamp='2000-01-01T00:00:00Z'
+  [[ "$CASE" != wrong_mode ]] || mode='LIVE'
+  printf '{"generated_at":"%s","mode":"%s","live_trading":"DISABLED","status":"WAIT"}\\n' "$stamp" "$mode"
+}
+"""
+    script = tmp_path / "postflight.sh"
+    script.write_text(commands + postflight)
+    result = subprocess.run(
+        ["bash", str(script)], env={"PATH": "/usr/bin:/bin", "CASE": case, "SHA": SHA},
+        capture_output=True, text=True, timeout=10,
+    )
+    assert (result.returncode == 0) is success
+    assert ("INSTALL_OK" in result.stdout) is success

@@ -40,6 +40,17 @@ sudo systemctl enable kalshi-smart-scalp kalshi-scalp-telegram >/dev/null 2>&1
 sudo systemctl restart kalshi-smart-scalp kalshi-scalp-telegram
 echo "$(date -u +%FT%TZ) installed kalshi-smart-scalp + kalshi-scalp-telegram $SHA (paper/shadow; no orders; scalp notices per $S/telegram.json). UNDO: sudo systemctl disable --now kalshi-scalp-telegram kalshi-smart-scalp" >> /home/opc/dual-ai-alerts/OPS_CHANGES.log
 sleep 8
-systemctl is-active kalshi-smart-scalp kalshi-scalp-telegram
-curl -s -m 5 http://127.0.0.1:8770/api/status | head -c 400; echo
+for unit in kalshi-smart-scalp kalshi-scalp-telegram; do
+  systemctl is-active --quiet "$unit" || { echo "POSTFLIGHT FAILED: $unit is inactive" >&2; exit 5; }
+done
+curl -fsS -m 5 http://127.0.0.1:8770/api/status | /home/opc/kalshi-ai-trading-bot/.venv/bin/python -P -c '
+import json, sys
+from datetime import datetime, timezone
+state = json.load(sys.stdin)
+age = (datetime.now(timezone.utc) - datetime.fromisoformat(state["generated_at"])).total_seconds()
+if (state.get("mode") != "PAPER / SHADOW"
+        or not state.get("live_trading", "").startswith("DISABLED")
+        or state.get("status") in (None, "STARTING", "SYSTEM INACTIVE") or not 0 <= age <= 15):
+    raise SystemExit("POSTFLIGHT FAILED: Smart Scalp state is inactive, stale, or outside paper mode")
+'
 echo INSTALL_OK "$SHA"

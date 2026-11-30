@@ -27,7 +27,8 @@ from urllib.request import Request, urlopen
 
 HOME = Path(os.environ.get("SCALP_HOME", str(Path.home() / "dual-ai-alerts" / "scalp")))
 CRED_FILE = Path(os.path.expanduser(os.environ.get("KALSHI_ALERTS_FILE") or "~/.config/kalshi-8768-alerts.env"))
-LABEL = "PAPER / UNVALIDATED — research signal, NOT a trading instruction. No order is placed."
+LABEL = "PAPER / UNVALIDATED · No order is placed."
+POSITION_ADVICE = ("PAPER_HOLD", "PAPER_EXIT", "MANUAL_HOLD", "MANUAL_EXIT", "MANUAL_RISK", "RISK_WARNING", "TIME_WARNING")
 
 # priorities: higher = more important (survives rate limits first)
 P_HOLD, P_BUY, P_INFO, P_EXIT, P_URGENT = 0, 1, 2, 3, 4
@@ -69,7 +70,7 @@ def hms(t):
 
 
 def cents(p):
-    return "—" if p is None else f"{round(p * 100):d}¢"
+    return "—" if p is None else f"{p * 100:.4f}".rstrip("0").rstrip(".") + "¢"
 
 
 def money(x):
@@ -115,6 +116,16 @@ class Outbox:
              market_opens, text))
         return cur.rowcount == 1
 
+    def invalidate_position(self, ticker, position_id):
+        """Suppress pending advice for this closed position, keeping delivery history."""
+        placeholders = ",".join("?" for _ in POSITION_ADVICE)
+        self.db.execute(
+            "UPDATE notices SET status='POSITION_CHANGED_NOT_SENT', error='position closed before delivery' "
+            "WHERE status='QUEUED' AND ticker=? AND position_id=? "
+            f"AND kind IN ({placeholders})",
+            (ticker, position_id, *POSITION_ADVICE),
+        )
+
     def recent(self, n=10):
         cols = ("id", "created_at", "kind", "ticker", "book", "expires_at", "status", "sent_at", "latency_s", "error")
         return [dict(zip(cols, r)) for r in self.db.execute(
@@ -135,57 +146,57 @@ def _head(title):
 
 
 def paper_buy(ticker, side, ask, ask_size, bid, bid_size, signal_ts, expires_ts, books, validation_label):
-    """books: list of (name, exit_policy) that fired this side in the same tick. exit_policy = (kind, T, S, H)."""
-    lines = _head(f"PAPER BUY {side} opportunity") + [
-        f"MARKET: {ticker}", f"CONTRACT: {side}",
-        f"Executable {side} ask: {cents(ask)} ({'—' if ask_size is None else f'{ask_size:g}'} shown) · "
-        f"bid {cents(bid)} ({'—' if bid_size is None else f'{bid_size:g}'} shown)",
-        f"Signal time: {hms(signal_ts)}",
-        f"⏱ EXPIRES: {hms(expires_ts)} ({expires_ts - signal_ts:.0f} s after the signal — after that the price has "
-        "usually moved; do not act on it late)"]
-    for name, (kind, target, stop, hold) in books:
-        if kind == "grid":
-            plan = f"target +{cents(target)} net after both fees, stop -{cents(stop)} net, max hold {hold:.0f} s"
-        elif kind == "trail":
-            plan = f"trailing profit lock from +{cents(target)} net, max hold {hold:.0f} s"
-        elif kind == "thesis":
-            plan = f"exit when fair value falls below the ask; stop -{cents(stop)} net; max hold {hold:.0f} s"
+    plans = []
+    for name, (kind, target, stop, _) in books:
+        if kind == "trail":
+            plan = f"trail starts at +{cents(target)} net"
+        elif target is not None:
+            plan = f"target +{cents(target)} net after fees"
         else:
-            plan = "held to settlement (no target; risk = full entry price)"
-        lines.append(f"Strategy {name}: {plan}")
-    lines += ["Expected net return after fees: NOT ESTABLISHED (no strategy has validated positive net)",
-              f"Risk limit per contract: {cents(max((s or ask) for _, (_, _, s, _) in books))} worst case",
-              f"Validation: {validation_label}"]
-    return "\n".join(lines)
+            plan = "held to settlement"
+        risk = f"stop −{cents(stop)} modeled net" if stop is not None else f"entry risk {cents(ask)} plus fee"
+        plans.append(f"{name}: {plan}, {risk}")
+    bid_text = f"{cents(bid)} × {bid_size:g}" if bid and bid_size else "—"
+    return "\n".join([
+        f"SMART SCALP · PAPER BUY {side} | {ticker}",
+        f"Ask {cents(ask)} × {ask_size:g} · Bid {bid_text} · Expires {hms(expires_ts)}",
+        " | ".join(plans),
+        LABEL,
+    ])
 
 
 def paper_position(title, pos, bid, bid_size, net_est, reason, seconds_left):
-    kind, target, stop, hold = pos["exit_policy"]
-    lines = _head(title) + [
-        f"MARKET: {pos['ticker']}", f"PAPER position #{pos['id']} ({pos['book']}): {pos['side']} "
-        f"{pos['qty']:g} @ {cents(pos['entry'])} — CONFIRMED PAPER FILL at {hms(pos['opened_ts'])}",
-        f"Executable bid now: {cents(bid)} ({'—' if bid_size is None else f'{bid_size:g}'} shown)",
-        f"Estimated net if sold now (both fees): {money(net_est)}"]
-    if target is not None and kind in ("grid", "trail"):
-        lines.append(f"Target: +{cents(target)} net")
-    lines.append("Risk limit: " + (f"-{cents(stop)} net" if stop is not None else "full entry (settlement policy)"))
-    lines += [f"Reason: {reason}", f"Market time left: {seconds_left // 60}m {seconds_left % 60:02d}s"]
-    return "\n".join(lines)
+    _, target, stop, _ = pos["exit_policy"]
+    qty = pos["qty"]
+    executable = bid is not None and 0 < bid < 1 and bid_size is not None and bid_size >= qty
+    quote = (f"Bid {cents(bid)} × {bid_size:g} · Est. net {money(net_est)} after modeled fees" if executable
+             else f"Executable bid unavailable for {qty:g} contracts")
+    if pos["book"] == "manual":
+        position = f"User-reported #{pos['id']} · {pos['side']} {qty:g} @ {cents(pos['entry'])}"
+        heading = f"{title} | {pos['ticker']} · informational"
+        label = "NOT VALIDATED · No order is placed."
+    else:
+        position = (f"PAPER #{pos['id']} · {pos['side']} {qty:g} @ {cents(pos['entry'])}"
+                    " · CONFIRMED PAPER FILL")
+        heading = f"{title} | {pos['ticker']}"
+        label = LABEL
+    risk = f"−{cents(stop)} modeled net/contract" if stop is not None else "full entry plus fee"
+    target_text = f" · Target +{cents(target)} net/contract" if target is not None else ""
+    return "\n".join([heading, position, quote, f"Risk {risk}{target_text} · {reason} · {max(0, seconds_left)} s left", label])
 
 
 def paper_closed(pos, exit_px, net, reason, hold_s):
-    return "\n".join(_head("PAPER POSITION CLOSED") + [
-        f"MARKET: {pos['ticker']}", f"PAPER #{pos['id']} ({pos['book']}): {pos['side']} {pos['qty']:g} "
-        f"@ {cents(pos['entry'])} -> {cents(exit_px)}",
-        f"Paper outcome: {money(net)} net after both fees ({'WIN' if net > 0 else 'LOSS' if net < 0 else 'FLAT'})",
-        f"Reason: {reason} · held {hold_s:.0f} s"])
+    outcome = "WIN" if net > 0 else "LOSS" if net < 0 else "FLAT"
+    return "\n".join([
+        f"PAPER CLOSED | {pos['ticker']} · #{pos['id']} {pos['side']} × {pos['qty']:g}",
+        f"{cents(pos['entry'])} → {cents(exit_px)} · {money(net)} net after both fees ({outcome})",
+        f"{reason} · held {hold_s:.0f} s",
+        LABEL,
+    ])
 
 
 def manual_notice(text):
-    """Wrap the position text for a position YOU confirmed (real fill). Informational only."""
-    return "\n".join(["🧾 SMART SCALP · YOUR CONFIRMED POSITION (informational)",
-                      "Model NOT VALIDATED — hard limits shown for information, not a verified instruction. "
-                      "No order is placed.", text])
+    return f"SMART SCALP · User-reported position · informational\n{text}\nNOT VALIDATED · No order is placed."
 
 
 def feed_notice(title, detail):
@@ -222,6 +233,8 @@ def decide(n, now, cfg, sent_recent, sent_low_by_market):
         and now >= n["market_opens"] + 900
     ):
         return "EXPIRED_NOT_SENT", "market closed before delivery"
+    if n["kind"] == "PAPER_BUY" and n["expires_at"] is None:
+        return "EXPIRED_NOT_SENT", "paper buy has no verified expiry"
     if n["expires_at"] is not None and now > n["expires_at"] - EXPIRY_MARGIN_S:
         return "EXPIRED_NOT_SENT", f"signal expired {now - n['expires_at']:+.1f} s before delivery"
     if now - n["created_at"] > MAX_AGE_S.get(n["kind"], DEFAULT_MAX_AGE_S):
@@ -281,12 +294,14 @@ def load_credentials(path=CRED_FILE):
     return cfg if cfg.get("TELEGRAM_BOT_TOKEN") and cfg.get("TELEGRAM_CHAT_ID") else None
 
 
-def sender_pass(ob, cfg, cred, now, send=telegram_send):
+def sender_pass(ob, cfg, cred, now, send=telegram_send, *, clock=None):
     """One delivery pass over QUEUED notices (highest priority first). Returns list of (id, status)."""
     done = []
     rows = ob.db.execute("SELECT id, created_at, kind, priority, ticker, expires_at, market_opens, text FROM notices "
                          "WHERE status='QUEUED' ORDER BY priority DESC, id LIMIT 50").fetchall()
     for id_, created, kind, prio, ticker, exp, opens, text in rows:
+        if clock is not None:
+            now = clock()
         n = {"id": id_, "created_at": created, "kind": kind, "priority": prio, "ticker": ticker, "expires_at": exp,
              "market_opens": opens}
         sent_recent = ob.db.execute("SELECT COUNT(*) FROM notices WHERE sent_at>=?", (now - 60,)).fetchone()[0]
@@ -308,6 +323,14 @@ def sender_pass(ob, cfg, cred, now, send=telegram_send):
         if ob.db.execute("UPDATE notices SET status='SENDING', claimed_at=? WHERE id=? AND status='QUEUED'",
                          (now, id_)).rowcount != 1:
             continue
+        if clock is not None:
+            status, reason = decide(n, clock(), cfg, sent_recent, low)
+            if status != "SEND":
+                status = "QUIET_WINDOW_NOT_SENT" if status == "DEFER" else status
+                ob.db.execute("UPDATE notices SET status=?, error=? WHERE id=? AND status='SENDING'",
+                              (status, reason or "opening-alert quiet window began after claim", id_))
+                done.append((id_, status))
+                continue
         try:
             mid = send(cred, text)
             t_sent = now_ts()
@@ -366,7 +389,7 @@ def run_sender(poll_s=0.5):
         cfg = load_config()
         try:
             watchdog(ob, now, HOME / "scalp_latest.json", state)
-            for id_, st in sender_pass(ob, cfg, cred, now):
+            for id_, st in sender_pass(ob, cfg, cred, now, clock=now_ts):
                 if st == "FAILED":
                     last_error = ob.db.execute("SELECT error FROM notices WHERE id=?", (id_,)).fetchone()[0]
         except sqlite3.Error as exc:

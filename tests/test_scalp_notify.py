@@ -62,12 +62,11 @@ def test_buy_message_has_every_required_field_and_labels():
     txt = sn.paper_buy("KXBTC15M-X", "UP", 0.42, 37, 0.41, 12, OPEN + 100, OPEN + 105,
                        [("S2_MOMENTUM_LAG", ("grid", 0.15, 0.20, 240)), ("S1_DV_EDGE_SETTLE", ("settle", None, None, 900))],
                        "PAPER ONLY - no strategy supported")
-    for must in ("PAPER / UNVALIDATED", "NOT a trading instruction", "No order is placed", "KXBTC15M-X",
-                 "CONTRACT: UP", "ask: 42¢ (37 shown)", "bid 41¢ (12 shown)", "Signal time:", "EXPIRES:",
-                 "5 s after the signal", "target +15¢ net after both fees", "stop -20¢", "S2_MOMENTUM_LAG",
-                 "held to settlement", "Expected net return after fees: NOT ESTABLISHED", "Risk limit",
-                 "Validation: PAPER ONLY"):
+    for must in ("PAPER / UNVALIDATED", "No order is placed", "KXBTC15M-X",
+                 "PAPER BUY UP", "Ask 42¢ × 37", "Bid 41¢ × 12", "Expires",
+                 "target +15¢ net after fees", "stop −20¢", "S2_MOMENTUM_LAG", "entry risk"):
         assert must in txt, must
+    assert len(txt.splitlines()) <= 4
     assert "BUY NOW" not in txt
 
 
@@ -224,7 +223,8 @@ def test_exit_and_closed_only_from_confirmed_paper_fills(tmp_path, monkeypatch):
         got = e.outbox.db.execute("SELECT position_id, text FROM notices WHERE kind=?", (kind,)).fetchall()
         assert got, kind
         assert all(pid in fills for pid, _ in got)
-        assert all(("CONFIRMED PAPER FILL" if kind == "PAPER_EXIT" else "PAPER #") in txt for _, txt in got)
+        assert all(f"#{pid}" in txt and ("CONFIRMED PAPER FILL" if kind == "PAPER_EXIT" else "PAPER CLOSED") in txt
+                   for pid, txt in got)
     closed = [r[0] for r in e.outbox.db.execute("SELECT text FROM notices WHERE kind='PAPER_CLOSED'")]
     assert all("net after both fees" in c for c in closed) and any("(WIN)" in c for c in closed)
 
@@ -297,7 +297,8 @@ def test_notify_failure_never_breaks_the_paper_loop(tmp_path):
     e.outbox = Broken()
     feed(e, 0, 200, lambda t: 0.48, lambda t: 100000 + (t % 20) * 3)
     assert e.notify(OPEN + 201, "PAPER_EXIT", "k", "t") is False
-    assert any("notify OSError" in x for x in e.errors)
+    assert any("notice queue unavailable: OSError" in x for x in e.errors)
+    assert all("disk full" not in x for x in e.errors)
 
 
 def test_status_api_carries_server_time_for_skew_free_freshness(tmp_path, monkeypatch):
@@ -344,3 +345,60 @@ def test_queued_position_advice_expires_at_the_market_rollover():
                 expires_at=None, market_opens=OPEN)
     assert sn.decide(item, OPEN + 901, CFG, 0, {})[0] == "EXPIRED_NOT_SENT"
     assert sn.decide(dict(item, kind="PAPER_CLOSED"), OPEN + 940, CFG, 0, {})[0] == "SEND"
+
+
+def test_paper_buy_notice_is_withheld_on_thin_size_and_quote_expiry(tmp_path, monkeypatch):
+    e = eng(tmp_path)
+    monkeypatch.setattr(e, "fires", lambda book, f, t: book == "S1_DV_EDGE" and t >= 120)
+    monkeypatch.setattr(e, "features", lambda *_, **__: {"ask": .50, "bid": .48, "fair": .80, "edge": .30})
+    for t in range(0, 120, 2):
+        e.add_row(OPEN + t, quote(.48, .50), 100150, OPEN + t)
+    e.add_row(OPEN + 120, quote(.48, .50, size=.5), 100150, OPEN + 120)
+    assert e.step(OPEN + 120)["status"] != "BUY UP NOW"
+    assert not rows(e.outbox, "kind='PAPER_BUY'")
+    assert e.active_signal is None
+    for t in range(122, 188, 2):
+        e.add_row(OPEN + t, quote(.48, .50), 100150, OPEN + t)
+    received = OPEN + 188 - ss.sc.MAX_QUOTE_AGE_S + .25
+    e.add_row(OPEN + 188, quote(.48, .50), 100150, OPEN + 188, quote_received_at=received)
+    e.step(OPEN + 188)
+    [buy] = rows(e.outbox, "kind='PAPER_BUY'")
+    assert buy[4] == OPEN + 188.25
+    assert e.active_signal["expires_ts"] == buy[4]
+    assert sn.sender_pass(e.outbox, CFG, {}, OPEN + 188.3, send=lambda *_: pytest.fail("expired"))[0][1] == "EXPIRED_NOT_SENT"
+
+
+def test_paper_position_never_describes_a_thin_bid_as_executable():
+    position = {"id": 12, "ticker": "KXBTC15M-X", "side": "UP", "qty": 3, "entry": .48,
+                "exit_policy": ("grid", .05, .10, 240), "book": "S1", "opened_ts": OPEN}
+    text = sn.paper_position("PAPER HOLD", position, .50, 1, None, "thin book", 700)
+    assert "Executable bid unavailable for 3" in text
+    assert "KXBTC15M-X" in text and "#12" in text and "Risk" in text
+    assert len(text.splitlines()) <= 5
+
+
+def test_reporting_a_manual_sale_invalidates_unsent_position_advice(tmp_path):
+    e = eng(tmp_path)
+    pid = e.manual_buy({"side": "UP", "price": .48, "qty": 1}, OPEN + 100)
+    e.notify(OPEN + 125, "MANUAL_HOLD", "hold-manual", "manual", position_id=pid, book="manual")
+    e.notify(OPEN + 125, "PAPER_HOLD", "hold-elsewhere", "paper", position_id=pid + 1, book="S1")
+    e.manual_sell({"id": pid, "price": .50}, OPEN + 126)
+    assert [r[1] for r in rows(e.outbox)] == ["POSITION_CHANGED_NOT_SENT", "QUEUED"]
+
+
+def test_sender_rechecks_expiry_after_claim_before_transport(tmp_path):
+    o = ob(tmp_path)
+    now = OPEN + 200
+    o.queue(now, "PAPER_BUY", "buy-during-lock", "buy", ticker="T", market_opens=OPEN, expires_at=now + 5)
+    ticks = iter([now + 1, now + 5])
+    result = sn.sender_pass(o, CFG, {}, now, send=lambda *_: pytest.fail("expired after claim"),
+                            clock=lambda: next(ticks))
+    assert result[0][1] == "EXPIRED_NOT_SENT"
+    assert rows(o)[0][1] == "EXPIRED_NOT_SENT"
+
+
+def test_paper_quote_text_preserves_fractional_prices_and_sizes():
+    msg = sn.paper_buy("KXBTC15M-X", "DOWN", .425, 2.75, .414, 1.25, OPEN, OPEN + 5,
+                       [("S1", ("grid", .05, .10, 240))], "fixture")
+    assert "Ask 42.5¢ × 2.75" in msg
+    assert "Bid 41.4¢ × 1.25" in msg

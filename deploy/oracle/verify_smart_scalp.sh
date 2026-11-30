@@ -22,7 +22,7 @@ fi
 echo "== time $(date -u +%FT%TZ)"
 echo "== installed commit: $installed"
 echo "== model sha256: $model_digest"
-for unit in kalshi-smart-scalp kalshi-scalp-telegram kalshi-dual-ai-alerts kalshi-paper-trader kalshi-crossmarket kalshi-orderbook; do
+for unit in kalshi-smart-scalp kalshi-scalp-telegram kalshi-scalp-account kalshi-dual-ai-alerts kalshi-paper-trader kalshi-crossmarket kalshi-orderbook; do
     systemctl is-active --quiet "$unit"
     echo "== $unit active"
 done
@@ -63,6 +63,14 @@ try:
         raise SystemExit("Scalp notice dedup/expiry invariant violated")
 except sqlite3.Error as exc:
     print("== notify outbox:", exc)
+try:
+    acct = json.load(open("/home/opc/dual-ai-alerts/scalp/account_state.json"))
+    print("== read-only account sync:", acct.get("health"), "·", acct.get("status"), "·", acct.get("reason"),
+          "· open", len(acct.get("open") or []), "· policy:", acct.get("policy"))
+    if "KALSHI-ACCESS" in json.dumps(acct) or "PRIVATE KEY" in json.dumps(acct):
+        raise SystemExit("credential material in account state")
+except (OSError, ValueError) as exc:
+    print("== read-only account sync: state missing", exc)
 try:
     print("== scalp telegram status:", open("/home/opc/dual-ai-alerts/scalp/scalp_telegram_status.json").read()[:400])
 except OSError as exc:

@@ -62,11 +62,8 @@ def test_buy_message_has_every_required_field_and_labels():
     txt = sn.paper_buy("KXBTC15M-X", "UP", 0.42, 37, 0.41, 12, OPEN + 100, OPEN + 105,
                        [("S2_MOMENTUM_LAG", ("grid", 0.15, 0.20, 240)), ("S1_DV_EDGE_SETTLE", ("settle", None, None, 900))],
                        "PAPER ONLY - no strategy supported")
-    for must in ("PAPER / UNVALIDATED", "NOT a trading instruction", "No order is placed", "KXBTC15M-X",
-                 "CONTRACT: UP", "ask: 42¢ (37 shown)", "bid 41¢ (12 shown)", "Signal time:", "EXPIRES:",
-                 "5 s after the signal", "target +15¢ net after both fees", "stop -20¢", "S2_MOMENTUM_LAG",
-                 "held to settlement", "Expected net return after fees: NOT ESTABLISHED", "Risk limit",
-                 "Validation: PAPER ONLY"):
+    for must in ("PAPER SCALP", "unvalidated", "no order", "BUY UP — 42¢ (37 shown)", "Market: KXBTC15M-X",
+                 "Expires: ", "(5 s)", "ignore after", "S2_MOMENTUM_LAG +15¢/-20¢", "NOT ESTABLISHED"):
         assert must in txt, must
     assert "BUY NOW" not in txt
 
@@ -202,7 +199,7 @@ def test_paper_signal_queues_one_expiring_labelled_buy_per_minute(tmp_path, monk
     first = buys[0]
     created = e.outbox.db.execute("SELECT created_at FROM notices WHERE kind='PAPER_BUY' ORDER BY id").fetchone()[0]
     assert first[4] == pytest.approx(created + ss.SIGNAL_EXPIRY_S)
-    assert "PAPER / UNVALIDATED" in first[3] and "S1_DV_EDGE" in first[3]
+    assert "PAPER SCALP" in first[3] and "S1_DV_EDGE" in first[3]
     assert e.active_signal and e.active_signal["expires_ts"] - e.active_signal["signal_ts"] == ss.SIGNAL_EXPIRY_S
 
 
@@ -224,9 +221,9 @@ def test_exit_and_closed_only_from_confirmed_paper_fills(tmp_path, monkeypatch):
         got = e.outbox.db.execute("SELECT position_id, text FROM notices WHERE kind=?", (kind,)).fetchall()
         assert got, kind
         assert all(pid in fills for pid, _ in got)
-        assert all(("CONFIRMED PAPER FILL" if kind == "PAPER_EXIT" else "PAPER #") in txt for _, txt in got)
+        assert all(f"#{pid} " in txt and "PAPER" in txt for pid, txt in got), got
     closed = [r[0] for r in e.outbox.db.execute("SELECT text FROM notices WHERE kind='PAPER_CLOSED'")]
-    assert all("net after both fees" in c for c in closed) and any("(WIN)" in c for c in closed)
+    assert all("NET " in c for c in closed) and any("(WIN)" in c for c in closed)
 
 
 def test_hold_notices_only_on_state_change_with_minimum_interval(tmp_path):
@@ -344,3 +341,20 @@ def test_queued_position_advice_expires_at_the_market_rollover():
                 expires_at=None, market_opens=OPEN)
     assert sn.decide(item, OPEN + 901, CFG, 0, {})[0] == "EXPIRED_NOT_SENT"
     assert sn.decide(dict(item, kind="PAPER_CLOSED"), OPEN + 940, CFG, 0, {})[0] == "SEND"
+
+
+def test_messages_are_short():
+    txt = sn.paper_buy("KXBTC15M-X", "DOWN", 0.22, 5, 0.21, 9, OPEN + 100, OPEN + 105,
+                       [("S1_DV_EDGE", ("thesis", None, 0.2, 240))], "x")
+    assert len(txt.splitlines()) <= 5 and len(txt) < 260
+    v = {"cycle_id": "c", "ticker": "KXBTC15M-X", "side": "DOWN", "qty": 5.0, "avg_entry": 0.22, "net_est": 0.61,
+         "bid": 0.36, "state": "EXIT WATCH", "reason": "target reached", "level": "exit", "seconds_left": 300}
+    t = sn.real_position(v)
+    assert t.splitlines()[0] == "🧾 EXIT WATCH DOWN — bid 36¢ (target reached, experimental)"
+    assert "You hold DOWN 5 @ 22¢ (confirmed)" in t and "+$0.61" in t and len(t.splitlines()) == 3
+    hard = sn.real_position(dict(v, reason="hard risk limit reached", level="risk", net_est=-0.55, bid=0.12))
+    assert hard.startswith("⚠️ EXIT WATCH DOWN — bid 12¢ (hard risk limit reached)") and "experimental" not in hard
+    hold = sn.real_position(dict(v, state="HOLD", level="hold"))
+    assert hold.startswith("🧾 HOLD DOWN (experimental)")
+    stale = sn.real_position(dict(v, state="DATA STALE", level="stale", net_est=None, bid=None, reason="no fresh Kalshi quote"))
+    assert "value UNKNOWN" in stale and "est —" in stale

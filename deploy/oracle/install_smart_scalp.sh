@@ -19,12 +19,12 @@ git -C "$REPO" fetch --quiet --no-tags origin "+refs/heads/$BR:refs/remotes/orig
 git -C "$REPO" merge-base --is-ancestor "$SHA" "refs/remotes/origin/$BR" || { echo "REFUSED: $SHA not on $BR"; exit 2; }
 new=$(mktemp -d /home/opc/dual-ai-alerts/.scalp_code.XXXXXX)
 mkdir -p "$new/scripts"
-for f in smart_scalp_service.py smart_scalp_page.html research_scalp.py scalp_alert_preview.py scalp_notify.py; do
+for f in smart_scalp_service.py smart_scalp_page.html research_scalp.py scalp_alert_preview.py scalp_notify.py scalp_account.py; do
   git -C "$REPO" show "$SHA:scripts/$f" > "$new/scripts/$f"
 done
 git -C "$REPO" show "$SHA:research_artifacts/scalp2/logistic_target_hit.json" > "$new/scripts/logistic_target_hit.json"
 echo "$SHA" > "$new/INSTALLED_COMMIT"
-/home/opc/kalshi-ai-trading-bot/.venv/bin/python -P -c "import sys; sys.path.insert(0, '$new/scripts'); import smart_scalp_service, scalp_notify" \
+/home/opc/kalshi-ai-trading-bot/.venv/bin/python -P -c "import sys; sys.path.insert(0, '$new/scripts'); import smart_scalp_service, scalp_notify, scalp_account" \
   || { echo "REFUSED: import check failed"; mv "$new" "$new.failed"; exit 4; }
 ts=$(date -u +%Y%m%dT%H%M%SZ)
 if [[ -e $D ]]; then mv "$D" "$D.prev-$ts"; fi
@@ -33,13 +33,15 @@ git -C "$REPO" show "$SHA:deploy/oracle/kalshi-smart-scalp.service" > "/home/opc
 sudo cp "/home/opc/dual-ai-alerts/.kalshi-smart-scalp.service.$ts" /etc/systemd/system/kalshi-smart-scalp.service
 git -C "$REPO" show "$SHA:deploy/oracle/kalshi-scalp-telegram.service" > "/home/opc/dual-ai-alerts/.kalshi-scalp-telegram.service.$ts"
 sudo cp "/home/opc/dual-ai-alerts/.kalshi-scalp-telegram.service.$ts" /etc/systemd/system/kalshi-scalp-telegram.service
+git -C "$REPO" show "$SHA:deploy/oracle/kalshi-scalp-account.service" > "/home/opc/dual-ai-alerts/.kalshi-scalp-account.service.$ts"
+sudo cp "/home/opc/dual-ai-alerts/.kalshi-scalp-account.service.$ts" /etc/systemd/system/kalshi-scalp-account.service
 # the scalp notice stream starts DISABLED unless telegram.json already exists (enabling is a separate, logged step)
 S=/home/opc/dual-ai-alerts/scalp; test -e "$S/telegram.json" || echo '{"enabled": false}' > "$S/telegram.json"
 sudo systemctl daemon-reload
-sudo systemctl enable kalshi-smart-scalp kalshi-scalp-telegram >/dev/null 2>&1
-sudo systemctl restart kalshi-smart-scalp kalshi-scalp-telegram
-echo "$(date -u +%FT%TZ) installed kalshi-smart-scalp + kalshi-scalp-telegram $SHA (paper/shadow; no orders; scalp notices per $S/telegram.json). UNDO: sudo systemctl disable --now kalshi-scalp-telegram kalshi-smart-scalp" >> /home/opc/dual-ai-alerts/OPS_CHANGES.log
+sudo systemctl enable kalshi-smart-scalp kalshi-scalp-telegram kalshi-scalp-account >/dev/null 2>&1
+sudo systemctl restart kalshi-smart-scalp kalshi-scalp-telegram kalshi-scalp-account
+echo "$(date -u +%FT%TZ) installed kalshi-smart-scalp + kalshi-scalp-telegram + kalshi-scalp-account (read-only) $SHA (paper/shadow; no orders; scalp notices per $S/telegram.json). UNDO: sudo systemctl disable --now kalshi-scalp-account kalshi-scalp-telegram kalshi-smart-scalp" >> /home/opc/dual-ai-alerts/OPS_CHANGES.log
 sleep 8
-systemctl is-active kalshi-smart-scalp kalshi-scalp-telegram
+systemctl is-active kalshi-smart-scalp kalshi-scalp-telegram kalshi-scalp-account
 curl -s -m 5 http://127.0.0.1:8770/api/status | head -c 400; echo
 echo INSTALL_OK "$SHA"

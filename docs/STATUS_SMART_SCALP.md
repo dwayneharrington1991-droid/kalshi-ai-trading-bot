@@ -92,6 +92,12 @@ Merged with merge commits (histories preserved; nothing cherry-picked or overwri
   account) before either URL resolves. The 8768 page needs iPadOS >= 16 until the AbortController fallback (in source)
   is deployed to 8768 through the guarded deploy.
 - SCALP3-PT preregistered (`research_artifacts/scalp3/prereg_s1_profit_take.json`); arm not yet installed.
+- 2026-11-30: 925ba81 installed 20:20Z; PAPER Telegram stream ENABLED 20:22Z after a labelled TEST (SENT, 1.24 s).
+- READ-ONLY real-position sync (`scripts/scalp_account.py`, unit `kalshi-scalp-account`; docs/smart-scalp-account-sync.md):
+  auto-detects your own BTC 15-min fills/sales/settlements (GET-only allowlist; trading-capable keys refused), weighted
+  average entry, exact fees, realized net, reconciliation vs position_fp; engine adds HOLD / EXIT WATCH / RISK / TIME /
+  DATA STALE from the live bid; short Telegram formats. Oracle has NO Kalshi key: live sync waits for the owner's
+  read-only key (setup steps in the doc). Codex 40a500d (fill-sync audit hardening) fast-forward merged.
 
 ## Install / rollback
 

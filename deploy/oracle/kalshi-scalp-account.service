@@ -1,0 +1,28 @@
+# SMART SCALP READ-ONLY ACCOUNT SYNC - detects the owner's OWN manual Kalshi BTC 15-minute fills/sales/settlements.
+# GET-only allowlist (fills, positions, settlements, api_keys); refuses any key whose scopes include write.
+# Never places, cancels, amends or transfers. Without ~/.config/kalshi-scalp-readonly.env (mode 0600) it idles in
+# NOT_CONFIGURED and makes no network request. Writes only ~/dual-ai-alerts/scalp/{account.sqlite3,account_state.json}
+# and queues fact notices into the scalp outbox. Independent of 8768, the opening alerts and the paper service.
+# Undo: sudo systemctl disable --now kalshi-scalp-account   (records are kept)
+[Unit]
+Description=Kalshi BTC Smart Scalp READ-ONLY account fill sync (no order capability)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=opc
+WorkingDirectory=/home/opc/dual-ai-alerts/scalp_code
+ExecStart=/bin/bash -c "exec /home/opc/kalshi-ai-trading-bot/.venv/bin/python -P /home/opc/dual-ai-alerts/scalp_code/scripts/scalp_account.py --run"
+Restart=always
+RestartSec=10
+Nice=10
+CPUQuota=10%
+MemoryMax=120M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/home/opc/dual-ai-alerts/scalp
+
+[Install]
+WantedBy=multi-user.target

@@ -91,6 +91,11 @@ HOLD_NOTICE_MIN_S = 180.0    # HOLD notices: on a state change only, at most thi
 HOLD_NOTICE_FIRST_S = 30.0   # first HOLD notice no earlier than this after the fill
 RISK_WARN_MARGIN = 0.02      # risk warning when the estimated net is within 2c of the hard stop
 TIME_WARN_S = 30.0           # time warning this long before the registered maximum hold
+# YOUR REAL positions: auto-synced READ-ONLY by kalshi-scalp-account (this process never sees the Kalshi key; it only
+# reads that service's state file). The bot never buys or sells; it only reports.
+ACCOUNT_STATE = "account_state.json"
+ACCOUNT_SERVICE_DOWN_S = 15.0  # the account syncer rewrites its state every ~0.5 s
+REAL_DEFAULTS = {"target": 0.05, "risk_limit": 0.10}   # $ per contract, net of fees; scalp/account.json overrides
 TP_TARGET, TP_STOP, TP_GRID_S = 0.05, 0.10, 15.0
 TP_MODEL_SHA = "89b70a769112219d1b3094533de1145422900ab2567ba40fa72aefdb2bee8b0e"
 TP_LABEL_VERSION = "executed-net-within-horizon-v2"
@@ -267,6 +272,10 @@ class Engine:
         self.hold_notice = {}        # position id -> (state, t)
         self.active_signal = None
         self.stale_since = None
+        self.account = {"health": "NOT_INSTALLED", "open": [], "closed": []}
+        self.account_mtime = None
+        self.real_hold = {}          # cycle id -> (state, t)
+        self.real_stale = {}         # cycle id -> stale episode start
 
     def notify(self, ts, kind, key, text, **kw):
         """Queue a paper notice (never sends; never raises into the trading loop). True if newly queued."""
@@ -910,6 +919,135 @@ class Engine:
                 "DATA RECOVERED", f"Fresh quotes again after {ts - self.stale_since:.0f} s."))
             self.stale_since = None
 
+    # ---------------------------------------------------------------- YOUR REAL positions (auto-synced)
+    def load_account(self, ts, home=None):
+        """Read the read-only syncer's state file (it contains no credentials)."""
+        path = Path(home or HOME) / ACCOUNT_STATE
+        try:
+            mtime = path.stat().st_mtime
+        except OSError:
+            self.account = {"health": "NOT_INSTALLED", "open": [], "closed": [],
+                            "reason": "read-only account sync not running (no state file)"}
+            return self.account
+        if mtime != self.account_mtime:
+            try:
+                self.account = json.loads(path.read_text())
+                self.account_mtime = mtime
+            except (OSError, ValueError):
+                pass
+        if ts - float(self.account.get("updated_at") or 0) > ACCOUNT_SERVICE_DOWN_S:
+            return dict(self.account, health="SERVICE DOWN")
+        return self.account
+
+    def real_limits(self, home=None):
+        cfg = dict(REAL_DEFAULTS)
+        try:
+            raw = json.loads((Path(home or HOME) / "account.json").read_text())
+            for k in cfg:
+                v = sc.num(raw.get(k), 0.0, 1.0)
+                if v is not None:
+                    cfg[k] = v
+        except (OSError, ValueError, AttributeError):
+            pass
+        return cfg
+
+    def assess_real(self, c, ts, limits, health):
+        """CONFIRMED account facts + live executable bid -> estimate + state. Hard limits (risk, time, stale data,
+        account mismatch) always outrank the experimental model; nothing is fabricated when data is missing."""
+        qty, avg, fees, side = c["qty"], c["avg_entry"], c.get("open_entry_fees") or 0.0, c["side"]
+        target, stop = limits["target"], limits["risk_limit"]
+        closes = c.get("market_closes_at")
+        out = dict(c, bid=None, bid_size=None, net_est=None, full_size_bid=None, quote_at=None, fair=None,
+                   seconds_left=None if closes is None else max(0, int(closes - ts)),
+                   target_net=round(target * qty, 4), risk_net=round(-stop * qty, 4))
+        m = self.market
+        if str(c.get("reconciliation", "")).startswith("MISMATCH"):
+            return dict(out, state="CHECK POSITION", level="risk",
+                        reason="account position and fills disagree: " + c["reconciliation"] + "; no assessment")
+        if m is None or c["ticker"] != m["ticker"] or not self.rows or ts >= m["closes"]:
+            if closes is not None and ts >= closes:
+                return dict(out, state="AWAITING SETTLEMENT", reason="market closed; result pending", level="info")
+            return dict(out, state="UNKNOWN", reason="not the market being monitored", level="stale")
+        t = ts - m["opens"]
+        out["seconds_left"] = max(0, int(m["closes"] - ts))
+        if health != "CONNECTED":
+            return dict(out, state="DATA STALE", reason=f"account sync {health}", level="stale")
+        if not self.usable_quote(t):
+            return dict(out, state="DATA STALE", reason="no fresh Kalshi quote (> 10 s)", level="stale")
+        last = self.rows[-1]
+        bid, bsz = last[sc.SIDES[side][2]], last[sc.SIDES[side][3]]
+        out.update(bid=bid, bid_size=bsz, quote_at=iso(m["opens"] + last["quote_t"]))
+        if bid is None or bsz is None or bid <= 0:
+            return dict(out, state="NO BID", reason="no executable bid for this side; value UNKNOWN", level="stale")
+        net = round(qty * (bid - avg) - fees - sc.fee(bid, qty), 4)
+        out.update(net_est=net, full_size_bid=bsz >= qty)
+        left = m["closes"] - ts
+        f = self.features(t, side)
+        fair = None if f is None else f.get("fair")
+        out["fair"] = fair
+        if net <= -stop * qty + 1e-9:
+            state, reason, level = "EXIT WATCH", "hard risk limit reached", "risk"
+        elif t >= sc.LAST_EXIT_S:
+            state, reason, level = "EXIT WATCH", "market closes in under 30 s", "risk"
+        elif net >= target * qty - 1e-9:
+            state, reason, level = "EXIT WATCH", "target reached", "exit"
+        elif left <= 90:
+            state, reason, level = "TIME RUNNING OUT", f"closes in {int(left)} s", "risk"
+        elif net <= -(stop - RISK_WARN_MARGIN) * qty + 1e-9:
+            state, reason, level = "RISK LIMIT APPROACHING", "near the risk limit", "risk"
+        elif net < 0 and fair is not None and fair < bid - 0.05:
+            state, reason, level = "EXIT WATCH", "experimental model: fair value > 5c below bid", "exit"
+        else:
+            state, reason, level = "HOLD", "within limits (experimental)", "hold"
+        if not out["full_size_bid"]:
+            reason += f"; only {bsz:g} shown at the bid"
+        return dict(out, state=state, reason=reason, level=level)
+
+    def real_positions(self, ts, home=None):
+        acct = self.load_account(ts, home)
+        limits = self.real_limits(home)
+        health = acct.get("health")
+        views = []
+        for c in acct.get("open") or []:
+            try:
+                v = self.assess_real(c, ts, limits, health)
+            except Exception as exc:  # noqa: BLE001 - one bad record never stops the paper books
+                self.errors = (self.errors + [f"{iso(ts)} real {type(exc).__name__}: {str(exc)[:80]}"])[-5:]
+                continue
+            views.append(v)
+            self.real_notify(v, ts)
+        keep = ("status", "reason", "policy", "last_ok", "updated_at", "realized_today", "detect_latency_s",
+                "errors", "quarantined", "poll_s")
+        return {"health": health, **{k: acct.get(k) for k in keep}, "limits": limits, "positions": views,
+                "closed": (acct.get("closed") or [])[-10:]}
+
+    def real_notify(self, v, ts):
+        """Alerts for YOUR confirmed position: each (position, state, quantity) at most once; HOLD only on a state
+        change (in profit / below entry), first >= 30 s after the first fill, then at most every 180 s."""
+        cid, qty, state = v["cycle_id"], v["qty"], v["state"]
+        kw = {"book": "account", "ticker": v["ticker"]}
+        if state in ("DATA STALE", "NO BID"):
+            if v["seconds_left"] and cid not in self.real_stale:
+                self.real_stale[cid] = int(ts)
+                self.notify(ts, "REAL_STALE", f"RSTALE|{cid}|{int(ts)}", notify.real_position(v), **kw)
+            return
+        self.real_stale.pop(cid, None)
+        if state == "EXIT WATCH":
+            self.notify(ts, "REAL_EXIT", f"REXIT|{cid}|{v['reason'].split(';')[0]}|{qty:g}",
+                        notify.real_position(v), **kw)
+        elif state in ("RISK LIMIT APPROACHING", "CHECK POSITION"):
+            self.notify(ts, "REAL_RISK", f"RRISK|{cid}|{state}|{qty:g}", notify.real_position(v), **kw)
+        elif state == "TIME RUNNING OUT":
+            self.notify(ts, "REAL_TIME", f"RTIME|{cid}", notify.real_position(v), **kw)
+        elif state == "HOLD" and v["net_est"] is not None:
+            bucket = "IN PROFIT" if v["net_est"] > 0 else "BELOW ENTRY"
+            prev = self.real_hold.get(cid)
+            if ts - float(v.get("opened_at") or ts) < HOLD_NOTICE_FIRST_S or (
+                    prev and (prev[0] == bucket or ts - prev[1] < HOLD_NOTICE_MIN_S)):
+                return
+            self.real_hold[cid] = (bucket, ts)
+            self.notify(ts, "REAL_HOLD", f"RHOLD|{cid}|{bucket}|{int(ts)}", notify.real_position(v), **kw)
+
     def preview(self, ts, text, dedupe=None):
         if dedupe is not None:
             if dedupe in getattr(self, "_seen", set()):
@@ -1396,6 +1534,10 @@ def main():
             except sqlite3.Error:
                 recent = []
             alive = ts - engine.last_ok <= INACTIVE_S
+            try:
+                engine.state["account"] = engine.real_positions(ts)
+            except Exception as exc:  # noqa: BLE001
+                engine.errors = (engine.errors + [f"{iso(ts)} account {type(exc).__name__}"])[-5:]
             engine.state.update({
                 "generated_at": iso(ts), "mode": "PAPER / SHADOW", "live_trading": "DISABLED - manual trading only",
                 "telegram": tg, "notices": recent, "active_signal": engine.active_signal,

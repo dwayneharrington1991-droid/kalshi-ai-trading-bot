@@ -234,6 +234,16 @@ def test_no_spike_is_counted_after_its_deadline(tmp_path):
     assert out["spike"] is None and out["best_net"] is None
 
 
+def test_duplicate_out_of_order_and_future_book_receipts_dont_pollute_history(tmp_path):
+    e = engine(tmp_path)
+    e.add_row(OPEN + 100, quote(.48, .50), 100000, OPEN + 99)
+    e.add_row(OPEN + 100, quote(.80, .82), 100100, OPEN + 99)
+    e.add_row(OPEN + 99, quote(.80, .82), 100100, OPEN + 98)
+    e.add_row(OPEN + 101, quote(.80, .82), 100100, OPEN + 100, quote_received_at=OPEN + 102)
+    assert e.times == [100.0]
+    assert e.rows[0]["ub"] == .48
+
+
 def test_market_orders_do_not_reuse_pre_latency_or_insufficient_depth_quotes(tmp_path):
     e = engine(tmp_path)
     pending = ("S1_DV_EDGE", "UP", 100, .55, 1)

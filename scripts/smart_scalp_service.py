@@ -237,6 +237,9 @@ class Engine:
     def add_row(self, ts, quote, ref, ref_ts, *, quote_received_at=None):
         t = ts - self.market["opens"]
         quote_received_at = ts if quote_received_at is None else quote_received_at
+        if (not self.market["opens"] <= quote_received_at <= ts < self.market["closes"]
+                or (self.times and t <= self.times[-1])):
+            return False
         ref_age = ts - ref_ts if ref_ts is not None else None
         row = {"t": t, "engine": None, "quote_age": ts - quote_received_at,
                "quote_t": quote_received_at - self.market["opens"],
@@ -246,6 +249,7 @@ class Engine:
                "depth": {"up": quote.get("up_bid_depth5"), "down": quote.get("down_bid_depth5")}}
         self.rows.append(row)
         self.times.append(row["t"])
+        return True
 
     # ---------------------------------------------------------------- decisions
     def features(self, t, side, *, basis_sigma=None):
@@ -890,10 +894,13 @@ def main():
                 ref_ts = datetime.fromisoformat(tk["time"].replace("Z", "+00:00")).timestamp() if tk.get("time") else None
                 ts = now_ts()
                 with engine.lock:
-                    if ts < engine.market["closes"]:
-                        engine.add_row(ts, q, ref, ref_ts, quote_received_at=quote_received_at)
-                    view = engine.step(ts)
-                engine.last_ok = ts
+                    if ts >= engine.market["closes"]:
+                        view = engine.step(ts)
+                    elif engine.add_row(ts, q, ref, ref_ts, quote_received_at=quote_received_at):
+                        view = engine.step(ts)
+                        engine.last_ok = ts
+                    else:
+                        view = {"status": "INSUFFICIENT DATA", "note": "out-of-order or invalid receipt time"}
             else:
                 view = {"status": "INSUFFICIENT DATA", "note": "no live KXBTC15M market found"}
         except Exception as exc:  # noqa: BLE001 - a failed read is recorded; the page shows SYSTEM INACTIVE

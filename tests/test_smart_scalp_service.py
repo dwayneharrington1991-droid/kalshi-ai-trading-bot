@@ -581,3 +581,111 @@ def test_performance_never_mixes_strategy_versions(tmp_path):
     old = books["S1_DV_EDGE [old provisional-2026-11-29]"]
     assert old["closed"] == 1 and old["net"] == pytest.approx(-0.5)
     assert ss.performance(e.ledger)["overall_rule_books"]["completed"] == 1
+
+
+def _tp_model():
+    feats = ["ask"]
+    m = {"features": feats, "mu": [0.5], "sd": [0.1], "coef": [1.0, 0.0], "intercept": -1.0, "train_base_rate": 0.25}
+    return {"models": {h: dict(m) for h in ss.TP_HORIZONS}}
+
+
+def test_scalp2p_predicts_on_grid_once_and_labels_causally(tmp_path):
+    e = engine(tmp_path)
+    e.tp_model, e.tp_sha = _tp_model(), "test"
+    # quotes: UP ask 0.50 until t=40, then UP bid jumps to 0.62 (net +0.08 >= +0.05 target) at t=50
+    feed(e, 0, 120, lambda t: 0.48 if t < 50 else 0.62, lambda t: 100000 + (t % 20) * 3)
+    preds = e.ledger.db.execute("SELECT id, side, detail FROM events WHERE kind='TARGET_PREDICTION'").fetchall()
+    grids = sorted({(json.loads(d)["grid_t"], s_) for _, s_, d in preds})
+    assert [g for g, s_ in grids if s_ == "UP"] == [15.0, 30.0, 45.0, 60.0, 75.0, 90.0, 105.0, 120.0]
+    out = {json.loads(d)["prediction_id"]: json.loads(d) for (d,) in
+           e.ledger.db.execute("SELECT detail FROM events WHERE kind='TARGET_PREDICTION_OUTCOME'")}
+    up15 = next(i for i, s_, d in preds if s_ == "UP" and json.loads(d)["grid_t"] == 15.0)
+    assert out[up15]["status"] == "labelled" and out[up15]["hits"]["30"] is False   # t=17 fill, 30 s deadline at 47
+    assert out[up15]["hits"]["60"] is True                                         # +8c net at t=50 within 60 s
+    m = ss.tp_metrics(e.ledger)
+    assert m["predictions"] == len(preds) and m["horizons"]["60"]["labelled"] >= 1
+    assert sum(m["by_status"].values()) + m["awaiting_label"] == m["predictions"]
+
+
+def test_scalp2p_unfilled_and_restart_are_counted_not_dropped(tmp_path):
+    e = engine(tmp_path)
+    e.tp_model, e.tp_sha = _tp_model(), "test"
+    feed(e, 0, 16, lambda t: 0.48, lambda t: 100000 + (t % 20) * 3)       # predictions at t=15
+    feed(e, 18, 18, lambda t: 0.55, lambda t: 100000)                     # ask jumps to 0.57 > 0.50 -> unfilled
+    st = [json.loads(d)["status"] for (d,) in e.ledger.db.execute(
+        "SELECT detail FROM events WHERE kind='TARGET_PREDICTION_OUTCOME'")]
+    assert st.count("unfilled") >= 1
+    feed(e, 20, 31, lambda t: 0.48, lambda t: 100000 + (t % 20) * 3)       # new predictions at t=30, then restart
+    e2 = ss.Engine(e.ledger)
+    e2.restore(OPEN + 32)
+    m = ss.tp_metrics(e.ledger)
+    assert m["awaiting_label"] == 0 and m["by_status"].get("unscored_restart", 0) >= 1
+    e2.tp_model, e2.tp_sha = _tp_model(), "test"
+    e2.new_market(e.market, OPEN + 32)
+    feed(e2, 32, 34, lambda _: .48, lambda _: 100000)
+    assert ss.tp_metrics(e.ledger)["predictions"] == m["predictions"]
+
+
+def test_scalp2p_target_trigger_does_not_count_when_the_sell_price_collapses(tmp_path):
+    e = engine(tmp_path)
+    e.tp_model, e.tp_sha = _tp_model(), "test"
+    feed(e, 0, 80, lambda t: .70 if t == 24 else .49 if t > 24 else .48, lambda _: 100000)
+    pid = next(i for i, d in e.ledger.db.execute(
+        "SELECT id, detail FROM events WHERE kind='TARGET_PREDICTION' AND side='UP'")
+        if json.loads(d)["grid_t"] == 15)
+    out = next(json.loads(d) for (d,) in e.ledger.db.execute(
+        "SELECT detail FROM events WHERE kind='TARGET_PREDICTION_OUTCOME'") if json.loads(d)["prediction_id"] == pid)
+    assert out["hits"] == dict.fromkeys(ss.TP_HORIZONS, False)
+    assert out["label_version"] == ss.TP_LABEL_VERSION
+
+
+def test_scalp2p_rejects_unpinned_models_and_duplicate_labels(tmp_path):
+    bad_model = tmp_path / "model.json"
+    bad_model.write_text(json.dumps(_tp_model()))
+    assert ss.load_tp_model(bad_model) == (None, None)
+    ledger = ss.Ledger(tmp_path / "ledger.sqlite3")
+    version = ss.TP_LABEL_VERSION
+    ledger.add(OPEN, "TARGET_PREDICTION", "SCALP2P", "OLD", "UP", p={"30": .9})
+    pid = ledger.add(OPEN, "TARGET_PREDICTION", "SCALP2P", "NEW", "UP", p={"30": .6}, label_version=version)
+    for ticker in ("NOT-NEW", "NEW", "NEW"):
+        ledger.add(OPEN + 2, "TARGET_PREDICTION_OUTCOME", "SCALP2P", ticker, "UP", prediction_id=pid,
+                   status="labelled", filled=True, hits={"30": True}, label_version=version)
+    scores = ss.tp_metrics(ledger)
+    assert scores["predictions"] == 1 and scores["awaiting_label"] == 0 and scores["duplicate_outcomes"] == 1
+    assert scores["other_label_version_predictions"] == 1 and scores["horizons"]["30"]["labelled"] == 1
+
+
+def test_tp_metrics_auc_and_brier():
+    import tempfile
+    led = ss.Ledger(Path(tempfile.mkdtemp()) / "l.sqlite3")
+    for p_, hit in ((0.9, True), (0.8, True), (0.3, False), (0.2, False), (0.7, False)):
+        i = led.add(OPEN, "TARGET_PREDICTION", "SCALP2P", "M", "UP", p={"30": p_}, train_base_rate={"30": 0.4})
+        led.add(OPEN, "TARGET_PREDICTION_OUTCOME", "SCALP2P", "M", "UP", prediction_id=i, status="labelled",
+                filled=True, hits={"30": hit})
+    h = ss.tp_metrics(led)["horizons"]["30"]
+    assert h["labelled"] == 5 and h["auc"] == pytest.approx(1.0)
+    assert h["brier"] == pytest.approx((0.01 + 0.04 + 0.09 + 0.04 + 0.49) / 5)
+    assert h["brier_train_base_rate"] == pytest.approx((0.36 + 0.36 + 0.16 + 0.16 + 0.16) / 5)
+    assert sum(b["n"] for b in h["calibration_deciles"]) == 5
+    assert h["meets_study_minimum"] is False
+
+
+def test_manual_buy_records_actual_fill_time_inside_the_market(tmp_path):
+    e = engine(tmp_path)
+    feed(e, 0, 150, lambda t: 0.48, lambda t: 100000 + (t % 20) * 3)
+    iso_fill = ss.iso(OPEN + 100)
+    pid = e.manual_buy({"side": "UP", "price": 0.5, "qty": 2, "filled_at": iso_fill}, OPEN + 150)
+    d = json.loads(e.ledger.db.execute("SELECT detail FROM events WHERE id=?", (pid,)).fetchone()[0])
+    assert d["filled_at"] == iso_fill and d["opened_t"] == pytest.approx(100) and e.positions[pid].opened_t == 100
+    with pytest.raises(ValueError):
+        e.manual_buy({"side": "UP", "price": 0.5, "qty": 1, "filled_at": ss.iso(OPEN + 200)}, OPEN + 150)   # future
+    with pytest.raises(ValueError):
+        e.manual_buy({"side": "UP", "price": 0.5, "qty": 1, "filled_at": ss.iso(OPEN - 60)}, OPEN + 150)    # before open
+    with pytest.raises(ValueError):
+        e.manual_buy({"side": "UP", "price": 0.5, "qty": 1, "filled_at": "noon"}, OPEN + 150)
+
+
+def test_status_exposes_quote_age(tmp_path):
+    e = engine(tmp_path)
+    v = feed(e, 0, 20, lambda t: 0.48, lambda t: 100000)[-1]
+    assert v["quote_age_s"] is not None and 0 <= v["quote_age_s"] <= 1

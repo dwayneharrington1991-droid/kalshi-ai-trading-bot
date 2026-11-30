@@ -18,6 +18,7 @@ input,select,button{font:inherit;min-height:44px;border-radius:8px;border:1px so
 button{background:#1a2c40;cursor:pointer;max-width:none}#msg{font-size:13px;color:var(--amber)}
 </style></head><body><main>
 <div class="banner">PAPER / SHADOW MODE · no orders are placed · Telegram messages below are previews and are NOT sent · strategies are provisional and not validated</div>
+<div id="stale" class="banner" style="color:#fff;background:#7f1d1d;border-color:#f85149" hidden>DATA NOT CURRENT — do not act on any recommendation until the feed recovers</div>
 <div id="health" class="lbl">checking…</div><div id="valid" class="banner" style="color:#91a5be;border-color:#263448;background:#0b1420"></div>
 <section class="card"><div class="row"><div><div class="lbl">PAPER NET P&amp;L (rule books, after fees)</div><div id="ovnet" class="big">—</div></div><div><div class="lbl">COMPLETED SCALPS</div><div id="ovn" class="big">—</div></div><div><div class="lbl">PROFITABLE</div><div id="ovwin" class="big">—</div></div><div><div class="lbl">vs NON-AI CONTROL (net/trade)</div><div id="ovctl" class="big">—</div></div></div></section>
 <section class="card"><div class="lbl">CURRENT MARKET</div><div id="market" class="big">—</div>
@@ -30,11 +31,13 @@ button{background:#1a2c40;cursor:pointer;max-width:none}#msg{font-size:13px;colo
 <label>Fill price ¢<input name="price" type="number" min="1" max="99" step="1" required></label>
 <label>Contracts<input name="qty" type="number" min="1" step="1" value="1" required></label>
 <label>Risk limit ¢<input name="risk" type="number" min="1" max="99" step="1" value="10"></label>
+<label>Fill time UTC (optional)<input name="filled_at" type="time" step="1"></label>
 <button>I BOUGHT — track it</button></form><div id="msg"></div></section>
 <section class="card"><div class="lbl">FINAL 5-MINUTE OUTLOOK &amp; ALERT PREVIEWS (not sent)</div><div id="previews"></div></section>
 <section class="card"><div class="lbl">THEORETICAL SIGNALS</div><div class="scroll"><table id="score"></table></div>
 <div class="lbl" style="margin-top:6px">A spike assumes entry at the signal ask. It measures whether a later bid within 120 s implied at least +3¢ after modeled fees.</div></section>
 <section class="card"><div class="lbl">CONFIRMED MANUAL FILLS</div><div id="manualper">No confirmed exits.</div></section>
+<section class="card"><div class="lbl">TARGET-HIT PREDICTION ACCURACY (SCALP2-P, frozen model, prospective; measurement only — not a trading signal)</div><div class="scroll"><table id="tp"></table></div><div id="tpn" class="lbl"></div></section>
 <section class="card"><div class="lbl">PAPER DETAIL</div><div class="scroll"><table id="perf"></table></div>
 <div id="f5" class="lbl" style="margin-top:8px"></div>
 <div class="lbl" style="margin-top:10px">BY ENTRY PRICE BAND (closed trades)</div><div class="scroll"><table id="bands"></table></div></section>
@@ -43,7 +46,7 @@ button{background:#1a2c40;cursor:pointer;max-width:none}#msg{font-size:13px;colo
 const base=location.pathname.replace(/\/$/,'');const $=id=>document.getElementById(id);
 const c=p=>p==null?'—':Math.round(p*100)+'¢';const m=x=>x==null?'—':(x>=0?'+':'-')+'$'+Math.abs(x).toFixed(2);
 async function post(path,body){const r=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
-$('buy').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);try{const j=await post('/api/manual/buy',{side:f.get('side'),price:+f.get('price')/100,qty:+f.get('qty'),risk_limit:+f.get('risk')/100});$('msg').textContent='Recorded position #'+j.id+' (no order placed).';load()}catch(err){$('msg').textContent='Not recorded: '+err.message}};
+$('buy').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);try{const j=await post('/api/manual/buy',{side:f.get('side'),price:+f.get('price')/100,qty:+f.get('qty'),risk_limit:+f.get('risk')/100,filled_at:f.get('filled_at')||null});$('msg').textContent='Recorded position #'+j.id+' (no order placed).';load()}catch(err){$('msg').textContent='Not recorded: '+err.message}};
 async function sell(id){const p=prompt('Your actual SELL fill price in cents?');if(p==null)return;try{const j=await post('/api/manual/sell',{id:id,price:+p/100});$('msg').textContent='Closed #'+id+' net after fees '+m(j.net_after_fees);load()}catch(err){$('msg').textContent='Not recorded: '+err.message}}
 window.sell=sell;
 async function load(){let s;try{s=await (await fetch(base+'/api/status',{cache:'no-store'})).json()}catch(e){$('action').textContent='SYSTEM INACTIVE';$('action').className='dead';return}
@@ -61,6 +64,10 @@ $('manual').innerHTML=man.length?man.map(p=>{const a=ass[p.id]||{};return `<pre>
 $('previews').innerHTML=(s.previews||[]).slice().reverse().map(p=>`<pre>${p.at.slice(11,19)} UTC\n${p.text.replace(/</g,'&lt;')}</pre>`).join('')||'None yet.';
 const perf=s.performance||{};const S=perf.scoreboards||{};const P=S.paper||{};const O=perf.overall_rule_books||{};
 $('health').textContent=`Updated ${s.generated_at?s.generated_at.slice(11,19):'—'} UTC · Kalshi quote age ${Number.isFinite(age)?age.toFixed(1)+' s':'—'} · version ${s.strategy_version||'—'}`;
+ $('stale').hidden=Number.isFinite(age)&&age<=10;
+const T=(s.performance||{}).target_hit_prediction||{};const H=T.horizons||{};const f3=x=>x==null?'—':x.toFixed(3);
+$('tp').innerHTML='<tr><th>Horizon</th><th>Labelled</th><th>Observed hit</th><th>Mean predicted</th><th>Brier</th><th>Brier (base rate)</th><th>AUC</th></tr>'+Object.entries(H).map(([h,v])=>`<tr><td>${h} s</td><td>${v.labelled}</td><td>${v.observed_hit_rate==null?'—':Math.round(v.observed_hit_rate*100)+'%'}</td><td>${v.mean_predicted==null?'—':Math.round(v.mean_predicted*100)+'%'}</td><td>${f3(v.brier)}</td><td>${f3(v.brier_train_base_rate)}</td><td>${f3(v.auc)}</td></tr>`).join('');
+$('tpn').textContent=`${T.predictions??0} predictions · ${T.awaiting_label??0} awaiting label · `+Object.entries(T.by_status||{}).map(([k2,v])=>k2+' '+v).join(' · ')
 $('valid').textContent='RESEARCH STATUS: '+((s.validation||{}).label||'—');
 $('ovnet').textContent=m(O.net);$('ovn').textContent=O.completed??'—';$('ovwin').textContent=O.win_rate==null?'—':Math.round(O.win_rate*100)+'%';
 const pc=x=>x==null?'—':Math.round(x*100)+'%';const cc=x=>x==null?'—':(x>=0?'+':'')+(x*100).toFixed(1)+'¢';

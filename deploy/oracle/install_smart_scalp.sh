@@ -22,6 +22,7 @@ mkdir -p "$new/scripts"
 for f in smart_scalp_service.py smart_scalp_page.html research_scalp.py scalp_alert_preview.py; do
   git -C "$REPO" show "$SHA:scripts/$f" > "$new/scripts/$f"
 done
+git -C "$REPO" show "$SHA:research_artifacts/scalp2/logistic_target_hit.json" > "$new/scripts/logistic_target_hit.json"
 echo "$SHA" > "$new/INSTALLED_COMMIT"
 /home/opc/kalshi-ai-trading-bot/.venv/bin/python -P -c "import sys; sys.path.insert(0, '$new/scripts'); import smart_scalp_service" \
   || { echo "REFUSED: import check failed"; mv "$new" "$new.failed"; exit 4; }

@@ -98,10 +98,11 @@ def main():
     ap.add_argument("--paths", required=True)
     ap.add_argument("--selection", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--human-delays", action="store_true",
-                    help="separate research sensitivity for 3, 5, 10 and 15 seconds on entry and exit")
+    ap.add_argument("--latencies", default="2,5,10", help="entry and exit delays in seconds")
     a = ap.parse_args()
-    latencies = HUMAN_LATENCIES if a.human_delays else LATENCIES
+    latencies = tuple(float(x) for x in a.latencies.split(","))
+    if len(set(latencies)) != len(latencies) or not all(0 < x <= 60 for x in latencies):
+        ap.error("latencies must be distinct positive delays of at most 60 seconds")
     test_first = json.load(open(a.selection))["test_first_open"]
     train_t, val_t, _ = s2.dev_markets(a.paths, test_first)
     # model for the TOP-DECILE signal set (train only)
@@ -152,11 +153,12 @@ def main():
                     res0 = res + sc.fee(fl[1], 1, mk.fm) if res is not None and en == "rest_bid" else None
                     for sset in ("ALL", "TOP_DECILE") if (m["ticker"], d, side) in top else ("ALL",):
                         g = agg.setdefault((sset, lat, en), {"n": 0, "opp": 0, "opp_f": 0, "non_f": 0, "per": {},
-                                                             "per0": {}, "wins": 0, "filled": 0, "resolved": 0})
+                                                             "per0": {}, "wins": 0, "filled": 0, "resolved": 0, "det": 0.0})
                         g["n"] += 1
                         g["opp"] += opp
                         if fl is not None:
                             g["filled"] += 1
+                            g["det"] += fl[1] - f["ask"]
                             g["opp_f" if opp else "non_f"] += 1
                         if res is not None:
                             g["resolved"] += 1
@@ -178,7 +180,8 @@ def main():
                "net_per_resolved_fill": mean, "ci95": ci, "win_rate": g["wins"] / g["resolved"] if g["resolved"] else None,
                "net_per_signal": sum(net for net, _ in g["per"].values()) / g["n"] if g["resolved"] == g["filled"] else None,
                "positive_net_screen_only": bool(en != "rest_bid" and g["resolved"] == g["filled"]
-                                                and ci[0] is not None and ci[0] > 0)}
+                                                and ci[0] is not None and ci[0] > 0),
+               "mean_price_change_fill_minus_decision_ask": g["det"] / g["filled"] if g["filled"] else None}
         if en == "rest_bid":
             m0, c0 = s2.boot_ci(list(g["per0"].values()))
             row["zero_entry_fee_sensitivity_UNVERIFIED_FEE"] = {"net_per_filled_trade": m0, "ci95": c0}

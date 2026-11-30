@@ -21,6 +21,7 @@ import sqlite3
 import sys
 import threading
 import time
+from bisect import bisect_left
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -75,6 +76,34 @@ LEGACY_POLICIES = {"provisional-2026-11-29": {"S1_DV_EDGE": ("grid", 0.05, 0.10,
                                               "S3_CHEAP_REVERSAL": ("grid", 0.10, 0.10, 120),
                                               "S0_CONTROL": ("grid", 0.05, 0.10, 120)}}   # any of these firing shows a paper BUY on the page
 STRATEGY_VERSION = "scalp1-frozen-dev-19cd3361"
+TP_MODEL_PATH = Path(__file__).resolve().parent / "logistic_target_hit.json"   # SCALP2-P frozen predictor
+TP_HORIZONS = ("30", "60", "120", "240")
+TP_TARGET, TP_STOP, TP_GRID_S = 0.05, 0.10, 15.0
+TP_MODEL_SHA = "89b70a769112219d1b3094533de1145422900ab2567ba40fa72aefdb2bee8b0e"
+TP_LABEL_VERSION = "executed-net-within-horizon-v2"
+
+
+def load_tp_model(path=TP_MODEL_PATH):
+    """Frozen SCALP2 logistic target-hit models (TRAIN-only fit). Returns (models, sha256) or (None, None)."""
+    import hashlib
+    try:
+        raw = Path(path).read_bytes()
+        digest = hashlib.sha256(raw).hexdigest()
+        return (json.loads(raw), digest) if digest == TP_MODEL_SHA else (None, None)
+    except (OSError, ValueError):
+        return None, None
+
+
+def tp_predict(model, x):
+    """Same transform as research_scalp2_export.predict (standardise, missing -> 0 + indicator)."""
+    z = model["intercept"]
+    n = len(model["features"])
+    for i in range(n):
+        v = x[i]
+        miss = v is None or (isinstance(v, float) and not math.isfinite(v))
+        z += model["coef"][i] * ((0.0 if miss else float(v)) - model["mu"][i]) / model["sd"][i]
+        z += model["coef"][n + i] * (1.0 if miss else 0.0)
+    return 1.0 / (1.0 + math.exp(-max(-35.0, min(35.0, z))))
 EXECUTION_VERSION = "causal-quotes-v2"
 
 
@@ -216,6 +245,9 @@ class Engine:
         self.final5_done = set()
         self.spike_watch = []        # [book, ticker, side, ask, t0, best_net, signal_event_id]
         self.spike_coverage = {}
+        self.tp_model, self.tp_sha = load_tp_model()
+        self.tp_watch = []           # SCALP2-P predictions awaiting a causal label
+        self.tp_done = set()         # (ticker, grid index)
         self.last_ok = 0.0
         self.errors = []
 
@@ -228,6 +260,7 @@ class Engine:
                             version=STRATEGY_VERSION, execution_version=EXECUTION_VERSION)
         self.market, self.rows, self.times = m, [], []
         self.pending_entries = []
+        self.tp_done = {key for key in self.tp_done if key[0] == m["ticker"]}
         self.last_entry = {key: value for key, value in self.last_entry.items() if key[1] == m["ticker"]}
         self.session = {key: value for key, value in self.session.items() if key[1] == m["ticker"]}
         seen = ts - m["opens"]
@@ -261,6 +294,114 @@ class Engine:
     def usable_quote(self, t, not_before=0):
         quote_t = self.rows[-1]["quote_t"]
         return not_before <= quote_t <= t <= quote_t + sc.MAX_QUOTE_AGE_S
+
+    def live_extra(self, t, side):
+        def at(tt):
+            i = sc.last_at_or_before(self.times, tt)
+            return self.rows[i] if i >= 0 else None
+
+        def mid(r):
+            if r is None:
+                return None
+            a, b = r[sc.SIDES[side][0]], r[sc.SIDES[side][2]]
+            return None if a is None or b is None else (a + b) / 2
+        now = at(t)
+        m_now = mid(now)
+        out = {}
+        for lb in (5, 15, 60):
+            m = mid(at(t - lb))
+            out[f"cmom{lb}"] = None if m is None or m_now is None else m_now - m
+        r5 = at(t - 5)
+        a_now = now[sc.SIDES[side][0]] if now else None
+        a5 = r5[sc.SIDES[side][0]] if r5 else None
+        out["ask_chg5"] = None if a_now is None or a5 is None else a_now - a5
+        out["secs_left"] = 900 - t
+        return out
+
+    def tp_step(self, ts, t, feats):
+        """SCALP2-P: predict at each 15 s grid point (within 5 s of it), then label causally on fresh quotes."""
+        m, last = self.market, self.rows[-1]
+        k = int(t // TP_GRID_S)
+        if (self.tp_model and 1 <= k <= int(sc.LAST_DECISION_S // TP_GRID_S) and t - k * TP_GRID_S <= 5.0
+                and (m["ticker"], k) not in self.tp_done and self.usable_quote(t)):
+            self.tp_done.add((m["ticker"], k))
+            for side in sc.SIDES:
+                f = feats.get(side)
+                if f is None or f.get("ask") is None:
+                    continue
+                d = {**f, **self.live_extra(t, side)}
+                ps = {}
+                for h in TP_HORIZONS:
+                    mdl = self.tp_model["models"][h]
+                    ps[h] = round(tp_predict(mdl, [d.get(name) for name in mdl["features"]]), 5)
+                pid = self.ledger.add(ts, "TARGET_PREDICTION", "SCALP2P", m["ticker"], side, 1, f["ask"],
+                                      grid_t=k * TP_GRID_S, t=t, p=ps, model_sha256=self.tp_sha,
+                                      label_version=TP_LABEL_VERSION,
+                                      execution_version=EXECUTION_VERSION)
+                self.tp_watch.append({"id": pid, "ticker": m["ticker"], "side": side, "ask": f["ask"], "t": t,
+                                      "fill": None, "fill_t": None, "res": dict.fromkeys(TP_HORIZONS),
+                                      "last_bid_t": None, "arrival": {}, "finished": set()})
+        keep = []
+        for w in self.tp_watch:
+            done = None
+            if w["ticker"] != m["ticker"]:
+                done = "rollover"
+            else:
+                ask_k, size_k = sc.SIDES[w["side"]][0], sc.SIDES[w["side"]][1]
+                bid_k, bsz_k = sc.SIDES[w["side"]][2], sc.SIDES[w["side"]][3]
+                arrival = w["t"] + sc.LATENCY_S
+                if w["fill"] is None:
+                    if t > arrival + sc.FILL_WINDOW_S:
+                        done = "entry_unobserved"
+                    elif self.usable_quote(t, arrival) and last[ask_k] is not None and last[size_k] is not None:
+                        a = last[ask_k]
+                        if 0 < a <= w["ask"] + 1e-9 and a < 1 and last[size_k] >= 1:
+                            w["fill"], w["fill_t"] = a, last["quote_t"]
+                            w["last_bid_t"] = w["fill_t"]
+                        else:
+                            done = "unfilled"
+                else:
+                    done = self.tp_exit_step(w, t, last[bid_k], last[bsz_k])
+            if done is None:
+                keep.append(w)
+                continue
+            self.ledger.add(ts, "TARGET_PREDICTION_OUTCOME", "SCALP2P", w["ticker"], w["side"], 1, w["fill"],
+                            prediction_id=w["id"], status=done, filled=w["fill"] is not None if done != "rollover"
+                            or w["fill"] is not None else None,
+                            hits=w["res"], label_version=TP_LABEL_VERSION, execution_version=EXECUTION_VERSION)
+        self.tp_watch = keep
+
+    def tp_exit_step(self, watch, t, bid, size):
+        quote_t = self.rows[-1]["quote_t"]
+        last_bid_t = watch["last_bid_t"]
+        observed = (self.usable_quote(t) and last_bid_t < quote_t and bid is not None and 0 < bid < 1
+                    and size is not None)
+        net = sc.exit_net(bid, watch["fill"], 1.0) if observed and size >= 1 else None
+        for horizon in TP_HORIZONS:
+            if horizon in watch["finished"]:
+                continue
+            deadline = min(watch["fill_t"] + float(horizon), sc.LAST_EXIT_S)
+            arrival = watch["arrival"].get(horizon)
+            if t > deadline and not (observed and quote_t <= deadline):
+                if arrival is None and deadline - last_bid_t <= STALE_S:
+                    watch["res"][horizon] = False
+                watch["finished"].add(horizon)
+            elif t - last_bid_t > STALE_S:
+                watch["finished"].add(horizon)
+            elif net is not None and quote_t <= deadline:
+                if arrival is not None and quote_t >= arrival:
+                    watch["res"][horizon] = net >= TP_TARGET - 1e-9
+                    watch["finished"].add(horizon)
+                elif arrival is None and net >= TP_TARGET - 1e-9:
+                    watch["arrival"][horizon] = t + sc.LATENCY_S
+                elif arrival is None and net <= -TP_STOP + 1e-9:
+                    watch["res"][horizon] = False
+                    watch["finished"].add(horizon)
+        if observed:
+            watch["last_bid_t"] = quote_t
+        if len(watch["finished"]) == len(TP_HORIZONS):
+            return "labelled" if all(v is not None for v in watch["res"].values()) else "unscored_exit"
+        return None
 
     def fires(self, name, f, t):
         if f is None or f.get("ask") is None:
@@ -297,6 +438,11 @@ class Engine:
         basis_sigma = sc.basis_and_sigma(self.rows, self.times, t) if self.usable_quote(t) else None
         feats = {side: self.features(t, side, basis_sigma=basis_sigma) for side in sc.SIDES}
         out["fair_up"] = feats["UP"]["fair"] if feats["UP"] else None
+        out["quote_age_s"] = round(t - last["quote_t"], 1) if last.get("quote_t") is not None else None
+        try:
+            self.tp_step(ts, t, feats)
+        except Exception as exc:  # noqa: BLE001 - measurement must never stop the paper books
+            self.errors = (self.errors + [f"{iso(ts)} SCALP2-P {type(exc).__name__}: {str(exc)[:100]}"])[-5:]
         # 1) pending entries: fill on the first quote >= decision + latency, at ask <= limit with size
         still = []
         for book, side, decided, limit, qty in self.pending_entries:
@@ -550,6 +696,8 @@ class Engine:
                 policy = tuple(d.get("exit_policy") or LEGACY_POLICIES.get(d.get("version"), {}).get(book)
                                or STRATEGIES.get(book, {}).get("exit") or ("grid", 0.05, 0.10, 120))
                 opened_t = (d.get("decided_t") or 0.0) + (d.get("fill_delay") or 0.0)
+            if manual and isinstance(d.get("filled_at"), str):
+                t_ = datetime.fromisoformat(d["filled_at"]).timestamp()
             self.positions[pid] = Position(pid, "manual" if manual else book, ticker, side, price, qty, opened_t, t_,
                                            policy, manual=manual)
             self.positions[pid].version = d.get("version", LEGACY_VERSION)
@@ -589,6 +737,20 @@ class Engine:
                                 reason="restart before a fill (pending entry void)",
                                 version=json.loads(detail or "{}").get("version", LEGACY_VERSION))
                 interrupted_fill += 1
+        with self.ledger.lock:
+            labelled = {json.loads(d or "{}").get("prediction_id") for (d,) in self.ledger.db.execute(
+                "SELECT detail FROM events WHERE kind='TARGET_PREDICTION_OUTCOME'")}
+            preds = self.ledger.db.execute(
+                "SELECT id, ticker, side, detail FROM events WHERE kind='TARGET_PREDICTION'").fetchall()
+        for pid_, tk_, side_, detail in preds:
+            pred = json.loads(detail or "{}")
+            grid_t = sc.num(pred.get("grid_t"), TP_GRID_S, sc.LAST_DECISION_S)
+            if grid_t is not None and grid_t % TP_GRID_S == 0:
+                self.tp_done.add((tk_, int(grid_t // TP_GRID_S)))
+            if pid_ not in labelled:
+                self.ledger.add(ts, "TARGET_PREDICTION_OUTCOME", "SCALP2P", tk_, side_, prediction_id=pid_,
+                                status="unscored_restart", filled=None, hits={}, execution_version=EXECUTION_VERSION,
+                                label_version=pred.get("label_version"))
         self.ledger.add(ts, "RESTART", "system", restored_positions=restored, unscored_signals=interrupted_spike,
                         voided_pending_entries=interrupted_fill,
                         note="open positions rebuilt from the ledger; pending (unfilled) entries are void")
@@ -653,26 +815,50 @@ class Engine:
         ticker = data.get("ticker") or self.market["ticker"]
         if ticker != self.market["ticker"] or not self.market["opens"] <= ts < self.market["closes"]:
             raise ValueError("ticker is not the live market")
+        filled_at = ts
+        if data.get("filled_at") not in (None, ""):
+            raw = str(data["filled_at"]).strip()
+            try:
+                if "T" in raw or "-" in raw:
+                    parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+                    if parsed.utcoffset() is None:
+                        raise ValueError("ISO-8601 fill time needs a UTC offset")
+                    filled_at = parsed.timestamp()
+                else:
+                    hms = [int(x) for x in raw.split(":")]
+                    if len(hms) not in (2, 3):
+                        raise ValueError("invalid UTC time")
+                    day = datetime.fromtimestamp(ts, timezone.utc).replace(hour=hms[0], minute=hms[1],
+                                                                           second=hms[2] if len(hms) > 2 else 0,
+                                                                           microsecond=0)
+                    filled_at = day.timestamp()
+            except (ValueError, IndexError, TypeError):
+                raise ValueError("fill time must be HH:MM[:SS] UTC or ISO-8601")
+            if not self.market["opens"] <= filled_at <= ts:
+                raise ValueError("fill time must be inside the live market and not in the future")
         stop = sc.num(data.get("risk_limit", 0.10), 0, 1)
         target = sc.num(data.get("target", 0.05), 0, 1)
         if stop is None or target is None:
             raise ValueError("risk_limit and target must be finite dollar amounts between 0 and 1")
         pid = self.ledger.add(ts, "MANUAL_BUY_CONFIRMED", "manual", ticker, side, qty, price, sc.fee(price, qty),
                               note="recorded from your confirmation; no order was placed by this system",
-                              risk_limit=stop, target=target, opened_t=ts - self.market["opens"])
-        t = ts - self.market["opens"]
-        self.positions[pid] = Position(pid, "manual", ticker, side, float(price), float(qty), t, ts,
+                              risk_limit=stop, target=target, opened_t=filled_at - self.market["opens"],
+                              filled_at=iso(filled_at), recorded_at=iso(ts))
+        t = filled_at - self.market["opens"]
+        self.positions[pid] = Position(pid, "manual", ticker, side, float(price), float(qty), t, filled_at,
                                        ("grid", target, stop, 900), manual=True)
         return pid
 
     def manual_sell(self, data, ts):
         pid, price = data.get("id"), data.get("price")
         pos = self.positions.get(pid)
-        if pos is None or not pos.manual or type(price) not in (int, float) or not 0 <= price <= 1:
+        if (pos is None or not pos.manual or ts < pos.opened_ts
+                or type(price) not in (int, float) or not 0 <= price <= 1):
             raise ValueError("unknown manual position id or bad price")
         net = sc.exit_net(price, pos.entry, 1.0, pos.qty)
         self.ledger.add(ts, "MANUAL_SELL_CONFIRMED", "manual", pos.ticker, pos.side, pos.qty, price,
-                        sc.fee(price, pos.qty), net, entry=pos.entry, actual_filled=True, position_id=pid)
+                        sc.fee(price, pos.qty), net, entry=pos.entry, actual_filled=True, position_id=pid,
+                        hold_s=ts - pos.opened_ts)
         self.positions.pop(pid, None)
         return net
 
@@ -687,6 +873,77 @@ def price_band(p):
         if lo <= p < hi:
             return f"{round(lo * 100)}-{round(min(hi, 1) * 100)}c"
     return "other"
+
+
+def tp_metrics(ledger):
+    """SCALP2-P accuracy on labelled (filled, fully resolved) predictions; all other predictions counted."""
+    with ledger.lock:
+        all_preds = {i: (ticker, side, json.loads(d or "{}")) for i, ticker, side, d in ledger.db.execute(
+            "SELECT id,ticker,side,detail FROM events WHERE kind='TARGET_PREDICTION'")}
+        rows = ledger.db.execute(
+            "SELECT ticker,side,detail FROM events WHERE kind='TARGET_PREDICTION_OUTCOME' ORDER BY id").fetchall()
+    version = TP_LABEL_VERSION if any(p.get("label_version") == TP_LABEL_VERSION for _, _, p in all_preds.values()) else None
+    preds = {i: r for i, r in all_preds.items() if r[2].get("label_version") == version}
+    outcomes, duplicates = {}, 0
+    for ticker, side, detail in rows:
+        o = json.loads(detail or "{}")
+        pid = o.get("prediction_id")
+        if type(pid) is not int or pid not in preds or preds[pid][:2] != (ticker, side) or o.get("label_version") != version:
+            continue
+        if pid in outcomes:
+            duplicates += 1
+            continue
+        outcomes[pid] = o
+    outs = outcomes.values()
+    status = {}
+    res = {"predictions": len(preds), "awaiting_label": len(preds) - len(outs), "by_status": status, "horizons": {},
+           "label_version": version or "legacy-trigger", "other_label_version_predictions": len(all_preds) - len(preds),
+           "duplicate_outcomes": duplicates}
+    for o in outs:
+        status[o.get("status")] = status.get(o.get("status"), 0) + 1
+    for h in TP_HORIZONS:
+        pairs = []
+        for o in outs:
+            pr = preds[o["prediction_id"]][2]
+            hit = (o.get("hits") or {}).get(h)
+            probability = sc.num((pr.get("p") or {}).get(h), 0, 1)
+            if o.get("status") in ("labelled", "unscored_exit") and o.get("filled") is True and type(hit) is bool and probability is not None:
+                base = sc.num((pr.get("train_base_rate") or {}).get(h), 0, 1)
+                pairs.append((probability, int(hit), base))
+        n = len(pairs)
+        if not n:
+            res["horizons"][h] = {"labelled": 0}
+            continue
+        pos = sum(y for _, y, _ in pairs)
+        brier = sum((p_ - y) ** 2 for p_, y, _ in pairs) / n
+        base = [b for *_, b in pairs if b is not None]
+        brier_base = (sum((b - y) ** 2 for _, y, b in pairs if b is not None) / len(base)) if base else None
+        ranked = sorted(pairs, key=lambda x: x[0])
+        cuts = [ranked[n * i // 10][0] for i in range(1, 10)]
+        bins = {}
+        for probability, hit, _ in ranked:
+            acc = bins.setdefault(bisect_left(cuts, probability), [0, 0.0, 0])
+            acc[0] += 1
+            acc[1] += probability
+            acc[2] += hit
+        calibration = [{"n": count, "mean_probability": p / count, "observed_hit_rate": y / count}
+                       for count, p, y in bins.values()]
+        auc = None
+        if 0 < pos < n:
+            rank_sum, i = 0.0, 0
+            while i < n:                                   # average ranks for ties
+                j = i
+                while j + 1 < n and ranked[j + 1][0] == ranked[i][0]:
+                    j += 1
+                avg = (i + j) / 2 + 1
+                rank_sum += avg * sum(ranked[k][1] for k in range(i, j + 1))
+                i = j + 1
+            auc = (rank_sum - pos * (pos + 1) / 2) / (pos * (n - pos))
+        res["horizons"][h] = {"labelled": n, "observed_hit_rate": pos / n,
+                              "mean_predicted": sum(p_ for p_, _, _ in pairs) / n, "brier": brier,
+                              "brier_train_base_rate": brier_base, "auc": auc,
+                              "calibration_deciles": calibration, "meets_study_minimum": n >= 2000}
+    return res
 
 
 def performance(ledger):
@@ -808,6 +1065,7 @@ def performance(ledger):
                           ("signals", "spike_scored", "spikes", "spike_unscored")}
                    for name, result in out.items() if name != "manual"}
     return {"books": out, "final5": out_f5, "overall_rule_books": overall,
+            "target_hit_prediction": tp_metrics(ledger),
             "scoreboards": {"theoretical_spikes": theoretical,
                             "paper": {name: result for name, result in out.items() if name != "manual"},
                             "manual_confirmed": out.get("manual")},
@@ -894,6 +1152,7 @@ def main():
     serve(engine, ledger)
     h = Http()
     ledger.add(now_ts(), "START", "system", note="paper/shadow only; no orders; no Telegram sends",
+               scalp2p_model_sha256=engine.tp_sha,
                version=STRATEGY_VERSION, execution_version=EXECUTION_VERSION, strategies=STRATEGIES)
     next_disc, next_slow, ref_cache = 0.0, 0.0, (None, None)
     while True:

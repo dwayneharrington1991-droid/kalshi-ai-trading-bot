@@ -35,6 +35,13 @@
    "reason": "owner: investigate entry timing, limit pricing and missed fills (adverse selection)",
    "analysis": "E_entry_execution: on VALIDATION decisions (30 s grid; development markets only), scenarios latency in [2, 5, 10] s x entry in [limit = decision ask, ask + 1c, ask + 2c, any price, resting at the decision BID filled only if a later observed ask is strictly below the bid within 30 s]; exits +5c/-10c/240 s with the same latency; per scenario: fill rate for opportunities (would reach +5c before -10c within 120 s at the decision ask) vs non-opportunities, net per filled trade with market-bootstrap CI, win rate; signal sets: ALL decisions and TOP-DECILE of the TRAIN-fitted 240 s target-hit model (thresholds from TRAIN). Resting entries are costed with the taker fee (conservative); a zero-entry-fee sensitivity is reported separately and labelled as an unverified fee assumption.",
    "decision_rule": "same as SCALP2: a scenario is a candidate only if VALIDATION net per filled trade CI > 0; candidates need a new registered prospective paper run"
+  },
+  {
+   "id": "F",
+   "at": "2026-11-30T01:28:00Z",
+   "before_any_result": true,
+   "reason": "owner: human-speed manual execution",
+   "analysis": "E_entry_execution repeated with entry AND exit delay in [3, 5, 10, 15] s (same scenarios, signal sets, exits and decision rule); report fill rate, opportunity vs non-opportunity fill rates (adverse selection), net per filled trade with CI, and the price deterioration = fill ask - decision ask; used to set paper signal expiry, not to select a trading rule"
   }
  ]
 }

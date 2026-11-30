@@ -78,7 +78,10 @@ def main():
     ap.add_argument("--paths", required=True)
     ap.add_argument("--selection", required=True)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--latencies", default="2,5,10", help="entry and exit delays in seconds")
     a = ap.parse_args()
+    global LATENCIES
+    LATENCIES = tuple(float(x) for x in a.latencies.split(","))
     test_first = json.load(open(a.selection))["test_first_open"]
     train_t, val_t, _ = s2.dev_markets(a.paths, test_first)
     # model for the TOP-DECILE signal set (train only)
@@ -123,13 +126,14 @@ def main():
                     res0 = None if fl is None or en != "rest_bid" else exit_net(mk, fl[0], fl[1], side, lat, True)
                     for sset in ("ALL", "TOP_DECILE") if (m["ticker"], d, side) in top else ("ALL",):
                         g = agg.setdefault((sset, lat, en), {"n": 0, "opp": 0, "opp_f": 0, "non_f": 0, "per": {},
-                                                             "per0": {}, "wins": 0, "filled": 0})
+                                                             "per0": {}, "wins": 0, "filled": 0, "det": 0.0})
                         g["n"] += 1
                         g["opp"] += opp
                         if fl is not None and res is not None:
                             g["filled"] += 1
                             g["opp_f" if opp else "non_f"] += 1
                             g["wins"] += res > 0
+                            g["det"] += fl[1] - f["ask"]
                             s_, n_ = g["per"].get(m["ticker"], (0.0, 0))
                             g["per"][m["ticker"]] = (s_ + res, n_ + 1)
                             if res0 is not None:
@@ -143,7 +147,8 @@ def main():
                "fill_rate_opportunities": g["opp_f"] / g["opp"] if g["opp"] else None,
                "fill_rate_non_opportunities": g["non_f"] / (g["n"] - g["opp"]) if g["n"] - g["opp"] else None,
                "net_per_filled_trade": mean, "ci95": ci, "win_rate": g["wins"] / g["filled"] if g["filled"] else None,
-               "candidate": bool(ci[0] is not None and ci[0] > 0)}
+               "candidate": bool(ci[0] is not None and ci[0] > 0),
+               "mean_price_change_fill_minus_decision_ask": g["det"] / g["filled"] if g["filled"] else None}
         if en == "rest_bid":
             m0, c0 = s2.boot_ci(list(g["per0"].values()))
             row["zero_entry_fee_sensitivity_UNVERIFIED_FEE"] = {"net_per_filled_trade": m0, "ci95": c0}

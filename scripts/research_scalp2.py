@@ -10,6 +10,7 @@ import json
 import math
 import random
 import sys
+from datetime import timezone
 from pathlib import Path
 
 import numpy as np
@@ -58,10 +59,26 @@ def vec(f):
     return [np.nan if f.get(k) is None else float(f[k]) for k in FEATS]
 
 
+def development_rows(paths, test_first):
+    cutoff = sc.ts(test_first)
+    if cutoff.utcoffset() is None:
+        raise ValueError("SCALP1 test boundary requires an explicit timezone")
+    for market in sc.load(paths):
+        opened = sc.ts(market["opens_at"])
+        if opened.utcoffset() is None:
+            raise ValueError("development opening requires an explicit timezone")
+        if opened < cutoff:
+            yield opened, market
+
+
 def dev_markets(paths, test_first):
-    heads = sorted((m["opens_at"], m["ticker"]) for m in sc.load(paths) if m["opens_at"] < test_first)
+    heads = sorted((opened, market["ticker"]) for opened, market in development_rows(paths, test_first))
+    if len({t for _, t in heads}) != len(heads) or len({op for op, _ in heads}) != len(heads):
+        raise ValueError("duplicate development market or opening")
+    if len(heads) < 2:
+        raise ValueError("need at least two development markets")
     cut = int(len(heads) * 2 / 3)
-    return {t for _, t in heads[:cut]}, {t for _, t in heads[cut:]}, heads[cut][0]
+    return {t for _, t in heads[:cut]}, {t for _, t in heads[cut:]}, heads[cut][0].astimezone(timezone.utc).isoformat()
 
 
 def decompose(mk, tr, side):
@@ -71,7 +88,7 @@ def decompose(mk, tr, side):
     k, fill = mk.fill[(d, side)]
     dec_ask, dec_bid = dec[sc.SIDES[side][0]], dec[sc.SIDES[side][2]]
     dec_mid = (dec_ask + dec_bid) / 2
-    t_exit = mk.times[k] + tr["hold"]
+    t_exit = tr["exit_time"]
     out = {"entry_half_spread": dec_ask - dec_mid, "latency_slip": fill - dec_ask,
            "fees": None, "mid_move": None, "exit_half_spread": None}
     if tr["reason"].startswith("SETTLE") or tr["reason"].endswith("SETTLED"):
@@ -111,6 +128,31 @@ def cf_hit(mk, d, side, target=T_NET, stop=S_NET, horizon=120):
     return False
 
 
+def target_label(exit_result, filled_at, horizon):
+    if exit_result is None:
+        return None
+    net, executed_at, _, reason = exit_result
+    return reason == "TARGET" and executed_at <= filled_at + horizon and net >= T_NET - 1e-9
+
+
+def calibration_deciles(probabilities, outcomes):
+    cuts = np.quantile(probabilities, np.linspace(0, 1, 11))[1:-1]
+    bins = np.searchsorted(cuts, probabilities, side="left")
+    return [[float(probabilities[m].mean()), float(outcomes[m].mean()), int(m.sum())]
+            for b in np.unique(bins) if (m := bins == b).any()]
+
+
+def past_only_folds(groups, opens, splits=5):
+    markets = sorted(set(groups), key=lambda key: (opens[key], key))
+    for validation in np.array_split(markets, splits + 1)[1:]:
+        if not len(validation):
+            continue
+        boundary = opens[validation[0]]
+        earlier = [market for market in markets if opens[market] + 900 < boundary]
+        if earlier:
+            yield np.flatnonzero(np.isin(groups, earlier)), np.flatnonzero(np.isin(groups, validation))
+
+
 def boot_ci(per_market, reps=2000, seed=11):
     """per_market: list of (sum_net, n). Mean per trade with 95% CI resampling markets."""
     per_market = [x for x in per_market if x[1]]
@@ -139,17 +181,20 @@ def main():
     sel = json.load(open(a.selection))
     test_first = sel["test_first_open"]
     train_t, val_t, val_first = dev_markets(a.paths, test_first)
-    scalp_sel = [b for b in sel["selection"] if b["strategy"] != "S0_ALL" or True]
+    scalp_sel = sel["selection"]
     report = {"train_markets": len(train_t), "validation_markets": len(val_t), "validation_first_open": val_first,
               "scalp1_test_first_open_never_read": test_first}
 
     A = {}            # (strategy, mode, part) -> list of decomposition dicts
     B = {}            # part -> counters
     samples = {"train": [], "validation": []}     # (ticker, X, {H: (filled, label, net)})
-    for m in sc.load(a.paths):
-        if m["opens_at"] >= test_first or len(m["rows"]) < 100:
-            continue                                   # SCALP1 TEST markets are never processed
+    train_opens = {}
+    for opened, m in development_rows(a.paths, test_first):
+        if len(m["rows"]) < 100:
+            continue
         part = "train" if m["ticker"] in train_t else "validation"
+        if part == "train":
+            train_opens[m["ticker"]] = opened.timestamp()
         mk = ev.Market(m)
         # A: decomposition of every frozen SCALP1 selection
         for b in scalp_sel:
@@ -176,10 +221,11 @@ def main():
             for h in HORIZONS:
                 if filled:
                     res = mk.exit(d, side, ("grid", T_NET, S_NET, h), "S0_ALL")
-                    labels[h] = (True, res is not None and res[3] == "TARGET", None if res is None else res[0])
+                    fill_time = mk.times[mk.fill[(d, side)][0]]
+                    labels[h] = (True, target_label(res, fill_time, h), None if res is None else res[0])
                 else:
                     labels[h] = (False, None, 0.0)
-            if opp and filled:
+            if opp and filled and labels[120][2] is not None:
                 bb["opps_filled_net"].append(labels[120][2])
             samples[part].append((m["ticker"], vec({**f, **extra_features(mk, d, side)}), labels))
 
@@ -209,13 +255,12 @@ def main():
     from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
     from sklearn.linear_model import LogisticRegression
     from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score
-    from sklearn.model_selection import GroupKFold
-
     def mats(part, h, filled_only=True):
-        rows = [(tk, x, lab[h]) for tk, x, lab in samples[part] if (lab[h][0] or not filled_only)]
+        rows = [(tk, x, lab[h]) for tk, x, lab in samples[part]
+                if not filled_only or (lab[h][0] and lab[h][1] is not None)]
         X = np.array([x for _, x, _ in rows], dtype=float)
         y = np.array([1 if l[1] else 0 for _, _, l in rows])
-        net = np.array([l[2] if l[2] is not None else 0.0 for _, _, l in rows])
+        net = np.array([l[2] if l[2] is not None else np.nan for _, _, l in rows])
         g = np.array([tk for tk, _, _ in rows])
         return X, y, net, g
 
@@ -231,7 +276,14 @@ def main():
         Xtr, ytr, ntr, gtr = mats("train", h)
         Xva, yva, nva, gva = mats("validation", h)
         res = {"train_filled": int(len(ytr)), "validation_filled": int(len(yva)),
-               "base_rate_train": float(ytr.mean()), "base_rate_validation": float(yva.mean())}
+               "filled_without_resolved_outcome": {
+                   part: sum(lab[h][0] and lab[h][1] is None for _, _, lab in rows)
+                   for part, rows in samples.items()},
+               "base_rate_train": float(ytr.mean()) if len(ytr) else None,
+               "base_rate_validation": float(yva.mean()) if len(yva) else None}
+        if len(np.unique(ytr)) != 2 or not len(yva):
+            outC[str(h)] = {**res, "status": "INSUFFICIENT_OUTCOMES"}
+            continue
         Ltr, mu, sd = logit_X(Xtr)
         Lva, _, _ = logit_X(Xva, mu, sd)
         models = {"logistic": LogisticRegression(C=0.5, max_iter=2000).fit(Ltr, ytr),
@@ -241,18 +293,16 @@ def main():
             p = mdl.predict_proba(Lva if name == "logistic" else Xva)[:, 1]
             dec = np.quantile(p, 0.9)
             top = p >= dec
-            cal = []
-            for lo, hi in zip(np.quantile(p, np.linspace(0, 1, 11))[:-1], np.quantile(p, np.linspace(0, 1, 11))[1:]):
-                mask = (p >= lo) & (p <= hi)
-                if mask.any():
-                    cal.append([float(p[mask].mean()), float(yva[mask].mean()), int(mask.sum())])
-            res[name] = {"auc": float(roc_auc_score(yva, p)), "brier": float(brier_score_loss(yva, p)),
+            auc = float(roc_auc_score(yva, p)) if len(np.unique(yva)) == 2 else None
+            res[name] = {"auc": auc, "brier": float(brier_score_loss(yva, p)),
                          "brier_base_rate": float(brier_score_loss(yva, np.full_like(p, ytr.mean()))),
-                         "log_loss": float(log_loss(yva, p)), "top_decile_hit_rate": float(yva[top].mean()),
-                         "top_decile_net_mean": float(nva[top].mean()), "calibration_deciles": cal}
+                         "log_loss": float(log_loss(yva, p, labels=[0, 1])),
+                         "top_decile_hit_rate": float(yva[top].mean()),
+                         "top_decile_net_mean": float(nva[top].mean()),
+                         "calibration_deciles": calibration_deciles(p, yva)}
         # EV entry rule: regressor on net (filled trades), threshold from out-of-fold TRAIN predictions only
-        oof = np.zeros(len(ntr))
-        for tri, tei in GroupKFold(n_splits=5).split(Xtr, ntr, gtr):
+        oof = np.full(len(ntr), np.nan)
+        for tri, tei in past_only_folds(gtr, train_opens):
             oof[tei] = HistGradientBoostingRegressor(max_iter=200, learning_rate=0.05, max_leaf_nodes=15,
                                                      l2_regularization=1.0, random_state=0).fit(
                 Xtr[tri], ntr[tri]).predict(Xtr[tei])
@@ -267,27 +317,30 @@ def main():
         XvaA, _, nvaA, gvaA = mats("validation", h, filled_only=False)
         filledA = np.array([lab[h][0] for _, _, lab in samples["validation"]])
         pr = reg.predict(XvaA)
-        res["ev_rule"] = {"threshold_from_train_oof": best_m, "train_oof_net_per_trade": best_v}
+        res["ev_rule"] = {"threshold_from_train_oof": best_m, "train_oof_net_per_trade": best_v if best_m is not None else None}
         if best_m is not None:
             pick = pr > best_m
+            resolved = filledA & np.isfinite(nvaA)
             per = {}
-            for tk, chosen, fl, nt in zip(gvaA, pick, filledA, nvaA):
+            for tk, chosen, fl, nt in zip(gvaA, pick, resolved, nvaA):
                 if chosen and fl:
                     s_, n_ = per.get(tk, (0.0, 0))
                     per[tk] = (s_ + nt, n_ + 1)
             mean, ci = boot_ci(list(per.values()))
             res["ev_rule"].update({"validation_signals": int(pick.sum()), "validation_filled": int((pick & filledA).sum()),
+                                   "validation_filled_outcome_unknown": int((pick & filledA & ~resolved).sum()),
                                    "validation_net_per_filled_trade": mean, "ci95": ci,
-                                   "validation_win_rate": float((nvaA[pick & filledA] > 0).mean()) if (pick & filledA).any() else None})
+                                   "validation_win_rate": float((nvaA[pick & resolved] > 0).mean()) if (pick & resolved).any() else None})
             allf = {}
-            for tk, fl, nt in zip(gvaA, filledA, nvaA):
+            for tk, fl, nt in zip(gvaA, resolved, nvaA):
                 if fl:
                     s_, n_ = allf.get(tk, (0.0, 0))
                     allf[tk] = (s_ + nt, n_ + 1)
             res["ev_rule"]["baseline_all_filled_net_per_trade"] = boot_ci(list(allf.values()))[0]
         outC[str(h)] = res
     report["C_target_hit_model"] = outC
-    json.dump(report, open(a.out, "w"), indent=1, default=float)
+    with open(a.out, "x") as handle:
+        json.dump(report, handle, indent=1, default=float)
     print(json.dumps({k: report[k] for k in ("train_markets", "validation_markets")}))
 
 

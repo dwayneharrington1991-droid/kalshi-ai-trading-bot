@@ -84,7 +84,7 @@ class Market:
         self._fcache = {}
 
     def features_at(self, t, side):
-        key = (round(t), side)
+        key = (t, side)
         if key not in self._fcache:
             self._fcache[key] = sc.decision_features(self.m, self.rows, self.times, t, side)
         return self._fcache[key]
@@ -159,6 +159,7 @@ def replay(mk, strategy, p, policy):
                         net, t_exit, hold, reason = res
                         k, a = mk.fill[(d, side)]
                         trades.append({"d": d, "side": side, "entry": a, "net": net, "hold": hold, "reason": reason,
+                                       "exit_time": t_exit,
                                        "fill_delay": mk.times[k] - d, "ask_bucket": bucket(a),
                                        "mae_before_exit": min([v for t, v in mk.path(d, side)
                                                                if t <= hold] or [0.0])})

@@ -75,6 +75,40 @@ def test_features_never_use_quotes_after_the_decision():
     assert a["ret60"] > 0 and sc.decision_features({}, rows, times, 300, "DOWN")["ret60"] < 0
 
 
+def test_future_dated_and_stale_btc_reference_do_not_affect_inference():
+    rows = [row(t, ref=100000 + t) for t in range(301)]
+    times = [r["t"] for r in rows]
+    for invalid_age in (-.001, 10):
+        rows[-1]["ref_age"] = invalid_age
+        f = sc.decision_features({}, rows, times, 300, "UP")
+        assert f["sigma"] > 0
+        assert f["fair"] is None and f["ret30"] is None
+    assert sc.decision_features({}, rows[1:], times[1:], 0, "UP") is None
+    assert not sc.fresh(row(0, age=-.001))
+
+
+def test_thesis_feature_cache_does_not_reuse_later_fractional_row():
+    import research_scalp_eval as ev
+    m = _market(lambda t: .48)
+    m["rows"].extend([row(200.1, ua=.52), row(200.4, ua=.60)])
+    m["rows"].sort(key=lambda r: r["t"])
+    mk = ev.Market(m)
+    assert mk.features_at(200.4, "UP")["ask"] == .60
+    assert mk.features_at(200.1, "UP")["ask"] == .52
+
+
+def test_adaptive_hold_exit_never_reuses_a_missing_current_bid():
+    import research_scalp2_exit as hold
+    import research_scalp_eval as ev
+    m = _market(lambda t: .48)
+    m["rows"][42]["ub"] = None
+    m["rows"][52]["quote_age"] = sc.MAX_QUOTE_AGE_S + 1
+    mk = ev.Market(m)
+    run = next(tr for tr in hold.trades(mk) if tr["d"] == 30 and tr["side"] == "UP")
+    investigated = {t for t, _, _ in run["steps"]}
+    assert 42 not in investigated and 52 not in investigated and 62 in investigated
+
+
 def _market(ub_of_t, outcome=1):
     import research_scalp_eval as ev  # noqa: F401
     rows = []

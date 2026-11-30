@@ -607,3 +607,37 @@ def test_invalid_account_state_snapshot_fails_closed(tmp_path):
     account_file(tmp_path, OPEN + 305, [cyc()])
     future = view(engine, tmp_path, OPEN + 300)
     assert future["health"] == "SERVICE DOWN" and future["positions"][0]["net_est"] is None
+
+
+def test_429_on_second_page_never_commits_the_first_page_as_complete(tmp_path):
+    from urllib.parse import parse_qs, urlsplit
+
+    clock = Clock(T0)
+    path = "/trade-api/v2/portfolio/fills"
+    routes = account_routes([], [{"ticker": TK, "position_fp": "2"}])
+    sync, recorder, _ = syncer(tmp_path, routes, clock)
+    failed = True
+
+    def request(host, url, headers):
+        if urlsplit(url).path != path:
+            return recorder(host, url, headers)
+        if "cursor" not in parse_qs(urlsplit(url).query):
+            return 200, json.dumps({"fills": [fill("a", "yes", 1, .50, .02, T0)], "cursor": "page-2"})
+        if failed:
+            return 429, "{}"
+        return 200, json.dumps({"fills": [fill("b", "yes", 1, .50, .02, T0)], "cursor": ""})
+
+    sync.transport = sa.ReadOnlyTransport(KEY, lambda _: "test-signature", opener=request)
+    sync.tick()
+    assert sync.store.fills() == []
+    assert sync.state(clock.t)["health"] == "STALE"
+    failed = False
+    clock.t = sync.retry_at
+    sync.tick()
+    assert {f["fill_id"] for f in sync.store.fills()} == {"a", "b"}
+    assert sync.state(clock.t)["open"][0]["qty"] == 2
+
+
+def test_private_transport_refuses_a_different_host():
+    with pytest.raises(sa.AccountError, match="API host"):
+        sa.ReadOnlyTransport(KEY, lambda _: pytest.fail("unexpected signer call"), host="test.invalid")

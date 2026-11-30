@@ -14,8 +14,8 @@ Branch `fix/opening-selection-learning` (pushed). Updated 2026-11-30 (UTC). Pape
 | FLIP1 | daily 00:20Z | unchanged |
 
 Dashboards (tailnet only; the iPad/phone must have the Tailscale app connected to this tailnet):
-- original: https://kalshi-8768.tail9749be.ts.net/
-- Smart Scalp: https://kalshi-8768.tail9749be.ts.net/scalp
+- original: https://<your-tailnet-host>/
+- Smart Scalp: https://<your-tailnet-host>/scalp
 
 ## Research results (exact, not estimates)
 

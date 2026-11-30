@@ -37,7 +37,7 @@ def buy_alert(market, side, ask, ask_size, exit_lo, exit_hi, window_s, max_risk,
         f" n={validation['n']} prospective)",
         f"Expected net edge: {money(validation['net_per_contract'])} per contract after fees",
         f"Maximum risk: {money(-max_risk)} per contract (hard stop)",
-        f"Signal expiry: {hhmmss(expires_at)}",
+        f"Signal expiry: {hhmmss(expires_at)} (after that the price has usually moved)",
         "Manual trade only. Confirm your fill to start HOLD/EXIT tracking.",
     ])
 

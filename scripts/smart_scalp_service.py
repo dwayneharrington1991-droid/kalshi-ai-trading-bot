@@ -78,6 +78,9 @@ LEGACY_POLICIES = {"provisional-2026-11-29": {"S1_DV_EDGE": ("grid", 0.05, 0.10,
 STRATEGY_VERSION = "scalp1-frozen-dev-19cd3361"
 TP_MODEL_PATH = Path(__file__).resolve().parent / "logistic_target_hit.json"   # SCALP2-P frozen predictor
 TP_HORIZONS = ("30", "60", "120", "240")
+# SCALP2-F: with a manual delay, genuine opportunities at "ask or better" fill 37% at 3 s, 31% at 5 s, 19% at 15 s
+# (fills average 2-4c below the signalled ask) -> a BUY preview is stale 5 s after the signal.
+SIGNAL_EXPIRY_S = 5.0
 TP_TARGET, TP_STOP, TP_GRID_S = 0.05, 0.10, 15.0
 TP_MODEL_SHA = "89b70a769112219d1b3094533de1145422900ab2567ba40fa72aefdb2bee8b0e"
 TP_LABEL_VERSION = "executed-net-within-horizon-v2"
@@ -551,7 +554,7 @@ class Engine:
                         m["ticker"], side, f["ask"], last[sc.SIDES[side][1]] or 0,
                         f["ask"] + tgt + 0.04, min(0.99, f["ask"] + tgt + 0.10),
                         (30, ex[3] or 900), ex[2] or f["ask"],
-                        iso(m["opens"] + t + 10), VALIDATION)
+                        iso(m["opens"] + t + SIGNAL_EXPIRY_S), VALIDATION)
                         + f"\n[PAPER {book}: would say BUY {side} NOW at {round(f['ask'] * 100)}¢]")
                     status = f"BUY {side} NOW"
                     out["signal_book"] = book

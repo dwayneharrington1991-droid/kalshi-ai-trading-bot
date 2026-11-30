@@ -39,6 +39,10 @@ Dashboards (tailnet only; the iPad/phone must have the Tailscale app connected t
   opportunity fills (41% -> 23%); resting at the bid is worst (-6.2..-7.0c; -4.5c even at an assumed zero entry
   fee); top-decile signals -3.7..-4.2c. Conclusion: the binding constraint is the bracket economics after ~3c of
   fees + spread, not fill mechanics.
+- SCALP2-F human-speed delays (3/5/10/15 s on entry and exit; validation): no candidate. With an ask limit, genuine
+  opportunities fill 37% / 31% / 23% / 19% (others ~66%), fills average 2.0 / 2.4 / 3.3 / 4.1c BELOW the signalled
+  ask (adverse selection), net -3.6..-3.9c per trade; any-price fills ~-3.9c. Implication: a paper BUY at "ask or
+  better" is stale after ~5 s.
 - Final-5 (minute 10, FRONTIER1 holdout 504 markets): Kalshi mid 84.4% accuracy at 94% coverage, Brier 0.129;
   a dev-fitted blend of Kalshi + fair value + engine did not beat Kalshi (Brier 0.1312 vs 0.1290). The outlook uses
   the Kalshi mid and always says NO TRADE (no edge).
@@ -47,6 +51,30 @@ Dashboards (tailnet only; the iPad/phone must have the Tailscale app connected t
 
 S0_ALL, S1_DV_EDGE, S2_MOMENTUM_LAG, S3_CHEAP_REVERSAL, S4_ENGINE_EDGE — scalp and hold-to-settle selections.
 They continue unchanged in the paper service as the registered prospective run.
+
+## Codex integration (2026-11-30 ~01:25Z)
+
+Merged with merge commits (histories preserved; nothing cherry-picked or overwritten):
+- `11c040f` smart-scalp independent validation (based on Claude `048bf01`): fresh, size-qualified fills; crossed /
+  conflicting-duplicate book levels rejected; out-of-order, future and after-close receipts rejected; order-arrival
+  latency on the quote clock; append-only exit requests restored after restart; manual positions without an
+  executable bid show WAIT (no inferred recommendation); target-hit counted on executed net (`target_net`); final-5
+  only from a quote received at minute 10..10:04 and only from the Kalshi mid; `execution_version: causal-quotes-v2`
+  on every event; SCALP2 runner fixes (executed-bid labels, past-only threshold folds, absolute timestamp boundary,
+  duplicate-market rejection) and adaptive-exit fresh-bid requirement. The archived SCALP2 reports stay unchanged
+  and are exploratory (Codex: labels used the exit trigger; adaptive study used a stale-quote fallback).
+- `f96cfed` last-two-minute flip research runner (offline; probabilities null until authorised BRTI data and a
+  frozen prospective evaluation; no endpoint, no Telegram).
+- `45290df` five-line accuracy audit (evidence-cutoff aware, official-settlement import) + shadow-lock loads the
+  pinned CAND2 artifact once per watch (installed shadow_code unchanged until a separate install).
+- Open item from Codex (NOT changed; needs owner approval because it alters future Telegram calls): the notifier
+  returns WAIT at exactly P(UP)=0.45 (binary floating point of 1-0.55) while the shadow scorer counts DOWN.
+
+## New since the first install
+
+- SCALP2-P (registered 01:25Z): live scoring of the frozen TRAIN-only logistic target-hit predictor
+  (`research_artifacts/scalp2/logistic_target_hit.json`, sha256 89b70a76…) at 30/60/120/240 s; measurement only.
+- Manual BUY accepts the actual fill time; red DATA NOT CURRENT banner when feed or quote > 10 s old.
 
 ## Install / rollback
 

@@ -84,6 +84,15 @@ Merged with merge commits (histories preserved; nothing cherry-picked or overwri
   (`research_artifacts/scalp2/logistic_target_hit.json`, sha256 89b70a76…) at 30/60/120/240 s; measurement only.
 - Manual BUY accepts the actual fill time; red DATA NOT CURRENT banner when feed or quote > 10 s old.
 
+- 2026-11-30 (925ba81): separate PAPER Telegram notice stream (`scripts/scalp_notify.py`, unit `kalshi-scalp-telegram`,
+  outbox `~/dual-ai-alerts/scalp/notify.sqlite3`, switch `~/dual-ai-alerts/scalp/telegram.json`); see docs/smart-scalp.md
+  "Telegram". Opening alerts untouched. Page: server-clock freshness, signal countdown, Telegram/opening-alert health.
+  Codex 76458a4 merged (polling recovery, idempotent manual confirmations, separate scoreboards, release verifier).
+- Dashboard access: the tailnet had only Oracle + an iPhone; an iPad must join the same tailnet (Tailscale app, same
+  account) before either URL resolves. The 8768 page needs iPadOS >= 16 until the AbortController fallback (in source)
+  is deployed to 8768 through the guarded deploy.
+- SCALP3-PT preregistered (`research_artifacts/scalp3/prereg_s1_profit_take.json`); arm not yet installed.
+
 ## Install / rollback
 
 - Install paper service from a CI-green commit: `bash ~/dual-ai-alerts/ops/install_smart_scalp.sh <40-char sha>`
@@ -91,7 +100,9 @@ Merged with merge commits (histories preserved; nothing cherry-picked or overwri
   `scalp_code.prev-<ts>`; ledger kept).
 - Rollback: `sudo systemctl stop kalshi-smart-scalp; mv ~/dual-ai-alerts/scalp_code ~/dual-ai-alerts/scalp_code.bad-<ts>;
   mv ~/dual-ai-alerts/scalp_code.prev-<ts> ~/dual-ai-alerts/scalp_code; sudo systemctl start kalshi-smart-scalp`.
-- Disable entirely: `sudo systemctl disable --now kalshi-smart-scalp` and `tailscale serve --set-path /scalp off`.
+- Scalp Telegram off: set `{"enabled": false}` in `~/dual-ai-alerts/scalp/telegram.json` (effective < 1 s) or
+  `sudo systemctl disable --now kalshi-scalp-telegram`.
+- Disable entirely: `sudo systemctl disable --now kalshi-scalp-telegram kalshi-smart-scalp` and `tailscale serve --set-path /scalp off`.
 - 8768 deploys: guarded `deploy/windows/Deploy-Preview8768.ps1`; `13a043b` (storage fix + panels) was rolled back by
   the postflight CPU gate on a sample-timing artifact (same-build variance shown); not retried; gate unchanged.
 

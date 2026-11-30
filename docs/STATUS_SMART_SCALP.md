@@ -33,6 +33,12 @@ Dashboards (tailnet only; the iPad/phone must have the Tailscale app connected t
 - SCALP2-D adaptive HOLD/EXIT (train-fitted continuation model, validation 264 markets, same entries): fixed
   +5/-10/240 s policy -3.81c/trade vs adaptive -3.77c (difference +0.04c, CI -0.09..+0.17c): exits are not the
   problem; on dips below -3c the model chose HOLD 62% of the time (4076/6526).
+- SCALP2-E entry execution (validation, 30 scenarios: latency 2/5/10 s x limit ask / +1c / +2c / any / resting
+  bid; all decisions and train-fitted top-decile signals): **no candidate** (every CI < 0). Filling at any price
+  (98-99% fills, no selection) still nets -3.9c; latency 2 -> 10 s barely changes net (-3.81 -> -3.75c) but halves
+  opportunity fills (41% -> 23%); resting at the bid is worst (-6.2..-7.0c; -4.5c even at an assumed zero entry
+  fee); top-decile signals -3.7..-4.2c. Conclusion: the binding constraint is the bracket economics after ~3c of
+  fees + spread, not fill mechanics.
 - Final-5 (minute 10, FRONTIER1 holdout 504 markets): Kalshi mid 84.4% accuracy at 94% coverage, Brier 0.129;
   a dev-fitted blend of Kalshi + fair value + engine did not beat Kalshi (Brier 0.1312 vs 0.1290). The outlook uses
   the Kalshi mid and always says NO TRADE (no edge).

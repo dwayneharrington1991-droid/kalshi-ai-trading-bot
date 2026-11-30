@@ -43,6 +43,14 @@ Dashboards (tailnet only; the iPad/phone must have the Tailscale app connected t
   opportunities fill 37% / 31% / 23% / 19% (others ~66%), fills average 2.0 / 2.4 / 3.3 / 4.1c BELOW the signalled
   ask (adverse selection), net -3.6..-3.9c per trade; any-price fills ~-3.9c. Implication: a paper BUY at "ask or
   better" is stale after ~5 s.
+- SCALP2-G Kalshi benchmark (validation, Codex-corrected executed labels): a model using only Kalshi-derived
+  inputs (ask, spread, contract momentum, time left) predicts target hits as well as the full model with BTC
+  distance/volatility/momentum/order flow (best AUC 0.72/0.67/0.64/0.65 at 30/60/120/240 s; full - Kalshi-only
+  AUC CIs span 0 at every horizon). Corrected executed-label base rates: 9.3/15.7/19.7/21.5%. BTC and order-flow
+  information is already in Kalshi's quotes at these horizons.
+- Installed paper service: `db28980` (CI green) at 2026-11-30 02:04Z; verifier: all services active, 8768 HEALTHY
+  363a4af, Telegram SENT, private URLs 200 (tailnet only), restart restored 0 open positions (none open), 230 legacy
+  signals marked UNSCORED (old build recorded no spike outcomes).
 - Final-5 (minute 10, FRONTIER1 holdout 504 markets): Kalshi mid 84.4% accuracy at 94% coverage, Brier 0.129;
   a dev-fitted blend of Kalshi + fair value + engine did not beat Kalshi (Brier 0.1312 vs 0.1290). The outlook uses
   the Kalshi mid and always says NO TRADE (no edge).

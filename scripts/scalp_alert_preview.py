@@ -4,7 +4,7 @@ A probability or edge is printed only when the caller passes a VALIDATED estimat
 status 'SUPPORTED' from a frozen prospective study). Otherwise the field reads 'NOT VALIDATED' and the action is
 NO TRADE: the format never invents a target probability.
 """
-from datetime import datetime
+from datetime import datetime, timezone
 
 
 def cents(p):
@@ -16,7 +16,10 @@ def money(x):
 
 
 def hhmmss(iso):
-    return datetime.fromisoformat(iso).strftime("%H:%M:%S UTC")
+    stamp = datetime.fromisoformat(iso)
+    if stamp.utcoffset() is None:
+        raise ValueError("signal expiry requires a timezone offset")
+    return stamp.astimezone(timezone.utc).strftime("%H:%M:%S UTC")
 
 
 def validated(v):
@@ -25,7 +28,7 @@ def validated(v):
 
 def buy_alert(market, side, ask, ask_size, exit_lo, exit_hi, window_s, max_risk, expires_at, validation):
     if not validated(validation) or ask is None:
-        return "\n".join(["BTC SMART SCALP", f"MARKET: {market}", "ACTION: NO TRADE",
+        return "\n".join(["BTC SMART SCALP · PAPER / UNVALIDATED", f"MARKET: {market}", "ACTION: NO TRADE",
                           "Reason: no validated entry rule" if not validated(validation)
                           else "Reason: no executable ask"])
     return "\n".join([
@@ -43,21 +46,26 @@ def buy_alert(market, side, ask, ask_size, exit_lo, exit_hi, window_s, max_risk,
 
 
 def position_alert(market, side, entry, qty, bid, bid_size, action, reason, target, hold_estimate, risk_limit,
-                   seconds_left, filled_exit=None):
-    est = None if bid is None else qty * (bid - entry)
+                   seconds_left, filled_exit=None, *, target_net=None, risk_net=None):
+    executable = bid is not None and bid_size is not None and bid_size >= qty
+    est = qty * (bid - entry) if executable else None
     lines = ["BTC SMART SCALP — POSITION", f"MARKET: {market}", f"ACTION: {action}",
              f"Your {side}: {qty:g} @ {cents(entry)} (confirmed by you)",
-             f"Executable bid now: {cents(bid)} ({'—' if bid_size is None else f'{bid_size:g}'} shown)",
+             f"Executable bid now: {cents(bid) if executable else '—'} ({'—' if bid_size is None else f'{bid_size:g}'} shown)",
              f"ESTIMATED P&L before fees: {money(est)}" + ("" if filled_exit is None
                                                            else f" · ACTUAL filled: {money(filled_exit)}")]
     if action == "HOLD":
-        lines += [f"Target: {cents(target)}",
+        target_text = (f"Target net: {money(target_net)} after modeled fees" if target_net is not None
+                       else f"Target: {cents(target)}")
+        lines += [target_text,
                   "Recovery estimate: " + (f"{hold_estimate['p_recover']:.0%} (validated)" if validated(hold_estimate)
                                            else "NOT VALIDATED — hard limits only"),
                   f"Why hold: {reason}"]
     else:
         lines += [f"Exit reason: {reason}"]
-    lines += [f"Risk limit: exit at or below {cents(risk_limit)}", f"Time left: {seconds_left // 60}m {seconds_left % 60:02d}s"]
+    risk_text = (f"Risk limit: {money(-risk_net)} net after modeled fees" if risk_net is not None
+                 else f"Risk limit: exit at or below {cents(risk_limit)}")
+    lines += [risk_text, f"Time left: {seconds_left // 60}m {seconds_left % 60:02d}s"]
     return "\n".join(lines)
 
 

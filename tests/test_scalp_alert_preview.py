@@ -34,3 +34,18 @@ def test_final5_forecast_without_edge_says_no_trade():
     txt = ap.final5_alert("M", "UP", 0.84, 62.0, 0.82, 0.84, 0.16, 0.18, "engine UP, distance model UP", 1.2,
                           {"label": "retrospective holdout only"}, net_edge=None)
     assert "Trade: NO TRADE" in txt and "not a buy recommendation" in txt
+
+
+def test_preview_clock_is_utc_and_partial_depth_has_no_executable_estimate():
+    assert ap.hhmmss("2026-11-29T18:30:00-07:00") == "01:30:00 UTC"
+    text = ap.position_alert("KXBTC15M-TEST", "DOWN", .50, 3, .52, 1, "WAIT", "insufficient size",
+                             None, None, .40, 180)
+    assert "Executable bid now: — (1 shown)" in text
+    assert "ESTIMATED P&L before fees: —" in text
+
+
+def test_manual_preview_quotes_net_target_and_stop_instead_of_raw_price_offsets():
+    text = ap.position_alert("KXBTC15M-TEST", "DOWN", .50, 3, .52, 4, "HOLD", "setup intact",
+                             None, None, None, 180, target_net=.15, risk_net=.30)
+    assert "Target net: +$0.15 after modeled fees" in text
+    assert "Risk limit: -$0.30 net after modeled fees" in text

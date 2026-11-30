@@ -173,9 +173,9 @@ def test_exit_records_decision_bid_and_net(tmp_path, monkeypatch):
 
 def test_performance_reports_target_hit_rate_and_entry_bands(tmp_path):
     e = engine(tmp_path)
-    e.ledger.add(OPEN, "PAPER_EXIT", "S1_DV_EDGE", "M", net=0.05, entry=0.20, reason="target reached")
-    e.ledger.add(OPEN, "PAPER_EXIT", "S1_DV_EDGE", "M", net=-0.10, entry=0.55, reason="risk limit")
-    b = ss.performance(e.ledger)["books"]["S1_DV_EDGE"]
+    e.ledger.add(OPEN, "PAPER_EXIT", "S2_MOMENTUM_LAG", "M", net=0.05, entry=0.20, reason="target reached")
+    e.ledger.add(OPEN, "PAPER_EXIT", "S2_MOMENTUM_LAG", "M", net=-0.10, entry=0.55, reason="risk limit")
+    b = ss.performance(e.ledger)["books"]["S2_MOMENTUM_LAG"]          # a book whose policy has a target
     assert b["target_hit_rate"] == 0.5 and b["exit_reasons"] == {"target reached": 1, "risk limit": 1}
     assert b["by_entry_band"]["10-30c"] == {"closed": 1, "wins": 1, "net": 0.05}
     assert b["by_entry_band"]["50-70c"]["wins"] == 0
@@ -215,3 +215,49 @@ def test_thesis_exit_settle_hold_and_trailing(tmp_path):
     tr.best = 0.10                                                    # had +10c; net now 0.48-0.40-.04 = +.04 <= .05
     v = feed(e, 162, 164, lambda t: 0.48, lambda t: 99900 + (t % 20) * 3)
     assert tr.pending_exit and tr.pending_exit[1] == "trailing profit protection"
+
+
+def test_restart_restores_open_positions_and_matches_exits(tmp_path):
+    e = engine(tmp_path)
+    feed(e, 0, 150, lambda t: 0.48, lambda t: 100000 + (t % 20) * 3)
+    mp = e.manual_buy({"side": "DOWN", "price": 0.52, "qty": 2, "risk_limit": 0.08}, OPEN + 150)
+    a = e.ledger.add(OPEN, "PAPER_FILL", "S2_MOMENTUM_LAG_SETTLE", "KXBTC15M-TEST", "UP", 1, 0.40, 0.02,
+                     decided_t=100, fill_delay=2, exit_policy=["settle", None, None, None])
+    e.ledger.add(OPEN, "PAPER_FILL", "S1_DV_EDGE", "OLD", "UP", 1, 0.45, 0.02, decided_t=50, fill_delay=2,
+                 version="provisional-2026-11-29")
+    c = e.ledger.add(OPEN, "PAPER_FILL", "S1_DV_EDGE", "OLD", "UP", 1, 0.46, 0.02, decided_t=90, fill_delay=2,
+                     version="provisional-2026-11-29")
+    e.ledger.add(OPEN, "PAPER_EXIT", "S1_DV_EDGE", "OLD", "UP", 1, 0.50, 0.02, 0.01)      # legacy exit, no id -> FIFO
+    pre = {p.id for p in e.positions.values() if not p.manual}
+    e2 = ss.Engine(e.ledger)
+    restored = set(e2.restore(OPEN + 200))
+    assert {mp, a, c} <= restored and not (restored - {mp, a, c} - pre)
+    assert e2.positions[a].exit_policy == ("settle", None, None, None) and e2.positions[a].opened_t == 102
+    assert e2.positions[c].exit_policy == ("grid", 0.05, 0.10, 120)
+    assert e2.positions[mp].manual and e2.positions[mp].qty == 2 and e2.positions[mp].exit_policy[2] == 0.08
+    e2.settle_leftovers(OPEN + 1000, {"OLD": "UP", "KXBTC15M-TEST": "DOWN"})
+    rows = e2.ledger.db.execute("SELECT book, net, detail FROM events WHERE kind='PAPER_SETTLED'").fetchall()
+    got = {json.loads(d)["position_id"]: (bk, round(n, 4), json.loads(d)["reason"]) for bk, n, d in rows}
+    assert got[a] == ("S2_MOMENTUM_LAG_SETTLE", round(-0.40 - 0.02, 4), "held to settlement (policy)")
+    assert got[c][1] == round(1 - 0.46 - 0.02, 4)
+    assert mp in e2.positions                              # your manual position is never settled for you
+    e3 = ss.Engine(e.ledger)
+    assert mp in e3.restore(OPEN + 1100) and a not in e3.positions and c not in e3.positions
+
+
+def test_every_signal_gets_a_spike_outcome_and_control_comparison(tmp_path, monkeypatch):
+    monkeypatch.setitem(ss.STRATEGIES, "S1_DV_EDGE", dict(ss.STRATEGIES["S1_DV_EDGE"], param=0.05,
+                                                         exit=("grid", 0.05, 0.10, 120)))
+    e = engine(tmp_path)
+    ref = lambda t: 100000 + (t % 20) * 3 + (150 if t >= 200 else 0)
+    feed(e, 0, 500, lambda t: 0.48 if t < 240 else 0.70, ref)
+    sig = e.ledger.db.execute("SELECT id FROM events WHERE kind='PAPER_SIGNAL'").fetchall()
+    out = [json.loads(d) for (d,) in e.ledger.db.execute("SELECT detail FROM events WHERE kind='SIGNAL_OUTCOME'")]
+    scored = {o["signal_id"] for o in out}
+    assert scored and scored <= {i for (i,) in sig}
+    still = {w[6] for w in e.spike_watch}
+    assert scored | still == {i for (i,) in sig}                  # every signal is scored or still in its window
+    s1 = [o for o in out if o["spike"]]
+    assert s1 and all(o["best_net"] >= ss.SPIKE_NET - 1e-9 for o in s1)
+    p = ss.performance(e.ledger)["books"]
+    assert p["S1_DV_EDGE"]["spike_accuracy"] is not None and "net_per_trade_vs_control" in p["S1_DV_EDGE"]

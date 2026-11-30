@@ -40,6 +40,8 @@ UA = {"User-Agent": "btc-paper-research-client", "Accept": "application/json"}
 FINAL5_AT_S = 600.0
 STALE_S = 10.0
 INACTIVE_S = 15.0
+SPIKE_WINDOW_S = 120.0       # spike = within 120 s of a signal the side's executable bid allows >= +3c NET
+SPIKE_NET = 0.03             # (both fees, 1 contract bought at the signalled ask); scored for every signal
 ENTRY_COOLDOWN_S = 30.0      # position cap / outstanding cost / loss budget: research_scalp.entry_allowed
 VALIDATION = {"status": "NOT_SUPPORTED", "label": "PAPER ONLY - SCALP1 retrospective TEST: no strategy supported; "
               "prospective paper run in progress"}
@@ -63,7 +65,12 @@ STRATEGIES = {
     "S0_CONTROL": {"rule": "S0_CONTROL", "param": None, "exit": ("trail", 0.05, None, 240),
                    "label": "non-AI control: one entry per minute, sides alternating; trailing exit"},
 }
-SIGNAL_BOOKS = [b for b in STRATEGIES if b != "S0_CONTROL"]   # any of these firing shows a paper BUY on the page
+SIGNAL_BOOKS = [b for b in STRATEGIES if b != "S0_CONTROL"]
+# exit policies of positions opened by earlier builds (their fills did not record the policy)
+LEGACY_POLICIES = {"provisional-2026-11-29": {"S1_DV_EDGE": ("grid", 0.05, 0.10, 120),
+                                              "S2_MOMENTUM_LAG": ("grid", 0.05, 0.10, 60),
+                                              "S3_CHEAP_REVERSAL": ("grid", 0.10, 0.10, 120),
+                                              "S0_CONTROL": ("grid", 0.05, 0.10, 120)}}   # any of these firing shows a paper BUY on the page
 STRATEGY_VERSION = "scalp1-frozen-dev-19cd3361"
 
 
@@ -191,6 +198,7 @@ class Engine:
         self.previews = []
         self.lock = threading.Lock()
         self.final5_done = set()
+        self.spike_watch = []        # [book, ticker, side, ask, t0, best_net, signal_event_id]
         self.last_ok = 0.0
         self.errors = []
 
@@ -261,7 +269,8 @@ class Engine:
             if a is not None and sz is not None and a <= limit + 1e-9 and sz >= qty and 0 < a < 1 and \
                     t <= decided + sc.LATENCY_S + sc.FILL_WINDOW_S:
                 pid = self.ledger.add(ts, "PAPER_FILL", book, m["ticker"], side, qty, a, sc.fee(a, qty, fm),
-                                      decided_t=decided, fill_delay=t - decided, version=STRATEGY_VERSION)
+                                      decided_t=decided, fill_delay=t - decided, version=STRATEGY_VERSION,
+                                      exit_policy=list(STRATEGIES[book]["exit"]))
                 self.positions[pid] = Position(pid, book, m["ticker"], side, a, qty, t, ts,
                                                STRATEGIES[book]["exit"])
             elif t > decided + sc.LATENCY_S + sc.FILL_WINDOW_S or (a is not None and a > limit + 1e-9):
@@ -277,6 +286,22 @@ class Engine:
             out_p = self.manage(pos, t, ts, feats[pos.side], fm)
             if pos.manual:
                 out.setdefault("manual", []).append(out_p)
+        # 2b) spike scoring of earlier signals (executable bid with displayed size >= 1)
+        keep = []
+        for w in self.spike_watch:
+            book_, tk, side_, ask_, t0, best, sid = w
+            if tk == m["ticker"]:
+                b_, bs_ = last[sc.SIDES[side_][2]], last[sc.SIDES[side_][3]]
+                if b_ is not None and bs_ is not None and bs_ >= 1 and t > t0:
+                    w[5] = best = max(best, sc.exit_net(b_, ask_, fm))
+            if tk != m["ticker"] or t - t0 >= SPIKE_WINDOW_S or t >= 899:
+                self.ledger.add(ts, "SIGNAL_OUTCOME", book_, tk, side_, 1, ask_, signal_id=sid,
+                                spike=bool(best >= SPIKE_NET - 1e-9),
+                                best_net=None if best == -math.inf else round(best, 4),
+                                window_s=round(min(t - t0, SPIKE_WINDOW_S), 1) if tk == m["ticker"] else None)
+            else:
+                keep.append(w)
+        self.spike_watch = keep
         # 3) entries
         data_ok = all(feats[s] is not None and feats[s]["fair"] is not None for s in sc.SIDES)
         status = "INSUFFICIENT DATA" if not data_ok else "NO TRADE"
@@ -312,9 +337,10 @@ class Engine:
             if bstate == "SIGNAL":
                 self.pending_entries.append((book, side, t, f["ask"], 1))
                 self.last_entry[key] = t
-                self.ledger.add(ts, "PAPER_SIGNAL", book, m["ticker"], side, 1, f["ask"], t=t,
-                                features={k: v for k, v in f.items() if not k.startswith("micro_")},
-                                version=STRATEGY_VERSION)
+                sid = self.ledger.add(ts, "PAPER_SIGNAL", book, m["ticker"], side, 1, f["ask"], t=t,
+                                      features={k: v for k, v in f.items() if not k.startswith("micro_")},
+                                      version=STRATEGY_VERSION)
+                self.spike_watch.append([book, m["ticker"], side, f["ask"], t, -math.inf, sid])
                 if book in SIGNAL_BOOKS:
                     ex = STRATEGIES[book]["exit"]
                     tgt = ex[1] if ex[1] is not None else 0.10
@@ -398,10 +424,47 @@ class Engine:
     def close(self, pos, ts, bid, net, reason, fm, **diag):
         self.ledger.add(ts, "PAPER_EXIT", pos.book, pos.ticker, pos.side, pos.qty, bid, sc.fee(bid, pos.qty, fm), net,
                         entry=pos.entry, hold_s=ts - pos.opened_ts, reason=reason, best=pos.best, worst=pos.worst,
-                        version=STRATEGY_VERSION, **diag)
+                        version=STRATEGY_VERSION, position_id=pos.id, **diag)
         key = (pos.book, pos.ticker)
         self.session[key] = self.session.get(key, 0.0) + net
         self.positions.pop(pos.id, None)
+
+    def restore(self, ts):
+        """Rebuild open positions from the append-only ledger after a restart: a fill (or manual buy) whose id no
+        exit/settlement references stays open. Exits written before position ids existed are matched FIFO by
+        (book, market, side). Paper positions of a closed market settle at the official outcome when it arrives;
+        manual positions stay listed until you confirm the sale."""
+        with self.ledger.lock:
+            ev = self.ledger.db.execute(
+                "SELECT id, ts, kind, book, ticker, side, qty, price, detail FROM events WHERE kind IN ('PAPER_FILL',"
+                "'PAPER_EXIT','PAPER_SETTLED','MANUAL_BUY_CONFIRMED','MANUAL_SELL_CONFIRMED') ORDER BY id").fetchall()
+        open_, fifo = {}, {}
+        for id_, t_, kind, book, ticker, side, qty, price, detail in ev:
+            d = json.loads(detail or "{}")
+            if kind in ("PAPER_FILL", "MANUAL_BUY_CONFIRMED"):
+                open_[id_] = (t_, kind, book, ticker, side, qty, price, d)
+                fifo.setdefault((book, ticker, side), []).append(id_)
+                continue
+            pid = d.get("position_id")
+            if pid is None:
+                pid = next((x for x in fifo.get((book, ticker, side), []) if x in open_), None)
+            open_.pop(pid, None)
+        restored = []
+        for pid, (t_, kind, book, ticker, side, qty, price, d) in open_.items():
+            manual = kind == "MANUAL_BUY_CONFIRMED"
+            if manual:
+                policy = ("grid", d.get("target", 0.05), d.get("risk_limit", 0.10), 900)
+                opened_t = d.get("opened_t", 0.0)
+            else:
+                policy = tuple(d.get("exit_policy") or LEGACY_POLICIES.get(d.get("version"), {}).get(book)
+                               or STRATEGIES.get(book, {}).get("exit") or ("grid", 0.05, 0.10, 120))
+                opened_t = (d.get("decided_t") or 0.0) + (d.get("fill_delay") or 0.0)
+            self.positions[pid] = Position(pid, "manual" if manual else book, ticker, side, price, qty, opened_t, t_,
+                                           policy, manual=manual)
+            restored.append(pid)
+        self.ledger.add(ts, "RESTART", "system", restored_positions=restored,
+                        note="open positions rebuilt from the ledger; pending (unfilled) entries are void")
+        return restored
 
     def settle_leftovers(self, ts, outcomes):
         for pos in list(self.positions.values()):
@@ -409,7 +472,9 @@ class Engine:
                 won = (outcomes[pos.ticker] == "UP") == (pos.side == "UP")
                 net = pos.qty * ((1.0 if won else 0.0) - pos.entry) - sc.fee(pos.entry, pos.qty)
                 self.ledger.add(ts, "PAPER_SETTLED", pos.book, pos.ticker, pos.side, pos.qty, 1.0 if won else 0.0, 0.0,
-                                net, entry=pos.entry, reason="no executable exit before close; settled")
+                                net, entry=pos.entry, position_id=pos.id, hold_s=ts - pos.opened_ts,
+                                reason=("held to settlement (policy)" if pos.exit_policy[0] == "settle"
+                                        else "no executable exit before close; settled"))
                 self.positions.pop(pos.id, None)
 
     def final5(self, ts, t, feats):
@@ -458,7 +523,8 @@ class Engine:
         stop = data.get("risk_limit") if type(data.get("risk_limit")) in (int, float) else 0.10
         target = data.get("target") if type(data.get("target")) in (int, float) else 0.05
         pid = self.ledger.add(ts, "MANUAL_BUY_CONFIRMED", "manual", ticker, side, qty, price, sc.fee(price, qty),
-                              note="recorded from your confirmation; no order was placed by this system")
+                              note="recorded from your confirmation; no order was placed by this system",
+                              risk_limit=stop, target=target, opened_t=ts - self.market["opens"])
         t = ts - self.market["opens"]
         self.positions[pid] = Position(pid, "manual", ticker, side, float(price), float(qty), t, ts,
                                        ("grid", target, stop, 900), manual=True)
@@ -471,7 +537,7 @@ class Engine:
             raise ValueError("unknown manual position id or bad price")
         net = sc.exit_net(price, pos.entry, 1.0, pos.qty)
         self.ledger.add(ts, "MANUAL_SELL_CONFIRMED", "manual", pos.ticker, pos.side, pos.qty, price,
-                        sc.fee(price, pos.qty), net, entry=pos.entry, actual_filled=True)
+                        sc.fee(price, pos.qty), net, entry=pos.entry, actual_filled=True, position_id=pid)
         self.positions.pop(pid, None)
         return net
 
@@ -492,7 +558,7 @@ def performance(ledger):
     with ledger.lock:
         rows = ledger.db.execute("SELECT kind, book, net, detail, ticker FROM events WHERE kind IN "
                                  "('PAPER_SIGNAL','PAPER_FILL','PAPER_MISSED','PAPER_EXIT','PAPER_SETTLED',"
-                                 "'MANUAL_SELL_CONFIRMED')").fetchall()
+                                 "'MANUAL_SELL_CONFIRMED','SIGNAL_OUTCOME')").fetchall()
         excluded = set()
         for tk, detail in ledger.db.execute("SELECT ticker, detail FROM events WHERE kind='DATA_DEFECT'"):
             excluded |= {(b, tk) for b in json.loads(detail or "{}").get("books", [])}
@@ -500,10 +566,14 @@ def performance(ledger):
     out = {}
     rows = [r for r in rows if (r[1], r[4]) not in excluded]
     for kind, book, net, detail, _ in rows:
-        b = out.setdefault(book, {"signals": 0, "filled": 0, "missed": 0, "closed": 0, "wins": 0, "net": 0.0,
+        b = out.setdefault(book, {"signals": 0, "spike_scored": 0, "spikes": 0, "filled": 0, "missed": 0,
+                                  "closed": 0, "wins": 0, "net": 0.0,
                                   "win_sum": 0.0, "loss_sum": 0.0, "hold_sum": 0.0, "dips": 0, "dip_recovered": 0,
                                   "peak": 0.0, "max_dd": 0.0, "cum": 0.0})
-        if kind == "PAPER_SIGNAL":
+        if kind == "SIGNAL_OUTCOME":
+            b["spike_scored"] = b.get("spike_scored", 0) + 1
+            b["spikes"] = b.get("spikes", 0) + bool(json.loads(detail or "{}").get("spike"))
+        elif kind == "PAPER_SIGNAL":
             b["signals"] += 1
         elif kind == "PAPER_FILL":
             b["filled"] += 1
@@ -538,9 +608,18 @@ def performance(ledger):
         b["avg_loss"] = b["loss_sum"] / (c - b["wins"]) if c - b["wins"] else None
         b["avg_hold_s"] = b["hold_sum"] / c if c else None
         b["fill_rate"] = b["filled"] / (b["filled"] + b["missed"]) if b["filled"] + b["missed"] else None
-        b["target_hit_rate"] = (b.get("exit_reasons", {}).get("target reached", 0) / c) if c else None
+        pol = STRATEGIES.get(book, {}).get("exit", ("",))[0]
+        b["target_hit_rate"] = ((b.get("exit_reasons", {}).get("target reached", 0) / c) if c and pol == "grid"
+                                else None)
+        b["spike_accuracy"] = b["spikes"] / b["spike_scored"] if b.get("spike_scored") else None
         for k in ("win_sum", "loss_sum", "hold_sum", "cum", "peak"):
             b.pop(k)
+    ctl = out.get("S0_CONTROL", {})
+    for name, b in out.items():
+        if name != "S0_CONTROL" and b.get("net_per_trade") is not None and ctl.get("net_per_trade") is not None:
+            b["net_per_trade_vs_control"] = b["net_per_trade"] - ctl["net_per_trade"]
+        if name != "S0_CONTROL" and b.get("spike_accuracy") is not None and ctl.get("spike_accuracy") is not None:
+            b["spike_accuracy_vs_control"] = b["spike_accuracy"] - ctl["spike_accuracy"]
     calls = [(fc, o) for fc, o, _ in f5 if fc in ("UP", "DOWN")]
     out_f5 = {"scored_markets": len(f5), "calls": len(calls), "correct": sum(fc == o for fc, o in calls),
               "wait": len(f5) - len(calls),
@@ -626,6 +705,7 @@ def serve(engine, ledger):
 def main():
     ledger = Ledger(HOME / "scalp.sqlite3")
     engine = Engine(ledger)
+    engine.restore(now_ts())
     serve(engine, ledger)
     h = Http()
     ledger.add(now_ts(), "START", "system", note="paper/shadow only; no orders; no Telegram sends",

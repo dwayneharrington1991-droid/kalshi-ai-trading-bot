@@ -1,5 +1,6 @@
 """Shadow lock: append-only, one line per market, only before the close, null (not zero) on incomplete inputs."""
 import json
+import sqlite3
 import sys
 from pathlib import Path
 
@@ -9,6 +10,34 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts")); sys.path.insert(0, str(ROOT / "research_artifacts" / "cand2"))
 sklearn = pytest.importorskip("sklearn")
 import shadow_lock as sl  # noqa: E402
+
+
+def test_watch_loads_the_pinned_artifact_only_once_across_polls(tmp_path, monkeypatch):
+    journal = tmp_path / "journal.db"
+    for path, sql in (
+        (tmp_path / "sent.sqlite3", "CREATE TABLE openings(ticker, opens_at, closes_at, live_up, kind)"),
+        (journal, "CREATE TABLE opening_input_snapshots(ticker, opens_at, mode, finalized)"),
+        (tmp_path / "orderbook_research.sqlite3", "CREATE TABLE unused(x)"),
+    ):
+        with sqlite3.connect(path) as db:
+            db.execute(sql)
+    loaded, polls = [], []
+
+    def load():
+        loaded.append(True)
+        return {}
+
+    deadline_clock = iter([0, .02, .04, .06])
+    monkeypatch.setattr(sl, "HOME", tmp_path)
+    monkeypatch.setattr(sl.ind1_status, "JOURNAL", journal)
+    monkeypatch.setattr(sl.cand2_status, "load_models", load)
+    monkeypatch.setattr(sl, "locked_tickers", lambda *args: set())
+    monkeypatch.setattr(sl, "time", type("FixtureClock", (), {
+        "monotonic": staticmethod(lambda: next(deadline_clock)), "sleep": staticmethod(polls.append),
+    }))
+    assert sl.watch(.05, poll=.01) == 0
+    assert len(polls) == 2
+    assert len(loaded) == 1
 
 
 def test_incomplete_inputs_are_null_with_a_reason_not_zero():

@@ -39,6 +39,10 @@ Dashboards (tailnet only; the iPad/phone must have the Tailscale app connected t
   opportunity fills (41% -> 23%); resting at the bid is worst (-6.2..-7.0c; -4.5c even at an assumed zero entry
   fee); top-decile signals -3.7..-4.2c. Conclusion: the binding constraint is the bracket economics after ~3c of
   fees + spread, not fill mechanics.
+- SCALP2-F human-speed delays (3/5/10/15 s on entry and exit; validation): no candidate. With an ask limit, genuine
+  opportunities fill 37% / 31% / 23% / 19% (others ~66%), fills average 2.0 / 2.4 / 3.3 / 4.1c BELOW the signalled
+  ask (adverse selection), net -3.6..-3.9c per trade; any-price fills ~-3.9c. Implication: a paper BUY at "ask or
+  better" is stale after ~5 s.
 - Final-5 (minute 10, FRONTIER1 holdout 504 markets): Kalshi mid 84.4% accuracy at 94% coverage, Brier 0.129;
   a dev-fitted blend of Kalshi + fair value + engine did not beat Kalshi (Brier 0.1312 vs 0.1290). The outlook uses
   the Kalshi mid and always says NO TRADE (no edge).

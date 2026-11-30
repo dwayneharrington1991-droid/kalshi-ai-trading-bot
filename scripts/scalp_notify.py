@@ -28,20 +28,26 @@ from urllib.request import Request, urlopen
 HOME = Path(os.environ.get("SCALP_HOME", str(Path.home() / "dual-ai-alerts" / "scalp")))
 CRED_FILE = Path(os.path.expanduser(os.environ.get("KALSHI_ALERTS_FILE") or "~/.config/kalshi-8768-alerts.env"))
 LABEL = "PAPER / UNVALIDATED · No order is placed."
-POSITION_ADVICE = ("PAPER_HOLD", "PAPER_EXIT", "MANUAL_HOLD", "MANUAL_EXIT", "MANUAL_RISK", "RISK_WARNING", "TIME_WARNING")
+POSITION_ADVICE = ("PAPER_HOLD", "PAPER_EXIT", "MANUAL_HOLD", "MANUAL_EXIT", "MANUAL_RISK", "RISK_WARNING", "TIME_WARNING",
+                   "REAL_EXIT", "REAL_HOLD", "REAL_RISK", "REAL_TIME", "REAL_STALE")
 
 # priorities: higher = more important (survives rate limits first)
 P_HOLD, P_BUY, P_INFO, P_EXIT, P_URGENT = 0, 1, 2, 3, 4
 KIND_PRIORITY = {"PAPER_BUY": P_BUY, "PAPER_HOLD": P_HOLD, "PAPER_EXIT": P_EXIT, "PAPER_CLOSED": P_INFO,
                  "RISK_WARNING": P_EXIT, "TIME_WARNING": P_INFO, "DATA_STALE": P_URGENT, "DATA_RECOVERED": P_INFO,
                  "FEED_FAILURE": P_URGENT, "FINAL5": P_INFO, "MANUAL_HOLD": P_INFO, "MANUAL_EXIT": P_URGENT,
-                 "MANUAL_RISK": P_URGENT, "TEST": P_URGENT}
+                 "MANUAL_RISK": P_URGENT, "TEST": P_URGENT,
+                 # YOUR real positions (facts from the read-only account sync; assessments experimental)
+                 "REAL_FILL": P_URGENT, "REAL_CLOSED": P_URGENT, "ACCOUNT_SYNC": P_URGENT, "REAL_EXIT": P_URGENT,
+                 "REAL_RISK": P_URGENT, "REAL_TIME": P_URGENT, "REAL_STALE": P_EXIT, "REAL_HOLD": P_INFO}
 # a notice older than this (seconds since it was queued) is not sent: it would describe a past state
-MAX_AGE_S = {"PAPER_CLOSED": 900, "FINAL5": 120, "DATA_RECOVERED": 300, "TEST": 600}
+MAX_AGE_S = {"PAPER_CLOSED": 900, "FINAL5": 120, "DATA_RECOVERED": 300, "TEST": 600, "REAL_FILL": 600,
+             "REAL_CLOSED": 1800, "ACCOUNT_SYNC": 600}
 DEFAULT_MAX_AGE_S = 60
 ACTIVE_MARKET_KINDS = frozenset({
     "PAPER_BUY", "PAPER_HOLD", "PAPER_EXIT", "MANUAL_HOLD", "MANUAL_EXIT",
     "MANUAL_RISK", "RISK_WARNING", "TIME_WARNING", "FINAL5",
+    "REAL_EXIT", "REAL_RISK", "REAL_TIME", "REAL_STALE", "REAL_HOLD",
 })
 EXPIRY_MARGIN_S = 1.0         # an expiring signal must arrive with at least this much life left, else not sent
 
@@ -142,7 +148,11 @@ class Outbox:
 
 # ---------------------------------------------------------------------------------------------- message formats
 def _head(title):
-    return [f"🧪 SMART SCALP · {title}", LABEL]
+    return [f"🧪 {title}", LABEL]
+
+
+def _sz(x):
+    return "—" if x is None else f"{x:g}"
 
 
 def paper_buy(ticker, side, ask, ask_size, bid, bid_size, signal_ts, expires_ts, books, validation_label):
@@ -195,13 +205,33 @@ def paper_closed(pos, exit_px, net, reason, hold_s):
     ])
 
 
+def real_position(v):
+    """YOUR confirmed position (facts from the read-only account sync) + the current state. Hard limits are
+    labelled LIMIT; model-based states are labelled experimental. Never an order; you decide."""
+    side, state = v["side"], v["state"]
+    hard = v.get("level") == "risk"
+    if state == "HOLD":
+        head = f"HOLD {side} (experimental)"
+    elif state == "EXIT WATCH":
+        head = f"EXIT WATCH {side} — bid {cents(v.get('bid'))} ({v['reason'].split(';')[0]}" + \
+            ("" if hard or "experimental" in v["reason"] else ", experimental") + ")"
+    elif state in ("DATA STALE", "NO BID"):
+        head = f"DATA STALE {side} — value UNKNOWN ({v['reason']})"
+    else:
+        head = f"{state} {side}" + (f" — bid {cents(v.get('bid'))}" if v.get("bid") is not None else "")
+    left = v.get("seconds_left")
+    return "\n".join([
+        ("⚠️ " if hard else "🧾 ") + head,
+        f"You hold {side} {v['qty']:g} @ {cents(v['avg_entry'])} (confirmed) · est {money(v.get('net_est'))}",
+        f"{v['ticker']}" + ("" if left is None else f" · {left // 60}m{left % 60:02d}s left")])
+
+
 def manual_notice(text):
     return f"SMART SCALP · User-reported position · informational\n{text}\nNOT VALIDATED · No order is placed."
 
 
 def feed_notice(title, detail):
-    return "\n".join(_head(title) + [detail, "Do not act on any scalp signal until the feed recovers."
-                                     if "RECOVERED" not in title else "Scalp signals resume."])
+    return "\n".join([f"🧪 SCALP {title}", detail + (" Signals paused." if "RECOVERED" not in title else "")])
 
 
 def final5_notice(text):

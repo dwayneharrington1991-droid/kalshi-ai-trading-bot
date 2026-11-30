@@ -16,10 +16,17 @@ table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:ta
 form{display:flex;flex-wrap:wrap;gap:8px;align-items:end}label{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
 input,select,button{font:inherit;min-height:44px;border-radius:8px;border:1px solid var(--line);background:#0b1420;color:var(--white);padding:6px 10px;max-width:130px}
 button{background:#1a2c40;cursor:pointer;max-width:none}#msg{font-size:13px;color:var(--amber)}
+.pos{border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:8px}.pos .st{font-size:22px;font-weight:800}
+.risk{color:#f85149}.hold{color:var(--amber)}.exit{color:var(--up)}.stale{color:var(--muted)}
+details summary{cursor:pointer;color:var(--muted);font-size:13px;min-height:44px;display:flex;align-items:center}
 </style></head><body><main>
 <div class="banner">PAPER / SHADOW MODE · no orders are placed · scalp Telegram notices are labelled PAPER / UNVALIDATED and are not trading instructions · no strategy is validated</div>
 <div id="stale" class="banner" style="color:#fff;background:#7f1d1d;border-color:#f85149" hidden>DATA NOT CURRENT — do not act on any recommendation until the feed recovers</div>
 <div id="health" class="lbl">checking…</div><div id="valid" class="banner" style="color:#91a5be;border-color:#263448;background:#0b1420"></div>
+<section class="card" id="acctcard"><div class="lbl">MY LIVE KALSHI POSITIONS — AUTO-SYNCED (read-only; this system never places, cancels or changes orders)</div>
+<div id="acct" class="lbl" style="margin-top:4px">checking account sync…</div><div id="realpos">No open position detected.</div>
+<div class="lbl" style="margin-top:8px">ENTRY, QUANTITY, FEES AND SALES COME FROM YOUR ACCOUNT FILLS. Current value is an estimate at the executable bid with an estimated exit fee. HOLD / EXIT WATCH states are experimental and unvalidated; RISK / TIME are hard limits. You decide.</div>
+<div class="scroll"><table id="realclosed"></table></div></section>
 <section class="card"><div class="row"><div><div class="lbl">PAPER NET P&amp;L (rule books, after fees)</div><div id="ovnet" class="big">—</div></div><div><div class="lbl">COMPLETED SCALPS</div><div id="ovn" class="big">—</div></div><div><div class="lbl">PROFITABLE</div><div id="ovwin" class="big">—</div></div><div><div class="lbl">vs NON-AI CONTROL (net/trade)</div><div id="ovctl" class="big">—</div></div></div></section>
 <section class="card"><div class="row"><div><div class="lbl">UNREALIZED (open paper, est. net)</div><div id="unreal" class="big">—</div></div><div><div class="lbl">DRAWDOWN (rule books, max)</div><div id="ovdd" class="big">—</div></div><div><div class="lbl">OPEN PAPER POSITIONS</div><div id="nopen" class="big">—</div></div></div></section>
 <section class="card" id="sigcard"><div class="lbl">LATEST PAPER ENTRY SIGNAL (expires 5 s after the signal)</div><div id="sig" class="big">None yet.</div><div id="sigd" class="lbl"></div></section>
@@ -28,13 +35,13 @@ button{background:#1a2c40;cursor:pointer;max-width:none}#msg{font-size:13px;colo
 <div class="row" style="margin-top:10px"><div><div class="lbl">UP bid / ask</div><div id="upq" class="big">—</div></div>
 <div><div class="lbl">DOWN bid / ask</div><div id="dnq" class="big">—</div></div><div><div class="lbl">TIME LEFT</div><div id="left" class="big">—</div></div>
 <div><div class="lbl">BTC vs strike</div><div id="dist" class="big">—</div></div><div><div class="lbl">Fair UP (model)</div><div id="fair" class="big">—</div></div></div></section>
-<section class="card"><div class="lbl">MY OPEN MANUAL POSITIONS · HOLD / EXIT</div><div id="manual">None confirmed.</div>
+<section class="card"><details id="manualbox"><summary>MANUAL FALLBACK — only if the auto-sync above is unavailable (positions typed here are tracked separately)</summary><div class="lbl">MY OPEN MANUAL POSITIONS · HOLD / EXIT</div><div id="manual">None confirmed.</div>
 <form id="buy"><label>Side<select name="side"><option>UP</option><option>DOWN</option></select></label>
 <label>Fill price ¢<input name="price" type="number" min="1" max="99" step="1" required></label>
 <label>Contracts<input name="qty" type="number" min="1" step="1" value="1" required></label>
 <label>Risk limit ¢<input name="risk" type="number" min="1" max="99" step="1" value="10"></label>
 <label>Fill time UTC (optional)<input name="filled_at" type="time" step="1"></label>
-<button>I BOUGHT — track it</button></form><div id="msg"></div></section>
+<button>I BOUGHT — track it</button></form><div id="msg"></div></details></section>
 <section class="card"><div class="lbl">TELEGRAM</div><div id="tg" class="lbl">—</div><div id="openings" class="lbl" style="margin-top:6px"></div><div class="scroll"><table id="notices"></table></div></section>
 <section class="card"><div class="lbl">FINAL 5-MINUTE OUTLOOK &amp; MESSAGE TEXT (dashboard copy)</div><div id="previews"></div></section>
 <section class="card"><div class="lbl">THEORETICAL SIGNALS</div><div class="scroll"><table id="score"></table></div>
@@ -90,6 +97,36 @@ window.sell=sell;
 // Freshness uses the SERVER clock (served_at), so a wrong iPad clock can never fake or hide staleness.
 let skew=0,lastOk=0,sig=null;const now=()=>Date.now()+skew;const hms=ms=>new Date(ms).toISOString().slice(11,19);
 function tick(){if(!sig){return}const left=(sig.expires_ts*1000-now())/1000;$('sig').innerHTML=`<span class="${sig.side==='UP'?'up':'down'}">PAPER BUY ${sig.side}</span> at ${c(sig.ask)} · `+(left>0?`<span class="wait">expires in ${left.toFixed(1)} s</span>`:`<span class="dead">EXPIRED ${hms(sig.expires_ts*1000)} UTC — do not act</span>`);$('sigd').textContent=`${sig.ticker} · signal ${hms(sig.signal_ts*1000)} UTC · ${sig.books.join(', ')} · PAPER / UNVALIDATED`}
+const esc=x=>String(x==null?'':x).replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+const q2=x=>x==null?'—':(+x).toFixed(2).replace(/\.00$/,'');
+function renderAccount(a){
+  const h=a.health||'NOT_INSTALLED';const ok=a.last_ok||{};
+  const sync=ok.fills?Math.max(0,(now()-ok.fills*1000)/1000):null;
+  const label={CONNECTED:'CONNECTED',STALE:'DATA STALE',NOT_CONFIGURED:'NOT CONNECTED — read-only key not set up',
+    NOT_INSTALLED:'NOT INSTALLED',TRADING_CAPABLE_KEY_REFUSED:'KEY REFUSED — it can trade; a read-only key is required',
+    SCOPE_UNVERIFIED:'KEY NOT VERIFIED READ-ONLY',PERMISSION_DENIED:'PERMISSION DENIED',KEY_UNUSABLE:'KEY UNUSABLE','SERVICE DOWN':'SYNC SERVICE DOWN'}[h]||h;
+  const lat=a.detect_latency_s||{};
+  $('acct').innerHTML=`Account: <b class="${h==='CONNECTED'?'exit':'risk'}">${esc(label)}</b> · last sync ${sync==null?'—':sync.toFixed(1)+' s ago'}`+
+    (lat.n?` · fill detection median ${lat.median.toFixed(1)} s (max ${lat.max.toFixed(1)} s, ${lat.n} fills)`:'')+
+    ((a.reason&&h!=='CONNECTED')?` · ${esc(a.reason)}`:'')+(a.quarantined?` · ${a.quarantined} fill record(s) quarantined`:'');
+  const P=a.positions||[];
+  $('realpos').innerHTML=P.length?P.map(v=>{const cls=['risk','exit','hold','info'].includes(v.level)?v.level:'stale';const left=v.seconds_left==null?'—':Math.floor(v.seconds_left/60)+'m '+String(v.seconds_left%60).padStart(2,'0')+'s';
+    return `<div class="pos"><div class="st ${cls}">${esc(v.state)} <span class="${v.side==='UP'?'up':'down'}">${esc(v.side)}</span></div>`+
+    `<div class="lbl">${esc(v.reason)}</div><div class="row" style="margin-top:6px">`+
+    `<div><div class="lbl">CONTRACTS (confirmed)</div><div class="big">${q2(v.qty)}</div></div>`+
+    `<div><div class="lbl">AVG ENTRY (confirmed)</div><div class="big">${c(v.avg_entry)}</div></div>`+
+    `<div><div class="lbl">ENTRY FEES</div><div class="big">${m(v.open_entry_fees)}</div></div>`+
+    `<div><div class="lbl">BID NOW (shown)</div><div class="big">${c(v.bid)}${v.bid_size==null?'':' ('+q2(v.bid_size)+')'}</div></div>`+
+    `<div><div class="lbl">EST. NET IF SOLD</div><div class="big">${v.net_est==null?'UNKNOWN':m(v.net_est)}</div></div>`+
+    `<div><div class="lbl">REALIZED</div><div class="big">${m(v.realized)}</div></div>`+
+    `<div><div class="lbl">TIME LEFT</div><div class="big">${left}</div></div></div>`+
+    `<div class="lbl" style="margin-top:6px">${esc(v.ticker)} · target ${m(v.target_net)} · risk limit ${m(v.risk_net)} · sync ${esc(v.reconciliation||'—')}</div></div>`}).join('')
+    :(h==='CONNECTED'?'No open BTC 15-minute position in your account.':'Positions unavailable until the account sync is connected.');
+  const C=a.closed||[];
+  $('realclosed').innerHTML=C.length?'<tr><th>Closed (UTC)</th><th>Market</th><th>Side</th><th>Qty</th><th>Avg in</th><th>How</th><th>Net after fees</th></tr>'+
+    C.slice().reverse().map(x=>`<tr><td>${x.closed_at?hms(x.closed_at*1000):'—'}</td><td>${esc(String(x.ticker).slice(-14))}</td><td>${esc(x.side)}</td><td>${q2(x.bought)}</td><td>${c(x.avg_buy_price)}</td><td>${esc(x.close_reason)}</td><td>${m(x.realized)}</td></tr>`).join('')+
+    `<tr><td colspan="6">Realized today (UTC)</td><td>${m(a.realized_today)}</td></tr>`:'';
+}
 let statusInFlight=false;
 async function load(){
   if(statusInFlight)return;
@@ -149,6 +186,7 @@ const pp=(s.open_positions||[]).filter(p=>!p.manual);$('paper').innerHTML='<tr><
 {const g=s.telegram||{};const L=g.last_hour||{};const B=L.by_status||{};$('tg').textContent=g.updated_at?`Scalp notices: ${g.enabled?'ENABLED':'DISABLED'} · credentials ${g.credentials?'ok':'MISSING'} · last hour sent ${L.sent||0}`+Object.entries(B).filter(([k])=>k!=='SENT').map(([k,v])=>` · ${k.toLowerCase().replace(/_/g,' ')} ${v}`).join('')+` · delivery median ${L.latency_median_s==null?'—':L.latency_median_s.toFixed(2)+' s'} (max ${L.latency_max_s==null?'—':L.latency_max_s.toFixed(2)+' s'}) · last sent ${g.last_sent_at?g.last_sent_at.slice(11,19)+' UTC':'—'}`+(g.last_error?` · last error: ${g.last_error}`:'')+((Date.now()+skew-Date.parse(g.updated_at))>30000?' · SENDER NOT RUNNING':''):'Scalp notices: sender not running';
 const oa=s.opening_alerts||{};$('openings').textContent=oa.opening?`Opening alerts (separate service): last ${oa.opening[0]} ${String(oa.opening[1]).slice(11,19)} UTC ${oa.opening[2]} · minute-6 last ${oa.minute6?oa.minute6[0]+' '+String(oa.minute6[1]).slice(11,19)+' UTC '+oa.minute6[2]:'—'}`:'';
 $('notices').innerHTML='<tr><th>Queued UTC</th><th>Kind</th><th>Status</th><th>Delivery</th></tr>'+(s.notices||[]).map(n=>`<tr><td>${hms(n.created_at*1000)}</td><td>${n.kind}</td><td>${n.status}</td><td>${n.latency_s==null?'—':n.latency_s.toFixed(2)+' s'}</td></tr>`).join('')}
+renderAccount(s.account||{});
 $('err').textContent=(s.errors||[]).length?'Recent feed errors: '+s.errors.slice(-2).join(' | '):''}
 load();setInterval(load,2000);setInterval(tick,250);
 window.addEventListener('online',load);

@@ -1,0 +1,561 @@
+"""Read-only Kalshi account sync for Smart Scalp (scripts/scalp_account.py) + real-position monitoring in the engine.
+
+All fixtures are SYNTHETIC (generated keys / mocked transport). Covers: the no-write policy (no order, cancel,
+amend or transfer is possible; a trading-capable key is refused before any portfolio read), BUY UP/DOWN, partial
+and multiple fills, weighted-average entry, partial sales, exact fees/realized P&L, duplicates, contradictory
+duplicates, out-of-order delivery, restart rebuild, settlement, old fills, permission denial, 429 backoff,
+reconciliation against position_fp, and the engine's HOLD / EXIT WATCH / RISK / STALE states and alert dedup.
+"""
+import json
+import re
+import sys
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import scalp_account as sa  # noqa: E402
+import scalp_notify as sn  # noqa: E402
+import smart_scalp_service as ss  # noqa: E402
+
+TK = "KXBTC15M-26NOV301530-30"
+TK2 = "KXBTC15M-26NOV301545-45"
+T0 = 1_796_070_000.0
+KEY = "test-key-id-0000"
+
+
+def fill(fid, outcome, count, yes_price, fee, ts, ticker=TK, **extra):
+    yes = Decimal(str(yes_price))
+    return {"fill_id": fid, "trade_id": fid, "order_id": "o-" + fid, "ticker": ticker, "market_ticker": ticker,
+            "outcome_side": outcome, "book_side": "bid" if outcome == "yes" else "ask",
+            "count_fp": f"{count:.2f}", "yes_price_dollars": f"{yes:.4f}", "no_price_dollars": f"{1 - yes:.4f}",
+            "fee_cost": f"{fee:.4f}", "is_taker": True, "ts": int(ts), "exchange_index": 0, **extra}
+
+
+def norm(raws):
+    return [dict(sa.normalize_fill(r), received_at=r["ts"] + 1) for r in raws]
+
+
+# ------------------------------------------------------------------------------------------- no-write policy
+class Recorder:
+    def __init__(self, routes=None):
+        self.calls, self.routes = [], routes or {}
+
+    def __call__(self, host, url, headers):
+        self.calls.append((host, url, headers))
+        path = url.split("?")[0]
+        status, body = self.routes.get(path, (200, {}))
+        return status, json.dumps(body(url) if callable(body) else body).encode()
+
+
+@pytest.mark.parametrize("method", ["POST", "PUT", "PATCH", "DELETE", "get", "HEAD", "OPTIONS"])
+@pytest.mark.parametrize("path", ["/trade-api/v2/portfolio/orders", "/trade-api/v2/portfolio/orders/abc",
+                                  "/trade-api/v2/portfolio/orders/abc/amend", "/trade-api/v2/portfolio/orders/batched",
+                                  "/trade-api/v2/portfolio/orders/abc/decrease", "/trade-api/v2/portfolio/transfer",
+                                  "/trade-api/v2/portfolio/fills"])
+def test_every_write_method_and_order_or_transfer_path_is_blocked_before_any_connection(method, path):
+    rec = Recorder()
+    t = sa.ReadOnlyTransport(KEY, lambda m: "sig", opener=rec)
+    with pytest.raises(sa.WriteBlocked):
+        t.request(method, path, {"ticker": TK})
+    assert rec.calls == []
+
+
+@pytest.mark.parametrize("path", ["/trade-api/v2/portfolio/orders", "/trade-api/v2/portfolio/transfer",
+                                  "/trade-api/v2/portfolio/balance", "/trade-api/v2/api_keys/x", "/trade-api/v2/../x"])
+def test_even_get_is_refused_outside_the_four_endpoint_allowlist(path):
+    rec = Recorder()
+    with pytest.raises(sa.WriteBlocked):
+        sa.ReadOnlyTransport(KEY, lambda m: "sig", opener=rec).get(path)
+    assert rec.calls == []
+
+
+def test_source_has_no_write_capability():
+    src = (Path(sa.__file__)).read_text(encoding="utf-8")
+    assert not re.search(r"\b(POST|PUT|PATCH|DELETE)\b", src)
+    assert "portfolio/orders" not in src and "/transfer" not in src and "amend" not in src.replace("amend or", "")
+    assert not re.search(r"^\s*(import|from)\s+(httpx|requests|aiohttp)", src, re.M)
+    assert "kalshi_client" not in src and "body=" not in src and "data=" not in src
+    assert src.count("conn.request(") == 1 and "conn.request(READ_METHOD" in src and 'READ_METHOD = "GET"' in src
+    assert set(sa.ALLOWED_GET) == {"/trade-api/v2/portfolio/fills", "/trade-api/v2/portfolio/positions",
+                                   "/trade-api/v2/portfolio/settlements", "/trade-api/v2/api_keys"}
+
+
+def test_unknown_query_parameters_and_values_are_refused():
+    t = sa.ReadOnlyTransport(KEY, lambda m: "sig", opener=Recorder())
+    for bad in ({"action": "buy"}, {"order_id": "x"}, {"min_ts": 1.5}, {"min_ts": True}, {"limit": [1]}):
+        with pytest.raises(sa.WriteBlocked):
+            t.get("/trade-api/v2/portfolio/fills", bad)
+
+
+def test_signature_covers_timestamp_get_and_path_without_query():
+    seen = []
+    rec = Recorder({"/trade-api/v2/portfolio/fills": (200, {"fills": [], "cursor": ""})})
+    t = sa.ReadOnlyTransport(KEY, lambda m: seen.append(m) or "sig", opener=rec)
+    t.get("/trade-api/v2/portfolio/fills", {"min_ts": 5, "limit": 200})
+    host, url, headers = rec.calls[0]
+    assert host == "api.elections.kalshi.com" and url.startswith("/trade-api/v2/portfolio/fills?")
+    assert seen[0] == headers["KALSHI-ACCESS-TIMESTAMP"] + "GET/trade-api/v2/portfolio/fills"
+
+
+def keys_route(scopes, key=KEY, **extra):
+    return (200, {"api_keys": [{"api_key_id": "other", "name": "x", "scopes": ["read", "write"]},
+                               {"api_key_id": key, "name": "monitor", "scopes": scopes, **extra}]})
+
+
+@pytest.mark.parametrize("scopes,status", [
+    (["read"], "READ_ONLY_VERIFIED"), (["read", "read::portfolio_balance"], "READ_ONLY_VERIFIED"),
+    (["read", "write"], "TRADING_CAPABLE_KEY_REFUSED"), (["read", "write::trade"], "TRADING_CAPABLE_KEY_REFUSED"),
+    (["read", "write::transfer"], "TRADING_CAPABLE_KEY_REFUSED"), ([], "SCOPE_UNVERIFIED"),
+    (["read::portfolio_balance"], "SCOPE_UNVERIFIED"), (["read", "admin"], "SCOPE_UNVERIFIED")])
+def test_scope_verification(scopes, status):
+    t = sa.ReadOnlyTransport(KEY, lambda m: "s", opener=Recorder({"/trade-api/v2/api_keys": keys_route(scopes)}))
+    assert sa.verify_read_only(t, KEY)[0] == status
+
+
+def test_trading_capable_key_never_reads_the_portfolio(tmp_path):
+    rec = Recorder({"/trade-api/v2/api_keys": keys_route(["read", "write"])})
+    sy = sa.Syncer(sa.Store(tmp_path / "a.sqlite3"), None, sa.ReadOnlyTransport(KEY, lambda m: "s", opener=rec), KEY,
+                   clock=lambda: T0)
+    sy.tick()
+    assert sy.status == "TRADING_CAPABLE_KEY_REFUSED"
+    assert [u.split("?")[0] for _, u, _ in rec.calls] == ["/trade-api/v2/api_keys"]
+    assert sy.state(T0)["health"] == "TRADING_CAPABLE_KEY_REFUSED"
+
+
+def test_key_missing_from_its_own_metadata_is_unverified():
+    t = sa.ReadOnlyTransport(KEY, lambda m: "s", opener=Recorder({"/trade-api/v2/api_keys": keys_route(["read"], key="zz")}))
+    assert sa.verify_read_only(t, KEY)[0] == "SCOPE_UNVERIFIED"
+
+
+# ------------------------------------------------------------------------------------------- position maths
+def test_buy_up_and_buy_down_sides_prices_fees():
+    up = sa.build_positions(norm([fill("a", "yes", 5, 0.43, 0.09, T0)]))[0]
+    assert (up["side"], up["qty"], up["avg_entry"], up["open_entry_fees"]) == ("UP", 5, Decimal("0.43"), Decimal("0.09"))
+    down = sa.build_positions(norm([fill("b", "no", 3, 0.78, 0.05, T0)]))[0]
+    assert (down["side"], down["qty"], down["avg_entry"]) == ("DOWN", 3, Decimal("0.22"))   # NO price = 1 - YES
+
+
+def test_partial_fills_weighted_average_partial_sale_and_close_exact():
+    raws = [fill("b1", "no", 2, 0.78, 0.03, T0), fill("b2", "no", 3, 0.76, 0.04, T0 + 1),   # DOWN 2@22 + 3@24
+            fill("s1", "yes", 2, 0.64, 0.02, T0 + 60),                                     # sell DOWN 2 @ 36
+            fill("s2", "yes", 3, 0.60, 0.03, T0 + 90)]                                     # sell DOWN 3 @ 40
+    c = sa.build_positions(norm(raws))[0]
+    avg = (Decimal("0.22") * 2 + Decimal("0.24") * 3) / 5
+    r1 = 2 * (Decimal("0.36") - avg) - Decimal("0.02") - Decimal("0.07") * 2 / 5
+    r2 = 3 * (Decimal("0.40") - avg) - Decimal("0.03") - (Decimal("0.07") - Decimal("0.07") * 2 / 5)
+    kinds = [e["kind"] for e in c["events"]]
+    assert kinds == ["BUY", "BUY_ADD", "SELL", "SELL_CLOSE"]
+    assert c["events"][2]["realized"] == r1 and c["events"][2]["qty_after"] == 3
+    assert c["status"] == "CLOSED" and c["close_reason"] == "SOLD" and c["realized"] == r1 + r2
+    assert c["realized"] == 5 * Decimal("0.384") - 5 * avg - Decimal("0.12")    # proceeds - cost - all fees
+
+
+def test_fractional_counts_and_fee_precision():
+    c = sa.build_positions(norm([fill("f1", "yes", 1.25, 0.4123, 0.0123, T0), fill("f2", "yes", 0.75, 0.43, 0.0071, T0 + 1),
+                                 fill("f3", "no", 0.50, 0.55, 0.0049, T0 + 5)]))[0]
+    avg = (Decimal("1.25") * Decimal("0.4123") + Decimal("0.75") * Decimal("0.43")) / 2
+    assert c["avg_entry"] == avg and c["qty"] == Decimal("1.5")
+    assert c["events"][-1]["realized"] == Decimal("0.5") * (Decimal("0.55") - avg) - Decimal("0.0049") - Decimal("0.0194") / 4
+
+
+def test_out_of_order_and_duplicate_delivery_give_the_same_position(tmp_path):
+    raws = [fill("x1", "yes", 2, 0.40, 0.02, T0), fill("x2", "yes", 1, 0.46, 0.01, T0 + 3), fill("x3", "no", 1, 0.48, 0.01, T0 + 9)]
+    st = sa.Store(tmp_path / "a.sqlite3")
+    for r in [raws[2], raws[0], raws[2], raws[1], raws[0]]:
+        st.add_fill(r, T0 + 20)
+    assert st.db.execute("SELECT COUNT(*) FROM fills").fetchone()[0] == 3
+    got = sa.build_positions(st.fills())
+    want = sa.build_positions(norm(raws))
+    assert [(c["qty"], c["avg_entry"], c["realized"]) for c in got] == [(c["qty"], c["avg_entry"], c["realized"]) for c in want]
+
+
+def test_contradictory_duplicate_is_quarantined_and_flags_mismatch(tmp_path):
+    st = sa.Store(tmp_path / "a.sqlite3")
+    assert st.add_fill(fill("d1", "yes", 2, 0.40, 0.02, T0), T0 + 1)
+    assert not st.add_fill(fill("d1", "yes", 5, 0.40, 0.02, T0), T0 + 2)        # same id, different count
+    assert st.fills()[0]["count"] == 2
+    assert "CONTRADICTORY" in st.db.execute("SELECT reason FROM quarantine").fetchone()[0]
+    sy = sa.Syncer(st, clock=lambda: T0 + 3)
+    sy.rebuild(T0 + 3)
+    sy.position_snapshot_at = T0 + 10
+    assert sy.state(T0 + 3)["open"][0]["reconciliation"].startswith("MISMATCH")
+
+
+def test_ambiguous_records_are_quarantined_not_guessed(tmp_path):
+    st = sa.Store(tmp_path / "a.sqlite3")
+    bad = [dict(fill("q1", "yes", 1, 0.4, 0.01, T0), fee_cost=1),                     # integer fee: units unverified
+           dict(fill("q2", "yes", 1, 0.4, 0.01, T0), book_side="ask"),               # conflicting direction
+           dict(fill("q3", "yes", 1, 0.4, 0.01, T0), side="yes", action="sell"),     # legacy disagrees
+           dict(fill("q4", "yes", 1, 0.4, 0.01, T0), no_price_dollars="0.7000")]     # prices do not sum to $1
+    assert not any(st.add_fill(r, T0) for r in bad)
+    assert st.db.execute("SELECT COUNT(*) FROM quarantine").fetchone()[0] == 4
+    assert st.db.execute("SELECT COUNT(*) FROM fills").fetchone()[0] == 0
+
+
+def test_legacy_consistent_fields_and_non_btc_markets():
+    f = sa.normalize_fill(dict(fill("l1", "no", 1, 0.3, 0.01, T0), side="yes", action="sell"))
+    assert f["outcome"] == "no"
+    assert not sa.Store.__new__(sa.Store) is None
+    st = sa.Store(Path(__import__("tempfile").mkdtemp()) / "a.sqlite3")
+    assert not st.add_fill(fill("e1", "yes", 1, 0.3, 0.01, T0, ticker="KXETH15M-26NOV301530-30"), T0)
+
+
+def test_multiple_independent_positions_and_flip():
+    raws = [fill("m1", "yes", 2, 0.40, 0.02, T0), fill("m2", "no", 4, 0.70, 0.03, T0 + 1, ticker=TK2),
+            fill("m3", "no", 3, 0.45, 0.03, T0 + 5)]   # sells UP 2 @ 45 (YES price) and opens DOWN 1 @ 55
+    cs = sa.build_positions(norm(raws))
+    by = {(c["ticker"], c["side"]): c for c in cs}
+    assert by[(TK2, "DOWN")]["qty"] == 4 and by[(TK2, "DOWN")]["avg_entry"] == Decimal("0.30")
+    assert by[(TK, "UP")]["status"] == "CLOSED" and by[(TK, "UP")]["realized"] == 2 * Decimal("0.05") - Decimal("0.02") - Decimal("0.02")
+    assert by[(TK, "DOWN")]["qty"] == 1 and by[(TK, "DOWN")]["avg_entry"] == Decimal("0.55")
+    assert by[(TK, "DOWN")]["open_entry_fees"] == Decimal("0.01")
+
+
+@pytest.mark.parametrize("result,payout", [("no", Decimal(1)), ("yes", Decimal(0))])
+def test_settlement_closes_the_remainder(result, payout):
+    fs = norm([fill("s1", "no", 5, 0.78, 0.09, T0), fill("s2", "yes", 2, 0.70, 0.02, T0 + 30)])
+    c = sa.build_positions(fs, {TK: {"market_result": result, "settled_ts": T0 + 1000}})[0]
+    assert c["status"] == "CLOSED" and c["close_reason"] == "SETTLED" and c["qty"] == 0
+    assert c["events"][-1]["realized"] == 3 * (payout - Decimal("0.22")) - Decimal("0.09") * 3 / 5
+
+
+def test_market_close_from_ticker():
+    assert sa.market_close_ts(TK) == 1796070600.0   # 2026-11-30 15:30 ET == 20:30 UTC
+
+
+# ------------------------------------------------------------------------------------------- syncer
+def account_routes(fills_list, positions=None, scopes=("read",), settlements=()):
+    return {"/trade-api/v2/api_keys": keys_route(list(scopes)),
+            "/trade-api/v2/portfolio/fills": (200, lambda u: {"fills": list(fills_list), "cursor": ""}),
+            "/trade-api/v2/portfolio/positions": (200, lambda u: {"market_positions": positions(), "cursor": ""}
+                                                  if callable(positions) else {"market_positions": positions or [], "cursor": ""}),
+            "/trade-api/v2/portfolio/settlements": (200, lambda u: {"settlements": list(settlements), "cursor": ""})}
+
+
+class Clock:
+    def __init__(self, t):
+        self.t = t
+
+    def __call__(self):
+        return self.t
+
+
+def syncer(tmp_path, routes, clock, outbox=True):
+    ob = sn.Outbox(tmp_path / "n.sqlite3") if outbox else None
+    rec = Recorder(routes)
+    return sa.Syncer(sa.Store(tmp_path / "a.sqlite3"), ob, sa.ReadOnlyTransport(KEY, lambda m: "s", opener=rec), KEY,
+                     clock=clock), rec, ob
+
+
+def notices(ob):
+    return ob.db.execute("SELECT kind, dedup_key, text FROM notices ORDER BY id").fetchall()
+
+
+def test_buy_is_detected_alerted_once_and_survives_restart(tmp_path):
+    clock = Clock(T0 + 2)
+    fl = [fill("b1", "no", 5, 0.78, 0.09, T0)]
+    pos = [{"ticker": TK, "position_fp": "-5.00"}]
+    sy, rec, ob = syncer(tmp_path, account_routes(fl, pos), clock)
+    sy.tick()
+    clock.t += 6
+    sy.tick()
+    st = sy.state(clock.t)
+    assert st["health"] == "CONNECTED" and st["open"][0]["side"] == "DOWN" and st["open"][0]["qty"] == 5
+    assert st["open"][0]["reconciliation"] == "RECONCILED"
+    assert KEY not in json.dumps(st)
+    n = notices(ob)
+    assert [k for k, _, _ in n] == ["REAL_FILL"]
+    assert n[0][2].splitlines()[:2] == ["🧾 REAL FILL CONFIRMED", "BOUGHT DOWN — 22¢ × 5"]
+    assert all(u.split("?")[0] in sa.ALLOWED_GET for _, u, _ in rec.calls)
+    # restart: a new process on the same files rebuilds the same position and queues nothing new
+    sy2, _, ob2 = syncer(tmp_path, account_routes(fl, pos), clock)
+    sy2.tick()
+    assert sy2.state(clock.t)["open"][0]["avg_entry"] == 0.22 and len(notices(ob2)) == 1
+
+
+def test_partial_sell_then_close_alerts_with_actual_net(tmp_path):
+    clock = Clock(T0 + 2)
+    fl = [fill("b1", "no", 5, 0.78, 0.09, T0)]
+    positions = [{"ticker": TK, "position_fp": "-5.00"}]
+    sy, rec, ob = syncer(tmp_path, account_routes(fl, lambda: positions), clock)
+    sy.tick()
+    fl.append(fill("s1", "yes", 2, 0.64, 0.02, T0 + 60))
+    positions[0]["position_fp"] = "-3"
+    clock.t = T0 + 61
+    sy.tick()
+    fl.append(fill("s2", "yes", 3, 0.64, 0.03, T0 + 80))
+    positions.clear()
+    clock.t = T0 + 81
+    sy.tick()
+    n = notices(ob)
+    assert [k for k, _, _ in n] == ["REAL_FILL", "REAL_FILL", "REAL_CLOSED"]
+    assert n[1][2].splitlines()[:3] == ["🧾 REAL SALE CONFIRMED", "SOLD DOWN — 36¢ × 2",
+                                        "NET: +$0.22 (this sale, after fees)"]     # 2*(.36-.22) - .02 - .036 = .224
+    assert "Left: DOWN 3" in n[1][2]
+    assert n[2][2].splitlines()[1] == "SOLD DOWN — 36¢ × 3" and "Position closed · total +$0.56" in n[2][2]
+    st = sy.state(clock.t)
+    assert st["open"] == [] and st["closed"][0]["realized"] == pytest.approx(5 * 0.14 - 0.09 - 0.05)
+
+
+def test_old_fills_rebuild_state_but_are_not_alerted(tmp_path):
+    clock = Clock(T0 + 3600)
+    sy, _, ob = syncer(tmp_path, account_routes([fill("old", "yes", 1, 0.5, 0.02, T0)]), clock)
+    sy.tick()
+    assert sy.state(clock.t)["open"][0]["qty"] == 1 and notices(ob) == []
+    assert sy.store.db.execute("SELECT notified FROM events").fetchone()[0] == 0
+
+
+def test_permission_denied_and_rate_limit_back_off(tmp_path):
+    clock = Clock(T0)
+    routes = account_routes([])
+    routes["/trade-api/v2/portfolio/fills"] = (403, {})
+    sy, rec, _ = syncer(tmp_path, routes, clock)
+    sy.tick()
+    assert sy.status == "PERMISSION_DENIED" and sy.health(clock.t) == "PERMISSION_DENIED"
+    routes["/trade-api/v2/portfolio/fills"] = (429, {})
+    sy.status, sy.next["scope"] = "READ_ONLY_VERIFIED", 1e18
+    sy.next["fills"] = 0
+    clock.t = sy.retry_at
+    n = len(rec.calls)
+    sy.tick()
+    assert sy.backoff >= 2 and "rate limited" in sy.errors[-1]
+    sy.tick()                                   # inside the backoff window: no new request at all
+    assert len(rec.calls) == n + 1
+
+
+def test_stale_account_sync_is_reported_once(tmp_path):
+    clock = Clock(T0)
+    sy, _, ob = syncer(tmp_path, account_routes([]), clock)
+    sy.tick()
+    clock.t += sa.STALE_S + 5
+    assert sy.state(clock.t)["health"] == "STALE"
+    sy.state(clock.t + 1)
+    assert [k for k, _, _ in notices(ob)] == ["ACCOUNT_SYNC"]
+
+
+def test_reconciliation_waits_for_a_fresh_snapshot_then_flags_mismatch_and_settlement(tmp_path):
+    clock = Clock(T0 + 2)
+    sy, _, _ = syncer(tmp_path, account_routes([fill("b1", "yes", 3, 0.4, 0.03, T0)], [{"ticker": TK, "position_fp": "2.00"}]), clock)
+    sy.tick()
+    assert sy.state(clock.t)["open"][0]["reconciliation"] == "PENDING"     # snapshot not newer than fill + 2 s
+    clock.t += 6
+    sy.tick()
+    assert sy.state(clock.t)["open"][0]["reconciliation"].startswith("MISMATCH")
+    sy.account_positions = {}
+    clock.t = sa.market_close_ts(TK) + 10
+    assert sy.state(clock.t)["open"][0]["reconciliation"] == "AWAITING_SETTLEMENT"
+
+
+def test_missing_credentials_file(tmp_path):
+    assert sa.read_env_file(tmp_path / "none.env") is None
+
+
+# ------------------------------------------------------------------------------------------- engine (monitoring)
+OPEN = sa.market_close_ts(TK) - 900
+
+
+def quote(ub, ua, size=100):
+    return {"ub": ub, "ua": ua, "ubs": size, "uas": size, "db": round(1 - ua, 4), "da": round(1 - ub, 4),
+            "dbs": size, "das": size, "up_bid_depth5": size, "down_bid_depth5": size}
+
+
+def engine_at(tmp_path, t, ub=0.40, size=100):
+    e = ss.Engine(ss.Ledger(tmp_path / "l.sqlite3"))
+    e.outbox = sn.Outbox(tmp_path / "n.sqlite3")
+    e.new_market({"ticker": TK, "opens": OPEN, "closes": OPEN + 900, "strike": 100000.0}, OPEN)
+    tt = 0.0
+    while tt <= t:
+        e.add_row(OPEN + tt, quote(ub, round(ub + 0.02, 2), size), 100000, OPEN + tt - 0.5)
+        tt += 2
+    return e
+
+
+def account_file(tmp_path, ts, open_, health_ts=None):
+    (tmp_path / "account_state.json").write_text(json.dumps({
+        "updated_at": ts if health_ts is None else health_ts, "health": "CONNECTED", "status": "READ_ONLY_VERIFIED",
+        "last_ok": {"fills": ts}, "open": open_, "closed": []}))
+
+
+def cyc(side="UP", qty=5.0, avg=0.40, fees=0.09, opened=None, recon="RECONCILED"):
+    return {"cycle_id": f"{TK}:b1", "ticker": TK, "side": side, "status": "OPEN", "qty": qty, "avg_entry": avg,
+            "open_entry_fees": fees, "opened_at": opened if opened is not None else OPEN + 100,
+            "market_closes_at": OPEN + 900, "reconciliation": recon, "events": []}
+
+
+def view(e, tmp_path, ts):
+    return e.real_positions(ts, home=tmp_path)
+
+
+@pytest.mark.parametrize("bid,state,level", [(0.40, "HOLD", "hold"), (0.50, "EXIT WATCH", "exit"),
+                                             (0.25, "EXIT WATCH", "risk"), (0.35, "RISK LIMIT APPROACHING", "risk")])
+def test_engine_states_from_confirmed_entry_and_live_bid(tmp_path, bid, state, level):
+    e = engine_at(tmp_path, 300, ub=bid)
+    account_file(tmp_path, OPEN + 300, [cyc()])
+    v = view(e, tmp_path, OPEN + 300)["positions"][0]
+    assert (v["state"], v["level"]) == (state, level)
+    assert v["net_est"] == pytest.approx(5 * (bid - 0.40) - 0.09 - ss.sc.fee(bid, 5))
+    assert v["bid"] == bid
+
+
+def test_engine_down_side_uses_down_bid(tmp_path):
+    e = engine_at(tmp_path, 300, ub=0.40)          # DOWN bid = 1 - UP ask = 0.58
+    account_file(tmp_path, OPEN + 300, [cyc(side="DOWN", avg=0.45)])
+    v = view(e, tmp_path, OPEN + 300)["positions"][0]
+    assert v["bid"] == 0.58 and v["state"] == "EXIT WATCH" and "target" in v["reason"]
+
+
+def test_time_and_end_of_market_outrank_hold(tmp_path):
+    e = engine_at(tmp_path, 820)
+    account_file(tmp_path, OPEN + 820, [cyc()])
+    assert view(e, tmp_path, OPEN + 820)["positions"][0]["state"] == "TIME RUNNING OUT"
+    e = engine_at(tmp_path / "b", 874) if (tmp_path / "b").mkdir() is None else None
+    account_file(tmp_path / "b", OPEN + 874, [cyc()])
+    v = view(e, tmp_path / "b", OPEN + 874)["positions"][0]
+    assert v["state"] == "EXIT WATCH" and v["level"] == "risk"
+
+
+def test_stale_quote_stale_account_no_bid_and_mismatch_never_fabricate(tmp_path):
+    e = engine_at(tmp_path, 300)
+    account_file(tmp_path, OPEN + 330, [cyc()])
+    v = view(e, tmp_path, OPEN + 330)["positions"][0]          # last quote 30 s old
+    assert v["state"] == "DATA STALE" and v["net_est"] is None and v["bid"] is None
+    account_file(tmp_path, OPEN + 300, [cyc()], health_ts=OPEN + 200)
+    assert view(e, tmp_path, OPEN + 300)["health"] == "SERVICE DOWN"
+    assert view(e, tmp_path, OPEN + 300)["positions"][0]["state"] == "DATA STALE"
+    account_file(tmp_path, OPEN + 300, [cyc(recon="MISMATCH (account 2 vs fills 5)")])
+    v = view(e, tmp_path, OPEN + 300)["positions"][0]
+    assert v["state"] == "CHECK POSITION" and v["net_est"] is None
+    e2 = engine_at(tmp_path / "c", 300, ub=0.40) if (tmp_path / "c").mkdir() is None else None
+    e2.rows[-1]["ub"] = None
+    account_file(tmp_path / "c", OPEN + 300, [cyc()])
+    assert view(e2, tmp_path / "c", OPEN + 300)["positions"][0]["state"] == "NO BID"
+
+
+def test_other_market_awaiting_settlement_and_no_paper_mixing(tmp_path):
+    e = engine_at(tmp_path, 300)
+    other = dict(cyc(), ticker="KXBTC15M-26NOV301515-15", market_closes_at=OPEN, cycle_id="old")
+    account_file(tmp_path, OPEN + 300, [other])
+    v = view(e, tmp_path, OPEN + 300)["positions"][0]
+    assert v["state"] == "AWAITING SETTLEMENT"
+    assert e.positions == {} and e.ledger.db.execute("SELECT COUNT(*) FROM events WHERE book='account'").fetchone()[0] == 0
+
+
+def test_alerts_dedup_and_hold_does_not_spam(tmp_path):
+    e = engine_at(tmp_path, 300, ub=0.42)
+    for k in range(60):                                   # 2 minutes of evaluations in the same state
+        account_file(tmp_path, OPEN + 300, [cyc()])
+        view(e, tmp_path, OPEN + 300 + k * 0.0)
+    holds = e.outbox.db.execute("SELECT text FROM notices WHERE kind='REAL_HOLD'").fetchall()
+    assert len(holds) == 1 and holds[0][0].startswith("🧾 HOLD UP (experimental)")
+    e.rows[-1]["ub"] = 0.50
+    for _ in range(5):
+        view(e, tmp_path, OPEN + 300)
+    ex = e.outbox.db.execute("SELECT text FROM notices WHERE kind='REAL_EXIT'").fetchall()
+    assert len(ex) == 1 and "EXIT WATCH UP — bid 50¢ (target reached, experimental)" in ex[0][0]
+    assert "You hold UP 5 @ 40¢ (confirmed)" in ex[0][0]
+
+
+def test_no_account_service_shows_not_installed(tmp_path):
+    e = engine_at(tmp_path, 10)
+    v = view(e, tmp_path, OPEN + 10)
+    assert v["health"] == "NOT_INSTALLED" and v["positions"] == []
+
+
+def test_partial_poll_recovers_saved_fill_after_later_endpoint_429(tmp_path):
+    clock = Clock(T0 + 2)
+    fills = [fill("first", "yes", 2, .50, .04, T0)]
+    positions = [{"ticker": TK, "position_fp": "2"}]
+    routes = account_routes(fills, lambda: positions)
+    later = "/trade-api/v2/portfolio/settlements"
+    sy, rec, _ = syncer(tmp_path, routes, clock)
+    sy.tick()
+    assert sy.state(clock.t)["open"][0]["qty"] == 2
+    fills.append(fill("add", "yes", 1, .50, .02, T0 + 30))
+    positions[0]["position_fp"] = "3"
+    orig = routes[later]
+    routes[later] = (429, {})
+    clock.t = T0 + 32
+    sy.tick()
+    assert len(sy.store.fills()) == 2 and sy.state(clock.t)["health"] == "STALE"
+    count = len(rec.calls)
+    clock.t += 1
+    sy.tick()
+    assert len(rec.calls) == count
+    routes[later] = orig
+    clock.t += 6
+    sy.tick()
+    assert sy.state(clock.t)["open"][0]["qty"] == 3
+    assert sy.state(clock.t)["health"] == "CONNECTED"
+
+
+def test_missing_historical_fills_expose_unmatched_inventory_without_basis(tmp_path):
+    clock = Clock(T0)
+    sy, _, ob = syncer(tmp_path, account_routes([], [{"ticker": TK, "position_fp": "-2"}]), clock)
+    sy.tick()
+    [position] = sy.state(clock.t)["open"]
+    assert position["side"] == "DOWN" and position["qty"] == 2
+    assert position["avg_entry"] is None and position["reconciliation"].startswith("MISMATCH")
+    assert not notices(ob)
+
+
+def test_key_binding_refuses_reuse_by_other_key_or_subaccount(tmp_path):
+    path = tmp_path / "account.sqlite3"
+    original = sa.Store(path)
+    assert original.bind(KEY, 2)
+    assert original.add_fill(fill("old", "yes", 1, .50, .02, T0), T0)
+    reopened = sa.Store(path)
+    assert reopened.bind(KEY, 2)
+    assert not reopened.bind("different", 2)
+    assert not reopened.bind(KEY, 0)
+    assert reopened.fills()[0]["fill_id"] == "old"
+
+
+@pytest.mark.parametrize("page", [{"fills": []}, {"fills": [], "cursor": []}, {"fills": [None], "cursor": ""}])
+def test_incomplete_pagination_is_not_an_authoritative_empty_result(page):
+    path = "/trade-api/v2/portfolio/fills"
+    route = Recorder({path: (200, page)})
+    with pytest.raises(sa.AccountError, match="pagination cursor|malformed records"):
+        sa.ReadOnlyTransport(KEY, lambda _: "test-signature", opener=route).pages(path, "fills")
+
+
+def test_dst_ambiguous_or_nonexistent_ticker_time_is_unknown():
+    assert sa.market_close_ts("KXBTC15M-26NOV010115-15") is None
+    assert sa.market_close_ts("KXBTC15M-26MAR080215-15") is None
+    before = sa.market_close_ts("KXBTC15M-26MAR071515-15")
+    after = sa.market_close_ts("KXBTC15M-26MAR081515-15")
+    assert after - before == 23 * 3600
+
+
+def test_real_assessment_requires_reconciliation_and_full_bid_size(tmp_path):
+    e = engine_at(tmp_path, 300, ub=.65, size=1)
+    assert e.assess_real(cyc(recon="PENDING"), OPEN + 300, ss.REAL_DEFAULTS, "CONNECTED")["state"] == "UNKNOWN"
+    thin = e.assess_real(cyc(), OPEN + 300, ss.REAL_DEFAULTS, "CONNECTED")
+    assert thin["state"] == "NO BID" and thin["net_est"] is None
+    assert thin["full_size_bid"] is False
+
+
+def test_settlement_conflict_withholds_closed_score_and_preserves_original(tmp_path):
+    store = sa.Store(tmp_path / "a.sqlite3")
+    end = sa.market_close_ts(TK)
+    from datetime import datetime, timezone
+    stamp = datetime.fromtimestamp(end + 1, timezone.utc).isoformat()
+    first = {"ticker": TK, "market_result": "yes", "settled_time": stamp}
+    assert store.add_settlement(first, end + 2)
+    assert store.settlements()[TK]["market_result"] == "yes"
+    assert store.add_settlement(dict(first, market_result="no"), end + 3)
+    assert store.settlements() == {} and TK in store.quarantined_tickers()
+    assert store.db.execute("SELECT market_result FROM settlements").fetchone()[0] == "yes"
+
+
+def test_position_snapshot_mismatch_defers_a_new_fill_notice(tmp_path):
+    clock = Clock(T0)
+    positions = []
+    sy, _, ob = syncer(tmp_path, account_routes([fill("b", "no", 2, .55, .02, T0)], lambda: positions), clock)
+    sy.tick()
+    assert notices(ob) == []
+    positions.append({"ticker": TK, "position_fp": "-2"})
+    clock.t += 6
+    sy.tick()
+    assert [kind for kind, _, _ in notices(ob)] == ["REAL_FILL"]

@@ -402,3 +402,34 @@ def test_paper_quote_text_preserves_fractional_prices_and_sizes():
                        [("S1", ("grid", .05, .10, 240))], "fixture")
     assert "Ask 42.5¢ × 2.75" in msg
     assert "Bid 41.4¢ × 1.25" in msg
+
+
+def test_messages_are_short():
+    txt = sn.paper_buy("KXBTC15M-X", "DOWN", 0.22, 5, 0.21, 9, OPEN + 100, OPEN + 105,
+                       [("S1_DV_EDGE", ("thesis", None, 0.2, 240))], "x")
+    assert len(txt.splitlines()) <= 5 and len(txt) < 260
+    v = {"cycle_id": "c", "ticker": "KXBTC15M-X", "side": "DOWN", "qty": 5.0, "avg_entry": 0.22, "net_est": 0.61,
+         "bid": 0.36, "state": "EXIT WATCH", "reason": "target reached", "level": "exit", "seconds_left": 300}
+    t = sn.real_position(v)
+    assert t.splitlines()[0] == "🧾 EXIT WATCH DOWN — bid 36¢ (target reached, experimental)"
+    assert "You hold DOWN 5 @ 22¢ (confirmed)" in t and "+$0.61" in t and len(t.splitlines()) == 3
+    hard = sn.real_position(dict(v, reason="hard risk limit reached", level="risk", net_est=-0.55, bid=0.12))
+    assert hard.startswith("⚠️ EXIT WATCH DOWN — bid 12¢ (hard risk limit reached)") and "experimental" not in hard
+    hold = sn.real_position(dict(v, state="HOLD", level="hold"))
+    assert hold.startswith("🧾 HOLD DOWN (experimental)")
+    stale = sn.real_position(dict(v, state="DATA STALE", level="stale", net_est=None, bid=None, reason="no fresh Kalshi quote"))
+    assert "value UNKNOWN" in stale and "est —" in stale
+
+
+def test_old_market_settlement_is_recorded_without_a_notice(tmp_path):
+    e = engine(tmp_path)
+    e.outbox = sn.Outbox(tmp_path / "n.sqlite3")
+    book = next(iter(ss.SIGNAL_BOOKS))
+    old = ss.Position(1, book, "KXBTC15M-OLD", "UP", 0.40, 1.0, 100, OPEN - 4 * 3600, ("settle", None, None, 900))
+    fresh = ss.Position(2, book, "KXBTC15M-RECENT", "UP", 0.40, 1.0, 100, OPEN - 800, ("settle", None, None, 900))
+    e.positions = {1: old, 2: fresh}
+    e.settle_leftovers(OPEN + 60, {"KXBTC15M-OLD": "UP", "KXBTC15M-RECENT": "DOWN"})
+    assert e.positions == {}
+    assert e.ledger.db.execute("SELECT COUNT(*) FROM events WHERE kind='PAPER_SETTLED'").fetchone()[0] == 2
+    got = e.outbox.db.execute("SELECT position_id FROM notices WHERE kind='PAPER_CLOSED'").fetchall()
+    assert got == [(2,)]

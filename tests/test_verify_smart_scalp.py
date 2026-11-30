@@ -95,7 +95,7 @@ def test_wrong_dashboard_at_tailnet_root_fails_even_with_http_200(verifier, monk
 def test_installer_only_reports_success_for_both_active_units_and_fresh_paper_state(tmp_path, case, success):
     installer = (ROOT / "deploy/oracle/install_smart_scalp.sh").read_text()
     # Run only the read-only postflight with stub commands. No install actions are executed.
-    marker = "for unit in kalshi-smart-scalp kalshi-scalp-telegram; do"
+    marker = "for unit in kalshi-smart-scalp kalshi-scalp-telegram kalshi-scalp-account; do"
     postflight = installer[installer.index(marker):].replace(
         "/home/opc/kalshi-ai-trading-bot/.venv/bin/python", sys.executable
     )

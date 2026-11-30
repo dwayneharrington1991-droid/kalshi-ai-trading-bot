@@ -274,6 +274,32 @@ def test_no_spike_is_counted_after_its_deadline(tmp_path):
     assert out["spike"] is None and out["best_net"] is None
 
 
+def test_feed_gap_does_not_turn_unobserved_spike_into_a_loss(tmp_path):
+    e = engine(tmp_path)
+    e.spike_watch.append(["S1_DV_EDGE", e.market["ticker"], "UP", .50, 100, -ss.math.inf, 1])
+    feed(e, 102, 106, lambda _: .48, lambda _: 100100)
+    feed(e, 212, 220, lambda _: .48, lambda _: 100100)
+    out = json.loads(kinds(e, "SIGNAL_OUTCOME")[0][4])
+    assert out["best_net"] < 0 and out["spike"] is None
+    boards = ss.performance(e.ledger)["scoreboards"]
+    assert boards["theoretical_spikes"]["S1_DV_EDGE"]["spike_unscored"] == 1
+
+
+def test_manual_hold_uses_bid_for_thesis_and_waits_without_a_fresh_quote(tmp_path):
+    e = engine(tmp_path)
+    pid = e.manual_buy({"side": "UP", "qty": 1, "price": .55, "risk_limit": .30}, OPEN + 100)
+    e.add_row(OPEN + 100, quote(.50, .59), 100000, OPEN + 99)
+    pos = e.positions[pid]
+    result = e.manage(pos, 100, OPEN + 100, {"fair": .52, "edge": -.07}, 1)
+    assert result["action"] == "HOLD"
+    result = e.manage(pos, 112, OPEN + 112, None, 1)
+    assert result["action"] == "WAIT" and result["bid"] is None
+    e.manual_sell({"id": pid, "price": .56}, OPEN + 113)
+    boards = ss.performance(e.ledger)["scoreboards"]
+    assert boards["manual_confirmed"]["closed"] == 1 and "manual" not in boards["paper"]
+    assert "manual" not in boards["theoretical_spikes"]
+
+
 def test_duplicate_out_of_order_and_future_book_receipts_dont_pollute_history(tmp_path):
     e = engine(tmp_path)
     e.add_row(OPEN + 100, quote(.48, .50), 100000, OPEN + 99)

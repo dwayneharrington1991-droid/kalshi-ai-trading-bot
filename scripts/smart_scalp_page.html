@@ -32,8 +32,9 @@ button{background:#1a2c40;cursor:pointer;max-width:none}#msg{font-size:13px;colo
 <label>Risk limit ¢<input name="risk" type="number" min="1" max="99" step="1" value="10"></label>
 <button>I BOUGHT — track it</button></form><div id="msg"></div></section>
 <section class="card"><div class="lbl">FINAL 5-MINUTE OUTLOOK &amp; ALERT PREVIEWS (not sent)</div><div id="previews"></div></section>
-<section class="card"><div class="lbl">SCOREBOARD (paper, every signal / fill / loss counted)</div><div class="scroll"><table id="score"></table></div>
-<div class="lbl" style="margin-top:6px">Spike = within 120 s the side's executable bid allowed &ge; +3¢ net of both fees. Target-hit = target before stop/deadline (books with a target). Vs control = net per trade minus the non-AI control's.</div></section>
+<section class="card"><div class="lbl">THEORETICAL SIGNALS</div><div class="scroll"><table id="score"></table></div>
+<div class="lbl" style="margin-top:6px">A spike assumes entry at the signal ask. It measures whether a later bid within 120 s implied at least +3¢ after modeled fees.</div></section>
+<section class="card"><div class="lbl">CONFIRMED MANUAL FILLS</div><div id="manualper">No confirmed exits.</div></section>
 <section class="card"><div class="lbl">PAPER DETAIL</div><div class="scroll"><table id="perf"></table></div>
 <div id="f5" class="lbl" style="margin-top:8px"></div>
 <div class="lbl" style="margin-top:10px">BY ENTRY PRICE BAND (closed trades)</div><div class="scroll"><table id="bands"></table></div></section>
@@ -46,25 +47,31 @@ $('buy').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);tr
 async function sell(id){const p=prompt('Your actual SELL fill price in cents?');if(p==null)return;try{const j=await post('/api/manual/sell',{id:id,price:+p/100});$('msg').textContent='Closed #'+id+' net after fees '+m(j.net_after_fees);load()}catch(err){$('msg').textContent='Not recorded: '+err.message}}
 window.sell=sell;
 async function load(){let s;try{s=await (await fetch(base+'/api/status',{cache:'no-store'})).json()}catch(e){$('action').textContent='SYSTEM INACTIVE';$('action').className='dead';return}
-const age=(Date.now()-Date.parse(s.generated_at))/1000;const st=age>15?'SYSTEM INACTIVE':s.status;const k=s.market||{};
+const snapshotAge=(Date.now()-Date.parse(s.generated_at))/1000;
+const st=!Number.isFinite(snapshotAge)||snapshotAge>15?'SYSTEM INACTIVE':s.status;
+const k=st==='SYSTEM INACTIVE'?{}:(s.market||{});
+const age=(Date.now()-Date.parse(k.quote_received_at))/1000;
 $('action').textContent=st;$('action').className=st.includes('UP')?'up':st.includes('DOWN')?'down':st.includes('INACTIVE')?'dead':'wait';
-$('why').textContent=st==='NO TRADE'?'Monitoring is live; no rule fires right now.':st==='INSUFFICIENT DATA'?'Waiting for strike/volatility/fresh quotes (first ~2 min of each market).':st==='WAIT'?'Cooldown or position cap.':st.includes('BUY')?'Paper signal only — not validated for real money.':'Feed age '+age.toFixed(0)+' s';
+$('why').textContent=st==='NO TRADE'?'Monitoring is live; no rule fires right now.':st==='INSUFFICIENT DATA'?'Waiting for strike, volatility or fresh quotes.':st==='WAIT'?'Cooldown or position cap.':st.includes('BUY')?'Paper signal only — not validated for real money.':'Waiting for fresh feed data.';
 $('market').textContent=k.ticker||'—';const q=k.quote||{};$('upq').textContent=c(q.ub)+' / '+c(q.ua);$('dnq').textContent=c(q.db)+' / '+c(q.da);
 $('left').textContent=k.seconds_left==null?'—':Math.floor(k.seconds_left/60)+'m '+String(k.seconds_left%60).padStart(2,'0')+'s';
 $('dist').textContent=k.btc==null?'—':(k.btc-k.strike>=0?'+':'-')+'$'+Math.abs(k.btc-k.strike).toFixed(0);$('fair').textContent=c(k.fair_up);
 const man=(s.open_positions||[]).filter(p=>p.manual);const ass={};(k.manual||[]).forEach(a=>ass[a.id]=a);
 $('manual').innerHTML=man.length?man.map(p=>{const a=ass[p.id]||{};return `<pre><b class="${a.action==='HOLD'?'wait':'down'}">${a.action||'—'}</b> #${p.id} ${p.side} ${p.qty} @ ${c(p.entry)} · bid ${c(a.bid)} · est. net ${m(a.net_est)}\n${a.reason||''}</pre><button onclick="sell(${p.id})">I SOLD #${p.id}</button>`}).join(''):'None confirmed.';
 $('previews').innerHTML=(s.previews||[]).slice().reverse().map(p=>`<pre>${p.at.slice(11,19)} UTC\n${p.text.replace(/</g,'&lt;')}</pre>`).join('')||'None yet.';
-const P=(s.performance||{}).books||{};const O=(s.performance||{}).overall_rule_books||{};
-$('health').textContent=`Updated ${s.generated_at?s.generated_at.slice(11,19):'—'} UTC · feed age ${age.toFixed(1)} s · ${age>15?'FEEDS DOWN':'Kalshi + Coinbase live'} · version ${s.strategy_version||'—'}`;
+const perf=s.performance||{};const S=perf.scoreboards||{};const P=S.paper||{};const O=perf.overall_rule_books||{};
+$('health').textContent=`Updated ${s.generated_at?s.generated_at.slice(11,19):'—'} UTC · Kalshi quote age ${Number.isFinite(age)?age.toFixed(1)+' s':'—'} · version ${s.strategy_version||'—'}`;
 $('valid').textContent='RESEARCH STATUS: '+((s.validation||{}).label||'—');
 $('ovnet').textContent=m(O.net);$('ovn').textContent=O.completed??'—';$('ovwin').textContent=O.win_rate==null?'—':Math.round(O.win_rate*100)+'%';
-{const ctl=(P.S0_CONTROL||{}).net_per_trade;const rb=Object.entries(P).filter(([k])=>k!=='S0_CONTROL');const n=rb.reduce((a,[,v])=>a+v.closed,0);const net=rb.reduce((a,[,v])=>a+v.net,0);$('ovctl').textContent=(n&&ctl!=null)?(((net/n)-ctl)*100>=0?'+':'')+(((net/n)-ctl)*100).toFixed(1)+'¢':'—'}const pc=x=>x==null?'—':Math.round(x*100)+'%';const cc=x=>x==null?'—':(x>=0?'+':'')+(x*100).toFixed(1)+'¢';
-$('score').innerHTML='<tr><th>Strategy</th><th>Completed</th><th>Spike acc.</th><th>Target-hit</th><th>Profitable</th><th>Net P&amp;L</th><th>Max DD</th><th>Net/trade</th><th>vs control</th></tr>'+Object.entries(P).map(([b,v])=>`<tr><td>${b}</td><td>${v.closed}</td><td>${pc(v.spike_accuracy)} <small>(${v.spikes||0}/${v.spike_scored||0}${v.spike_unscored?' · '+v.spike_unscored+' unscored':''})</small></td><td>${pc(v.target_hit_rate)}</td><td>${pc(v.win_rate)}</td><td>${m(v.net)}</td><td>${m(v.max_dd)}</td><td>${cc(v.net_per_trade)}</td><td>${b==='S0_CONTROL'?'(control)':cc(v.net_per_trade_vs_control)}</td></tr>`).join('');
+const pc=x=>x==null?'—':Math.round(x*100)+'%';const cc=x=>x==null?'—':(x>=0?'+':'')+(x*100).toFixed(1)+'¢';
+{const ctl=P.S0_CONTROL?.net_per_trade;$('ovctl').textContent=O.completed&&ctl!=null?cc(O.net/O.completed-ctl):'—'}
+$('score').innerHTML='<tr><th>Strategy</th><th>Signals</th><th>Spikes</th><th>Scored</th><th>Unscored</th><th>Hit rate</th></tr>'+Object.entries(S.theoretical_spikes||{}).map(([b,v])=>`<tr><td>${b}</td><td>${v.signals}</td><td>${v.spikes}</td><td>${v.spike_scored}</td><td>${v.spike_unscored}</td><td>${pc(v.spike_scored?v.spikes/v.spike_scored:null)}</td></tr>`).join('');
+const confirmed=S.manual_confirmed;
+$('manualper').textContent=confirmed?.closed?`${confirmed.closed} exits · ${pc(confirmed.win_rate)} profitable · ${m(confirmed.net)} after modeled fees · Max drawdown ${m(confirmed.max_dd)}`:'No confirmed exits.';
 $('perf').innerHTML='<tr><th>Strategy</th><th>Signals</th><th>Filled</th><th>Missed</th><th>Fill%</th><th>Closed</th><th>Win%</th><th>Target%</th><th>Net</th><th>Net/trade</th><th>Avg win</th><th>Avg loss</th><th>Max DD</th></tr>'+Object.entries(P).map(([b,v])=>`<tr><td>${b}</td><td>${v.signals}</td><td>${v.filled}</td><td>${v.missed}</td><td>${pc(v.fill_rate)}</td><td>${v.closed}</td><td>${pc(v.win_rate)}</td><td>${pc(v.target_hit_rate)}</td><td>${m(v.net)}</td><td>${m(v.net_per_trade)}</td><td>${m(v.avg_win)}</td><td>${m(v.avg_loss)}</td><td>${m(v.max_dd)}</td></tr>`).join('');
 $('bands').innerHTML='<tr><th>Strategy</th><th>Band</th><th>Closed</th><th>Win%</th><th>Net</th></tr>'+Object.entries(P).flatMap(([b,v])=>Object.entries(v.by_entry_band||{}).sort().map(([k,x])=>`<tr><td>${b}</td><td>${k}</td><td>${x.closed}</td><td>${pc(x.wins/x.closed)}</td><td>${m(x.net)}</td></tr>`)).join('');
 const f=(s.performance||{}).final5||{};$('f5').textContent=`FINAL 5-MIN: ${f.correct??0}/${f.calls??0} correct calls`+(f.accuracy!=null?` (${Math.round(f.accuracy*100)}%)`:'')+`, ${f.wait??0} WAIT, ${f.scored_markets??0} scored markets`;
-const pp=(s.open_positions||[]).filter(p=>!p.manual);$('paper').innerHTML='<tr><th>#</th><th>Strategy</th><th>Side</th><th>Entry</th><th>Est. net now</th><th>Status</th></tr>'+pp.map(p=>`<tr><td>${p.id}</td><td>${p.book}</td><td>${p.side}</td><td>${c(p.entry)}</td><td>${m(p.unrealized_net_est)}</td><td>${p.pending_exit?'EXIT — '+p.pending_exit[1]:'HOLD'}</td></tr>`).join('');
+const pp=(s.open_positions||[]).filter(p=>!p.manual);$('paper').innerHTML='<tr><th>#</th><th>Strategy</th><th>Side</th><th>Entry</th><th>Est. net now</th><th>Status</th></tr>'+pp.map(p=>`<tr><td>${p.id}</td><td>${p.book}</td><td>${p.side}</td><td>${c(p.entry)}</td><td>${m(st==='SYSTEM INACTIVE'?null:p.unrealized_net_est)}</td><td>${p.pending_exit?'EXIT PENDING — '+p.pending_exit[1]:st==='SYSTEM INACTIVE'?'WAIT':'HOLD'}</td></tr>`).join('');
 $('err').textContent=(s.errors||[]).length?'Recent feed errors: '+s.errors.slice(-2).join(' | '):''}
 load();setInterval(load,2000);
 </script></body></html>

@@ -215,6 +215,7 @@ class Engine:
         self.lock = threading.Lock()
         self.final5_done = set()
         self.spike_watch = []        # [book, ticker, side, ask, t0, best_net, signal_event_id]
+        self.spike_coverage = {}
         self.last_ok = 0.0
         self.errors = []
 
@@ -291,6 +292,7 @@ class Engine:
         last = self.rows[-1]
         out["quote"] = {k: last.get(k) for k in sc.QUOTE_COLS}
         out["quote"]["depth5"] = last.get("depth")
+        out["quote_received_at"] = iso(m["opens"] + last["quote_t"])
         out["btc"] = last["ref"]
         basis_sigma = sc.basis_and_sigma(self.rows, self.times, t) if self.usable_quote(t) else None
         feats = {side: self.features(t, side, basis_sigma=basis_sigma) for side in sc.SIDES}
@@ -332,19 +334,28 @@ class Engine:
         keep = []
         for w in self.spike_watch:
             book_, tk, side_, ask_, t0, best, sid = w
+            covered_through, continuous = self.spike_coverage.get(sid, (t0, True))
+            deadline = t0 + SPIKE_WINDOW_S
             if tk == m["ticker"]:
                 b_, bs_ = last[sc.SIDES[side_][2]], last[sc.SIDES[side_][3]]
                 quote_t = last["quote_t"]
-                if (self.usable_quote(t) and t0 < quote_t <= min(t0 + SPIKE_WINDOW_S, 899)
-                        and b_ is not None and bs_ is not None and bs_ >= 1):
-                    w[5] = best = max(best, sc.exit_net(b_, ask_, fm))
+                if (self.usable_quote(t) and covered_through < quote_t <= min(deadline, 899)
+                        and b_ is not None and bs_ is not None):
+                    continuous = continuous and quote_t - covered_through <= STALE_S
+                    covered_through = quote_t
+                    if bs_ >= 1:
+                        w[5] = best = max(best, sc.exit_net(b_, ask_, fm))
             if tk != m["ticker"] or t - t0 >= SPIKE_WINDOW_S or t >= 899:
+                hit = best >= SPIKE_NET - 1e-9
+                enough = continuous and deadline - covered_through <= STALE_S
                 self.ledger.add(ts, "SIGNAL_OUTCOME", book_, tk, side_, 1, ask_, signal_id=sid,
                                 version=STRATEGY_VERSION, execution_version=EXECUTION_VERSION,
-                                spike=(best >= SPIKE_NET - 1e-9) if best != -math.inf else None,
+                                spike=hit if hit or (enough and best != -math.inf) else None,
                                 best_net=None if best == -math.inf else round(best, 4),
                                 window_s=round(min(t - t0, SPIKE_WINDOW_S), 1) if tk == m["ticker"] else None)
+                self.spike_coverage.pop(sid, None)
             else:
+                self.spike_coverage[sid] = covered_through, continuous
                 keep.append(w)
         self.spike_watch = keep
         # 3) entries
@@ -429,6 +440,9 @@ class Engine:
         if kind == "settle" and not pos.manual:
             return {"id": pos.id, "action": "HOLD", "reason": "held to settlement by the registered policy",
                     "bid": bid, "net_est": net}
+        if pos.manual and not self.usable_quote(t):
+            return {"id": pos.id, "action": "WAIT", "reason": "stale quote; executable price unavailable",
+                    "bid": None, "net_est": None}
         if t - self.times[-1] > STALE_S or f is None:
             reason = "stale data"
         elif net is not None and stop is not None and net <= -stop * pos.qty:
@@ -444,7 +458,8 @@ class Engine:
         elif (kind == "thesis" and not pos.manual and f is not None and t >= getattr(pos, "_next_thesis", 0)
               and f.get("edge") is not None and f["edge"] < 0):
             reason = "thesis broken (fair value now below the ask)"
-        elif pos.manual and f is not None and f.get("edge") is not None and f["edge"] < -0.05 and (net or 0) < 0:
+        elif (pos.manual and net is not None and net < 0 and f is not None
+              and f.get("fair") is not None and f["fair"] < bid - 0.05):
             # advice for YOUR positions only; paper books follow exactly the registered target/stop/time policy
             reason = "thesis broken (fair value now below the bid by > 5¢)"
         if kind == "thesis" and t >= getattr(pos, "_next_thesis", 0):
@@ -789,7 +804,13 @@ def performance(ledger):
               "correct": sum(fc == o for fc, o in calls), "wait": len(eligible) - len(calls),
               "brier_kalshi": sum(scores) / len(scores) if scores else None, "brier_sample": len(scores)}
     out_f5["accuracy"] = out_f5["correct"] / out_f5["calls"] if out_f5["calls"] else None
+    theoretical = {name: {key: result.get(key, 0) for key in
+                          ("signals", "spike_scored", "spikes", "spike_unscored")}
+                   for name, result in out.items() if name != "manual"}
     return {"books": out, "final5": out_f5, "overall_rule_books": overall,
+            "scoreboards": {"theoretical_spikes": theoretical,
+                            "paper": {name: result for name, result in out.items() if name != "manual"},
+                            "manual_confirmed": out.get("manual")},
             "excluded_for_data_defects": sorted(f"{b} {t}" for b, t in excluded)}
 
 
@@ -927,8 +948,8 @@ def main():
                 "execution_version": EXECUTION_VERSION,
                 "validation": VALIDATION, "signal_books": SIGNAL_BOOKS,
                 "status": (view or {}).get("status", "SYSTEM INACTIVE") if alive else "SYSTEM INACTIVE",
-                "market": view if view else engine.state.get("market"),
-                "open_positions": [dict(p.to_dict(), unrealized_net_est=engine.unrealized(p, ts))
+                "market": view,
+                "open_positions": [dict(p.to_dict(), unrealized_net_est=engine.unrealized(p, ts) if view else None)
                                    for p in engine.positions.values()],
                 "previews": engine.previews[-10:], "errors": engine.errors,
                 "strategies": {k: {"label": v["label"], "param": v["param"], "exit": v["exit"]}

@@ -10,6 +10,7 @@ import json
 import math
 import random
 import sys
+from datetime import timezone
 from pathlib import Path
 
 import numpy as np
@@ -58,10 +59,26 @@ def vec(f):
     return [np.nan if f.get(k) is None else float(f[k]) for k in FEATS]
 
 
+def development_rows(paths, test_first):
+    cutoff = sc.ts(test_first)
+    if cutoff.utcoffset() is None:
+        raise ValueError("SCALP1 test boundary requires an explicit timezone")
+    for market in sc.load(paths):
+        opened = sc.ts(market["opens_at"])
+        if opened.utcoffset() is None:
+            raise ValueError("development opening requires an explicit timezone")
+        if opened < cutoff:
+            yield opened, market
+
+
 def dev_markets(paths, test_first):
-    heads = sorted((m["opens_at"], m["ticker"]) for m in sc.load(paths) if m["opens_at"] < test_first)
+    heads = sorted((opened, market["ticker"]) for opened, market in development_rows(paths, test_first))
+    if len({t for _, t in heads}) != len(heads) or len({op for op, _ in heads}) != len(heads):
+        raise ValueError("duplicate development market or opening")
+    if len(heads) < 2:
+        raise ValueError("need at least two development markets")
     cut = int(len(heads) * 2 / 3)
-    return {t for _, t in heads[:cut]}, {t for _, t in heads[cut:]}, heads[cut][0]
+    return {t for _, t in heads[:cut]}, {t for _, t in heads[cut:]}, heads[cut][0].astimezone(timezone.utc).isoformat()
 
 
 def decompose(mk, tr, side):
@@ -172,12 +189,12 @@ def main():
     B = {}            # part -> counters
     samples = {"train": [], "validation": []}     # (ticker, X, {H: (filled, label, net)})
     train_opens = {}
-    for m in sc.load(a.paths):
-        if m["opens_at"] >= test_first or len(m["rows"]) < 100:
-            continue                                   # SCALP1 TEST markets are never processed
+    for opened, m in development_rows(a.paths, test_first):
+        if len(m["rows"]) < 100:
+            continue
         part = "train" if m["ticker"] in train_t else "validation"
         if part == "train":
-            train_opens[m["ticker"]] = sc.epoch(m["opens_at"])
+            train_opens[m["ticker"]] = opened.timestamp()
         mk = ev.Market(m)
         # A: decomposition of every frozen SCALP1 selection
         for b in scalp_sel:

@@ -75,9 +75,9 @@ def main():
     train_t, val_t, _ = s2.dev_markets(a.paths, test_first)
     data = {"train": [], "validation": []}
     markets = {}
-    for m in sc.load(a.paths):
-        if m["opens_at"] >= test_first or len(m["rows"]) < 100:
-            continue                                     # SCALP1 TEST markets are never processed
+    for _, m in s2.development_rows(a.paths, test_first):
+        if len(m["rows"]) < 100:
+            continue
         part = "train" if m["ticker"] in train_t else "validation"
         mk = ev.Market(m)
         for tr in trades(mk):

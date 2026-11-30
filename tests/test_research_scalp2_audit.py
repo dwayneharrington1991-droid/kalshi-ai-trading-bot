@@ -35,3 +35,18 @@ def test_threshold_oof_folds_never_fit_on_later_markets():
     assert len(folds) == 5
     for train, validation in folds:
         assert max(opens[k] + 900 for k in groups[train]) < min(opens[k] for k in groups[validation])
+
+
+def test_development_split_uses_absolute_time_and_blocks_duplicate_markets(monkeypatch):
+    rows = [
+        {"opens_at": "2026-11-24T08:45:00-01:00", "ticker": "protected"},
+        {"opens_at": "2026-11-24T11:30:00+02:00", "ticker": "eligible"},
+        {"opens_at": "2026-11-24T09:15:00+00:00", "ticker": "earlier"},
+    ]
+    monkeypatch.setattr(study.sc, "load", lambda _: iter(rows))
+    train, validation, first = study.dev_markets("fixture", "2026-11-24T09:45:00Z")
+    assert train == {"earlier"} and validation == {"eligible"}
+    assert first == "2026-11-24T09:30:00+00:00"
+    rows.append(rows[-1].copy())
+    with pytest.raises(ValueError, match="duplicate development"):
+        study.dev_markets("fixture", "2026-11-24T09:45:00Z")

@@ -84,9 +84,10 @@ def due_openings(a, j, since, now):
     return list(seen.values())
 
 
-def run(alerts, journal, flowdb, now=None, locks=LOCKS):
+def run(alerts, journal, flowdb, now=None, locks=LOCKS, *, models=None):
     now = now or datetime.now(timezone.utc)
-    models = cand2_status.load_models()
+    if models is None:
+        models = cand2_status.load_models()
     a = sqlite3.connect(f"file:{alerts}?mode=ro", uri=True)
     j = sqlite3.connect(f"file:{journal}?mode=ro", uri=True, timeout=5)
     f = sqlite3.connect(f"file:{flowdb}?mode=ro", uri=True, timeout=5)
@@ -137,8 +138,9 @@ def watch(seconds, poll=1.0):
     """Lock as soon as the opening record exists: poll until the current quarter's opening is locked or time runs out."""
     deadline, total = time.monotonic() + seconds, 0
     quarter = target_quarter(datetime.now(timezone.utc))
+    models = cand2_status.load_models()
     while True:
-        total += run(HOME / "sent.sqlite3", ind1_status.JOURNAL, HOME / "orderbook_research.sqlite3")
+        total += run(HOME / "sent.sqlite3", ind1_status.JOURNAL, HOME / "orderbook_research.sqlite3", models=models)
         a = sqlite3.connect(f"file:{HOME / 'sent.sqlite3'}?mode=ro", uri=True)
         j = sqlite3.connect(f"file:{ind1_status.JOURNAL}?mode=ro", uri=True, timeout=5)
         now = datetime.now(timezone.utc)

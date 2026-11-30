@@ -8,6 +8,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import research_scalp2 as study  # noqa: E402
+import research_scalp2_entry as entry  # noqa: E402
+from tests.test_research_scalp import row
+from types import SimpleNamespace
 
 
 @pytest.mark.parametrize(
@@ -50,3 +53,26 @@ def test_development_split_uses_absolute_time_and_blocks_duplicate_markets(monke
     rows.append(rows[-1].copy())
     with pytest.raises(ValueError, match="duplicate development"):
         study.dev_markets("fixture", "2026-11-24T09:45:00Z")
+
+
+@pytest.mark.parametrize("delay", entry.HUMAN_LATENCIES)
+def test_human_delay_uses_quote_observation_not_journal_row_time(delay):
+    arrival = 30 + delay
+    rows = [row(30), row(arrival, ua=.46, age=1), row(arrival + 1, ua=.49, age=0)]
+    market = SimpleNamespace(rows=rows, times=[r["t"] for r in rows])
+    assert entry.fill(market, 30, "UP", delay, "ask") == (2, .49)
+    assert entry.fill(market, 29, "UP", delay, "ask") is None
+
+
+def test_resting_price_proxy_rejects_fractional_depth_and_old_observations():
+    rows = [row(30), row(33, ua=.44, age=1), row(34, ua=.44, size=.5, age=0)]
+    market = SimpleNamespace(rows=rows, times=[r["t"] for r in rows])
+    assert entry.fill(market, 30, "UP", 3, "rest_bid") is None
+
+
+def test_exit_latency_cannot_sell_on_a_quote_observed_before_arrival():
+    rows = [row(35, age=0), row(40, ub=.80, age=0), row(43, ub=.80, age=2), row(44, ub=.52, age=0)]
+    market = SimpleNamespace(rows=rows, times=[r["t"] for r in rows], fm=1, m={"outcome": 0})
+    result = entry.exit_result(market, 0, .50, "UP", 3)
+    assert result[1] == 44 and result[3] == "TARGET"
+    assert not study.target_label(result, 35, 240)

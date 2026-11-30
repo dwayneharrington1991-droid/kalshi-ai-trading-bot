@@ -122,6 +122,29 @@ def test_manual_buy_validation(tmp_path):
         e.manual_buy({"side": "UP", "price": .5, "qty": 1}, OPEN + 900)
 
 
+def test_manual_confirmation_retries_are_idempotent_across_restart(tmp_path):
+    e = engine(tmp_path)
+    buy = {"side": "DOWN", "qty": 1, "price": .5, "confirmation_id": "9cce549f-07c6-4d17-8284-2c0cf78d9df8"}
+    pid = e.manual_buy(buy, OPEN + 30)
+    restored = ss.Engine(e.ledger)
+    restored.restore(OPEN + 31)
+    assert restored.manual_buy(buy, OPEN + 31) == pid
+    with pytest.raises(ValueError, match="different fill"):
+        restored.manual_buy({**buy, "qty": 2}, OPEN + 31)
+    sell = {"id":pid, "price":.6, "confirmation_id":"8d3e2f41-0296-4833-a45a-340cb7917a2a"}
+    net = restored.manual_sell(sell, OPEN + 32)
+    assert restored.manual_sell(sell, OPEN + 33) == net
+    assert len(kinds(e, "MANUAL_BUY_CONFIRMED")) == len(kinds(e, "MANUAL_SELL_CONFIRMED")) == 1
+
+
+def test_manual_origin_needs_real_host_or_explicit_proxy_origin():
+    assert ss.manual_origin_allowed("https://private.test", "private.test")
+    assert not ss.manual_origin_allowed("http://private.test", "private.test")
+    assert not ss.manual_origin_allowed("https://private.test", "127.0.0.1:8770")
+    assert ss.manual_origin_allowed("https://private.test", "127.0.0.1:8770", "https://private.test")
+    assert not ss.manual_origin_allowed("https://private.test/", "private.test")
+
+
 def test_loopback_api_preserves_executable_quotes_and_only_records_manual_fills(tmp_path, monkeypatch):
     e = engine(tmp_path)
     e.state["market"] = feed(e, 0, 110, lambda t: .48, lambda t: 100000 + t % 20)[-1]
@@ -132,20 +155,30 @@ def test_loopback_api_preserves_executable_quotes_and_only_records_manual_fills(
     base = f"http://127.0.0.1:{server.server_port}"
     client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
-    def confirm(origin):
+    def confirm(origin, route="/api/manual/buy", **headers):
         return urllib.request.Request(
-            base + "/api/manual/buy", data=b'{"side":"DOWN","price":0.52,"qty":1}',
-            headers={"Content-Type": "application/json", "Origin": origin},
+            base + route, data=b'{"side":"DOWN","price":0.52,"qty":1}',
+            headers={"Content-Type": "application/json", "Origin": origin, **headers},
         )
 
     try:
         with client.open(base + "/api/status", timeout=3) as response:
             data = json.load(response)
         assert data["market"]["quote"]["ua"] == .50
+        with client.open(base + "/scalp/api/status", timeout=3) as response:
+            assert json.load(response) == data
+        with client.open(base + "/scalp/", timeout=3) as response:
+            assert b"CONFIRMED MANUAL FILLS" in response.read()
+        with pytest.raises(urllib.error.HTTPError) as wrong_route:
+            client.open(base + "/broken/api/status", timeout=3)
+        assert wrong_route.value.code == 404
+        with pytest.raises(urllib.error.HTTPError) as forged_proxy:
+            client.open(confirm("https://unrelated.invalid", **{"X-Forwarded-Host": "unrelated.invalid"}), timeout=3)
+        assert forged_proxy.value.code == 403
         with pytest.raises(urllib.error.HTTPError) as denied:
             client.open(confirm("https://unrelated.invalid"), timeout=3)
         assert denied.value.code == 403
-        with client.open(confirm(base), timeout=3) as response:
+        with client.open(confirm(base, route="/scalp/api/manual/buy"), timeout=3) as response:
             recorded = json.load(response)
         assert recorded["order_placed"] is False and e.positions[recorded["id"]].manual
         rows = kinds(e, "MANUAL_BUY_CONFIRMED")
@@ -272,6 +305,32 @@ def test_no_spike_is_counted_after_its_deadline(tmp_path):
     feed(e, 222, 222, lambda t: .80, lambda t: 100100)
     out = json.loads(kinds(e, "SIGNAL_OUTCOME")[0][4])
     assert out["spike"] is None and out["best_net"] is None
+
+
+def test_feed_gap_does_not_turn_unobserved_spike_into_a_loss(tmp_path):
+    e = engine(tmp_path)
+    e.spike_watch.append(["S1_DV_EDGE", e.market["ticker"], "UP", .50, 100, -ss.math.inf, 1])
+    feed(e, 102, 106, lambda _: .48, lambda _: 100100)
+    feed(e, 212, 220, lambda _: .48, lambda _: 100100)
+    out = json.loads(kinds(e, "SIGNAL_OUTCOME")[0][4])
+    assert out["best_net"] < 0 and out["spike"] is None
+    boards = ss.performance(e.ledger)["scoreboards"]
+    assert boards["theoretical_spikes"]["S1_DV_EDGE"]["spike_unscored"] == 1
+
+
+def test_manual_hold_uses_bid_for_thesis_and_waits_without_a_fresh_quote(tmp_path):
+    e = engine(tmp_path)
+    pid = e.manual_buy({"side": "UP", "qty": 1, "price": .55, "risk_limit": .30}, OPEN + 100)
+    e.add_row(OPEN + 100, quote(.50, .59), 100000, OPEN + 99)
+    pos = e.positions[pid]
+    result = e.manage(pos, 100, OPEN + 100, {"fair": .52, "edge": -.07}, 1)
+    assert result["action"] == "HOLD"
+    result = e.manage(pos, 112, OPEN + 112, None, 1)
+    assert result["action"] == "WAIT" and result["bid"] is None
+    e.manual_sell({"id": pid, "price": .56}, OPEN + 113)
+    boards = ss.performance(e.ledger)["scoreboards"]
+    assert boards["manual_confirmed"]["closed"] == 1 and "manual" not in boards["paper"]
+    assert "manual" not in boards["theoretical_spikes"]
 
 
 def test_duplicate_out_of_order_and_future_book_receipts_dont_pollute_history(tmp_path):
@@ -594,6 +653,39 @@ def test_scalp2p_unfilled_and_restart_are_counted_not_dropped(tmp_path):
     e2.restore(OPEN + 32)
     m = ss.tp_metrics(e.ledger)
     assert m["awaiting_label"] == 0 and m["by_status"].get("unscored_restart", 0) >= 1
+    e2.tp_model, e2.tp_sha = _tp_model(), "test"
+    e2.new_market(e.market, OPEN + 32)
+    feed(e2, 32, 34, lambda _: .48, lambda _: 100000)
+    assert ss.tp_metrics(e.ledger)["predictions"] == m["predictions"]
+
+
+def test_scalp2p_target_trigger_does_not_count_when_the_sell_price_collapses(tmp_path):
+    e = engine(tmp_path)
+    e.tp_model, e.tp_sha = _tp_model(), "test"
+    feed(e, 0, 80, lambda t: .70 if t == 24 else .49 if t > 24 else .48, lambda _: 100000)
+    pid = next(i for i, d in e.ledger.db.execute(
+        "SELECT id, detail FROM events WHERE kind='TARGET_PREDICTION' AND side='UP'")
+        if json.loads(d)["grid_t"] == 15)
+    out = next(json.loads(d) for (d,) in e.ledger.db.execute(
+        "SELECT detail FROM events WHERE kind='TARGET_PREDICTION_OUTCOME'") if json.loads(d)["prediction_id"] == pid)
+    assert out["hits"] == dict.fromkeys(ss.TP_HORIZONS, False)
+    assert out["label_version"] == ss.TP_LABEL_VERSION
+
+
+def test_scalp2p_rejects_unpinned_models_and_duplicate_labels(tmp_path):
+    bad_model = tmp_path / "model.json"
+    bad_model.write_text(json.dumps(_tp_model()))
+    assert ss.load_tp_model(bad_model) == (None, None)
+    ledger = ss.Ledger(tmp_path / "ledger.sqlite3")
+    version = ss.TP_LABEL_VERSION
+    ledger.add(OPEN, "TARGET_PREDICTION", "SCALP2P", "OLD", "UP", p={"30": .9})
+    pid = ledger.add(OPEN, "TARGET_PREDICTION", "SCALP2P", "NEW", "UP", p={"30": .6}, label_version=version)
+    for ticker in ("NOT-NEW", "NEW", "NEW"):
+        ledger.add(OPEN + 2, "TARGET_PREDICTION_OUTCOME", "SCALP2P", ticker, "UP", prediction_id=pid,
+                   status="labelled", filled=True, hits={"30": True}, label_version=version)
+    scores = ss.tp_metrics(ledger)
+    assert scores["predictions"] == 1 and scores["awaiting_label"] == 0 and scores["duplicate_outcomes"] == 1
+    assert scores["other_label_version_predictions"] == 1 and scores["horizons"]["30"]["labelled"] == 1
 
 
 def test_tp_metrics_auc_and_brier():
@@ -607,6 +699,8 @@ def test_tp_metrics_auc_and_brier():
     assert h["labelled"] == 5 and h["auc"] == pytest.approx(1.0)
     assert h["brier"] == pytest.approx((0.01 + 0.04 + 0.09 + 0.04 + 0.49) / 5)
     assert h["brier_train_base_rate"] == pytest.approx((0.36 + 0.36 + 0.16 + 0.16 + 0.16) / 5)
+    assert sum(b["n"] for b in h["calibration_deciles"]) == 5
+    assert h["meets_study_minimum"] is False
 
 
 def test_manual_buy_records_actual_fill_time_inside_the_market(tmp_path):

@@ -320,5 +320,5 @@ def test_page_freshness_uses_server_clock_and_shows_expiry_and_telegram():
         assert el in html, el
     assert "expires in" in html and "EXPIRED" in html and "do not act" in html
     assert "previews and are NOT sent" not in html                 # the banner no longer contradicts delivery
-    assert "!k.includes('[old ')" in html                          # headline vs-control never mixes versions
-    assert "location.pathname.replace(/\/$/,'')" in html          # /scalp and /scalp/ both reach /scalp/api/*
+    assert "O.net/O.completed-ctl" in html                          # headline vs-control: current-version rule books
+    assert "location.pathname.replace(/\/+$/,'')==='/scalp'?'/scalp':''" in html   # /scalp, /scalp/ -> /scalp/api/*

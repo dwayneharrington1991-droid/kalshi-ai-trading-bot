@@ -45,6 +45,31 @@ def test_both_calls_same_market_one_message(tmp_path, monkeypatch):
         assert part in t
 
 
+def test_opening_five_lines_and_schedule_survive_worker_restart(tmp_path):
+    path = tmp_path / "opening.db"
+    sender = Sender()
+    quiet = lambda _: None
+    now = OPEN + timedelta(seconds=10)
+    first = dual.Ledger(path)
+    assert dual.step(first, sender, {}, _state(), _ch(), now, log=quiet) == "SENT"
+    first.db.close()
+    restarted = dual.Ledger(path)
+    assert dual.step(restarted, sender, {}, _state(), _ch(), now, log=quiet) == "DUPLICATE"
+    assert len(sender.calls) == 1
+    expected = ("COMBINED CALL:", "AI #1:", "AI #2:", "FIRST 6 MIN:", "MINUTE-6 FINAL:")
+    signals = [line.split(":", 1)[0] + ":" for line in sender.calls[0].splitlines()
+               if line.startswith(expected)]
+    assert tuple(signals) == expected
+    next_open = OPEN + timedelta(minutes=15)
+    next_close = (next_open + timedelta(minutes=15)).isoformat()
+    next_gen = next_open + timedelta(seconds=3)
+    state = _state(ticker="KX-NEXT", gen=next_gen)
+    state["prediction_engine"]["initial"]["closes_at"] = next_close
+    challenger = {**_ch(ticker="KX-NEXT", gen=next_gen), "closes_at": next_close}
+    assert dual.step(restarted, sender, {}, state, challenger, next_open + timedelta(seconds=10), log=quiet) == "SENT"
+    assert sender.calls[-1].startswith("KX-NEXT")
+
+
 def test_mismatched_market_is_never_paired(tmp_path):
     k, _ = dual.opening(_state(), _ch(ticker="KX-OLD"), OPEN + timedelta(seconds=10))
     assert k == "WAITING"

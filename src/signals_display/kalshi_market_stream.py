@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
 import hashlib
 import json
+import logging
 import random
 import re
 import threading
@@ -21,6 +22,10 @@ from time import monotonic, perf_counter
 from .model import timestamp
 
 URL = "wss://external-api-ws.kalshi.com/trade-api/ws/v2"
+# websockets DEBUG traces include raw HTTP handshake headers. Keep this private
+# connection out of those traces even when the application's root logger is DEBUG.
+PRIVATE_TRANSPORT_LOGGER = logging.Logger("kalshi.private.websocket")
+PRIVATE_TRANSPORT_LOGGER.disabled = True
 MAX_TICKERS = 24
 MAX_LEVELS = 10000
 MAX_AGE_SECONDS = 5
@@ -357,6 +362,7 @@ class KalshiMarketStream:
                     max_size=2**20,
                     max_queue=16,
                     ping_interval=None,
+                    logger=PRIVATE_TRANSPORT_LOGGER,
                 ) as ws:
                     self._ws = ws
                     attempts += 1

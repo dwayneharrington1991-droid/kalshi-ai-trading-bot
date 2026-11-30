@@ -10,7 +10,7 @@ import json
 import math
 import random
 import sys
-from datetime import timezone
+from datetime import timedelta, timezone
 from pathlib import Path
 
 import numpy as np
@@ -68,6 +68,11 @@ def development_rows(paths, test_first):
         if opened.utcoffset() is None:
             raise ValueError("development opening requires an explicit timezone")
         if opened < cutoff:
+            expected_close = opened + timedelta(minutes=15)
+            if market.get("closes_at") and sc.ts(market["closes_at"]) != expected_close:
+                raise ValueError("development contract close does not match its 15-minute window")
+            if expected_close > cutoff:
+                raise ValueError("development market overlapping the protected test boundary")
             yield opened, market
 
 
@@ -75,6 +80,8 @@ def dev_markets(paths, test_first):
     heads = sorted((opened, market["ticker"]) for opened, market in development_rows(paths, test_first))
     if len({t for _, t in heads}) != len(heads) or len({op for op, _ in heads}) != len(heads):
         raise ValueError("duplicate development market or opening")
+    if any((right - left).total_seconds() < 900 for (left, _), (right, _) in zip(heads, heads[1:])):
+        raise ValueError("overlapping development contracts")
     if len(heads) < 2:
         raise ValueError("need at least two development markets")
     cut = int(len(heads) * 2 / 3)

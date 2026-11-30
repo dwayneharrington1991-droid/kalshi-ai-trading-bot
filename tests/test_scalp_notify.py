@@ -126,7 +126,7 @@ def test_failed_or_crashed_send_is_never_retried(tmp_path):
     o.queue(now, "PAPER_EXIT", "EXIT|1", "exit text", ticker="T", market_opens=OPEN)
 
     def boom(c, t):
-        raise RuntimeError("HTTP 429: Too Many Requests")
+        raise sn.TelegramHTTPRejected(429)
     sn.sender_pass(o, CFG, {"TELEGRAM_BOT_TOKEN": "x", "TELEGRAM_CHAT_ID": "y"}, now, send=boom)
     assert rows(o)[0][1] == "FAILED" and "429" in rows(o)[0][5]
     # a row left SENDING by a crash mid-send is not picked up again
@@ -321,4 +321,26 @@ def test_page_freshness_uses_server_clock_and_shows_expiry_and_telegram():
     assert "expires in" in html and "EXPIRED" in html and "do not act" in html
     assert "previews and are NOT sent" not in html                 # the banner no longer contradicts delivery
     assert "O.net/O.completed-ctl" in html                          # headline vs-control: current-version rule books
-    assert "location.pathname.replace(/\/+$/,'')==='/scalp'?'/scalp':''" in html   # /scalp, /scalp/ -> /scalp/api/*
+    assert r"location.pathname.replace(/\/+$/,'')==='/scalp'?'/scalp':''" in html   # /scalp, /scalp/ -> /scalp/api/*
+
+
+def test_sender_never_persists_raw_transport_errors(tmp_path):
+    o = ob(tmp_path)
+    now = OPEN + 200
+    secret = "fixture-auth-token-private"
+    o.queue(now, "PAPER_EXIT", "EXIT|audit", "paper", ticker="T", market_opens=OPEN)
+
+    def send(cred, message):
+        raise RuntimeError("transport returned " + cred["TELEGRAM_BOT_TOKEN"])
+
+    sn.sender_pass(o, CFG, {"TELEGRAM_BOT_TOKEN": secret}, now, send=send)
+    [(kind, status, _, _, _, error, _)] = rows(o)
+    assert status == "FAILED"
+    assert secret not in error
+
+
+def test_queued_position_advice_expires_at_the_market_rollover():
+    item = dict(kind="PAPER_EXIT", priority=sn.P_EXIT, ticker="ENDED", created_at=OPEN + 890,
+                expires_at=None, market_opens=OPEN)
+    assert sn.decide(item, OPEN + 901, CFG, 0, {})[0] == "EXPIRED_NOT_SENT"
+    assert sn.decide(dict(item, kind="PAPER_CLOSED"), OPEN + 940, CFG, 0, {})[0] == "SEND"

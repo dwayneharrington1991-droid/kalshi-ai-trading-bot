@@ -26,6 +26,20 @@ REQUIRED_LIMITS = (
 )
 
 
+def _fill_economics(fill):
+    """Compare complete fill identities across equivalent legacy/canonical encodings."""
+    buy = fill["action"] == "buy"
+    return (
+        fill["ticker"],
+        (1 if fill["side"] == "yes" else -1) * (1 if buy else -1),
+        fill["quantity"],
+        round(fill["price"] if buy else 1 - fill["price"], 12),
+        fill["fees"],
+        fill["at"],
+        fill["order_id"],
+    )
+
+
 class AccountJournal:
     def __init__(self, path):
         self.path = str(path)
@@ -213,17 +227,7 @@ class AccountJournal:
         for item in entries:
             f = item["normalized"]
             if f is not None:
-                sign = (1 if f["side"] == "yes" else -1) * (1 if f["action"] == "buy" else -1)
-                economic = (
-                    f["ticker"],
-                    sign,
-                    f["quantity"],
-                    round(f["price"] if f["action"] == "buy" else 1 - f["price"], 12),
-                    f["fees"],
-                    f["at"],
-                    f["order_id"],
-                )
-                by_id.setdefault(item["fill_id"], set()).add(economic)
+                by_id.setdefault(item["fill_id"], set()).add(_fill_economics(f))
         counts_by_id = {}
         invalid_ids = set()
         for item in entries:
@@ -249,6 +253,19 @@ class AccountJournal:
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
             for item in entries:
+                fill = item["normalized"]
+                existing = db.execute(
+                    "SELECT payload FROM monitor_account_fills WHERE fill_id=?", (item["fill_id"],)
+                ).fetchone()
+                if existing:
+                    prior_fill = json.loads(existing[0])
+                    if fill is not None and _fill_economics(prior_fill) != _fill_economics(fill):
+                        item.update(status="QUARANTINED", reason="CONTRADICTORY_CACHED_FILL_ID")
+                    if item["status"] == "QUARANTINED":
+                        if item["ticker"] != prior_fill["ticker"]:
+                            item["ticker"] = ""  # Neither market identity is safe to use.
+                        if item["order_id"] != prior_fill["order_id"]:
+                            item["order_id"] = ""
                 db.execute(
                     "INSERT OR IGNORE INTO monitor_account_fill_audit VALUES (?,?,?,?,?,?,?,?)",
                     (
@@ -275,10 +292,6 @@ class AccountJournal:
                 )
                 if item["status"] == "QUARANTINED":
                     continue
-                fill = item["normalized"]
-                existing = db.execute(
-                    "SELECT payload FROM monitor_account_fills WHERE fill_id=?", (fill["id"],)
-                ).fetchone()
                 updated = json.dumps(fill)
                 if existing and existing[0] != updated:
                     old_hash = hashlib.sha256(existing[0].encode()).hexdigest()
@@ -590,18 +603,23 @@ class AccountJournal:
             if order.get("status") not in ("resting", "pending"):
                 continue
             order_id = order.get("order_id")
+            ticker = order.get("ticker") or order.get("market_ticker")
             actual = by_order.get(order_id, [])
+            fill_details_unverified = (
+                not order_id or not ticker or order_id in bad_orders or "" in bad_orders
+                or any(fill["ticker"] != ticker for fill in actual)
+            )
             data["pending_orders"].append(
                 {
                     "order_id": order_id,
-                    "ticker": order.get("ticker"),
+                    "ticker": ticker,
                     "status": "FILL DETAILS UNVERIFIED"
-                    if order_id in bad_orders or "" in bad_orders
+                    if fill_details_unverified
                     else "PARTIALLY FILLED"
                     if actual
                     else "PENDING / UNFILLED",
                     "confirmed_filled_quantity": None
-                    if order_id in bad_orders or "" in bad_orders
+                    if fill_details_unverified
                     else sum(f["quantity"] for f in actual),
                     "remaining_quantity": order.get(
                         "remaining_count_fp", order.get("remaining_count")

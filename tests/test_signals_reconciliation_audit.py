@@ -143,3 +143,65 @@ def test_2576_historical_fills_and_10_positions_complete_verified_bootstrap(tmp_
     assert all(t["estimated_exit_net_pnl"] is not None for t in account["live_trade_cards"])
     assert account["fill_reconciliation"]["quarantined_fills"] == 0
     assert account["fill_reconciliation"]["canonical_legacy_discrepancies"] > 0
+
+
+def test_conflicting_fill_in_later_poll_preserves_first_copy_across_restart(tmp_path):
+    path = tmp_path / "account.db"
+    good = canonical()
+    store = AccountJournal(path)
+    store.reconcile(snap(fills=[good]))
+    conflicting = canonical(yes=".55", no=".45")
+    restarted = AccountJournal(path)
+    restarted.reconcile(snap(fills=[conflicting]))
+    state = restarted.snapshot()
+    assert state["fill_count"] == 0
+    assert not state["holdings"][0]["basis_verified"]
+    assert state["fill_reconciliation"]["quarantined_fills"] == 1
+    with restarted.connect() as db:
+        assert json.loads(db.execute("SELECT payload FROM monitor_account_fills").fetchone()[0])["price"] == 0.4
+    restarted.reconcile(snap(fills=[good]))
+    assert restarted.snapshot()["holdings"][0]["basis_verified"]
+
+
+def test_equivalent_legacy_and_canonical_fill_deduplicate_across_polls(tmp_path):
+    store = AccountJournal(tmp_path / "account.db")
+    store.reconcile(snap(fills=[fill("f1")]))
+    store.reconcile(snap(fills=[canonical()]))
+    state = store.snapshot()
+    assert state["fill_count"] == 1
+    assert state["holdings"][0]["basis_verified"]
+
+
+def test_fill_never_matches_a_resting_order_on_another_market(tmp_path):
+    store = AccountJournal(tmp_path / "account.db")
+    batch = snap(fills=[canonical()])
+    batch["orders"] = [{"order_id": "order1", "ticker": "KXBTC15M-OTHER", "status": "resting"}]
+    store.reconcile(batch)
+    pending, = store.snapshot()["pending_orders"]
+    assert pending["status"] == "FILL DETAILS UNVERIFIED"
+    assert pending["confirmed_filled_quantity"] is None
+
+
+def test_fractional_partial_fills_and_exit_reconcile_in_exchange_time_order(tmp_path):
+    def at(row, seconds):
+        return dict(row, created_time=(NOW + timedelta(seconds=seconds)).isoformat())
+
+    path = tmp_path / "account.db"
+    a = at(fill("a", "1.25", price=".40", fees=".0125"), -8)
+    b = at(fill("b", "0.75", price=".52", fees=".0075"), -7)
+    sell = at(canonical("c", outcome="no", yes=".60", no=".40", q=".50", fee=".005"), -4)
+    journal = AccountJournal(path)
+    journal.reconcile(snap("2", [b, a, b]))
+    holding, = journal.snapshot()["holdings"]
+    assert holding["entry_price"] == pytest.approx(.445)
+    assert holding["entry_fees"] == pytest.approx(.020)
+    journal = AccountJournal(path)
+    journal.reconcile(snap("1.50", [sell, b]))
+    holding, = journal.snapshot()["holdings"]
+    assert holding["quantity"] == pytest.approx(1.5)
+    assert holding["entry_price"] == pytest.approx(.46)
+    assert holding["entry_fees"] == pytest.approx(.015)
+    exit_fill = at(fill("d", "1.50", action="sell", price=".60", fees=".015"), -2)
+    journal.reconcile(snap("0", [exit_fill]))
+    trade, = journal.snapshot()["completed_trades"]
+    assert trade["realized_pnl"] == pytest.approx(.27)

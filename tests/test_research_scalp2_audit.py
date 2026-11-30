@@ -76,3 +76,14 @@ def test_exit_latency_cannot_sell_on_a_quote_observed_before_arrival():
     result = entry.exit_result(market, 0, .50, "UP", 3)
     assert result[1] == 44 and result[3] == "TARGET"
     assert not study.target_label(result, 35, 240)
+
+
+@pytest.mark.parametrize("opens", [
+    ("2026-11-24T09:15:00Z", "2026-11-24T09:29:00Z"),
+    ("2026-11-24T09:15:00Z", "2026-11-24T09:31:00Z"),
+])
+def test_synthetic_export_cannot_overlap_development_or_protected_contracts(monkeypatch, opens):
+    rows = [{"opens_at": at, "ticker": str(i)} for i, at in enumerate(opens)]
+    monkeypatch.setattr(study.sc, "load", lambda _: iter(rows))
+    with pytest.raises(ValueError, match="overlapping"):
+        study.dev_markets("fixture", "2026-11-24T09:45:00Z")

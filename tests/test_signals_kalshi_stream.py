@@ -210,7 +210,8 @@ def test_worker_verifies_permissions_before_upgrade_and_redacts_failures():
     assert s.snapshot(TICKER, NOW)["quotes"] is None
 
 
-def test_mock_worker_sends_only_allowlisted_subscribe_and_closes_cleanly():
+def test_mock_worker_sends_only_allowlisted_subscribe_and_closes_cleanly(caplog):
+    caplog.set_level("DEBUG")
     s = stream()
     sent, connections = [], []
 
@@ -230,7 +231,14 @@ def test_mock_worker_sends_only_allowlisted_subscribe_and_closes_cleanly():
             return json.dumps(snapshot())
 
     def connect(url, **kwargs):
+        import logging
+
         connections.append((url, kwargs))
+        # The pinned WebSocket transport can print every HTTP handshake header
+        # when DEBUG is enabled. Its private connection logger must be muted.
+        kwargs.get("logger", logging.getLogger("websockets.client")).debug(
+            "handshake: %r", kwargs["additional_headers"]
+        )
         return Socket()
 
     s.connector = connect
@@ -242,6 +250,7 @@ def test_mock_worker_sends_only_allowlisted_subscribe_and_closes_cleanly():
         "KALSHI-ACCESS-KEY": "MOCK_SECRET_NOT_FOR_SNAPSHOT"
     }
     assert "MOCK_SECRET" not in json.dumps(s.snapshot(TICKER, NOW))
+    assert "MOCK_SECRET" not in caplog.text
     sequence = s.sequence
     assert s.wait_for_update(sequence, timeout=0) == sequence
     s.close()

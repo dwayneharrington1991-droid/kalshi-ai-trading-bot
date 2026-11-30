@@ -38,6 +38,10 @@ KIND_PRIORITY = {"PAPER_BUY": P_BUY, "PAPER_HOLD": P_HOLD, "PAPER_EXIT": P_EXIT,
 # a notice older than this (seconds since it was queued) is not sent: it would describe a past state
 MAX_AGE_S = {"PAPER_CLOSED": 900, "FINAL5": 120, "DATA_RECOVERED": 300, "TEST": 600}
 DEFAULT_MAX_AGE_S = 60
+ACTIVE_MARKET_KINDS = frozenset({
+    "PAPER_BUY", "PAPER_HOLD", "PAPER_EXIT", "MANUAL_HOLD", "MANUAL_EXIT",
+    "MANUAL_RISK", "RISK_WARNING", "TIME_WARNING", "FINAL5",
+})
 EXPIRY_MARGIN_S = 1.0         # an expiring signal must arrive with at least this much life left, else not sent
 
 DEFAULT_CONFIG = {
@@ -212,6 +216,12 @@ def decide(n, now, cfg, sent_recent, sent_low_by_market):
         return "DISABLED_NOT_SENT", "scalp stream disabled"
     if n["kind"] not in cfg.get("kinds", ()):
         return "KIND_DISABLED_NOT_SENT", f"{n['kind']} disabled"
+    if (
+        n["kind"] in ACTIVE_MARKET_KINDS
+        and n["market_opens"] is not None
+        and now >= n["market_opens"] + 900
+    ):
+        return "EXPIRED_NOT_SENT", "market closed before delivery"
     if n["expires_at"] is not None and now > n["expires_at"] - EXPIRY_MARGIN_S:
         return "EXPIRED_NOT_SENT", f"signal expired {now - n['expires_at']:+.1f} s before delivery"
     if now - n["created_at"] > MAX_AGE_S.get(n["kind"], DEFAULT_MAX_AGE_S):
@@ -231,6 +241,13 @@ def decide(n, now, cfg, sent_recent, sent_low_by_market):
     return "SEND", None
 
 
+class TelegramHTTPRejected(Exception):
+    """HTTP status only. The request URL and provider body may contain credentials."""
+
+    def __init__(self, status):
+        self.status = status
+
+
 def telegram_send(cfg_cred, text):
     req = Request(f"https://api.telegram.org/bot{cfg_cred['TELEGRAM_BOT_TOKEN']}/sendMessage",
                   data=urlencode({"chat_id": cfg_cred["TELEGRAM_CHAT_ID"], "text": text,
@@ -238,17 +255,17 @@ def telegram_send(cfg_cred, text):
     try:
         with urlopen(req, timeout=8) as r:
             body = json.loads(r.read() or b"{}")
-    except HTTPError as exc:          # provider's own code/description only; never the URL (it holds the token)
-        try:
-            body = json.loads(exc.read() or b"{}")
-        except ValueError:
-            body = {}
-        raise RuntimeError(f"HTTP {exc.code}: {str(body.get('description', 'rejected'))[:120]}") from None
-    except OSError as exc:
-        raise RuntimeError(f"network: {type(exc).__name__}") from None
-    if not body.get("ok"):
-        raise RuntimeError(f"telegram not ok: {str(body.get('description'))[:120]}")
-    return str(body.get("result", {}).get("message_id"))
+    except HTTPError as exc:
+        exc.close()
+        raise TelegramHTTPRejected(exc.code) from None
+    except OSError:
+        raise RuntimeError("Telegram transport failed") from None
+    if not isinstance(body, dict) or body.get("ok") is not True:
+        raise RuntimeError("Telegram response unverified")
+    result = body.get("result")
+    if not isinstance(result, dict) or type(result.get("message_id")) is not int:
+        raise RuntimeError("Telegram delivery acknowledgement unverified")
+    return str(result["message_id"])
 
 
 def load_credentials(path=CRED_FILE):
@@ -301,7 +318,12 @@ def sender_pass(ob, cfg, cred, now, send=telegram_send):
                 ob.db.execute("UPDATE notices SET error='delivered after expiry' WHERE id=?", (id_,))
             done.append((id_, "SENT"))
         except Exception as exc:  # noqa: BLE001 - recorded; never retried (at-most-once)
-            ob.db.execute("UPDATE notices SET status='FAILED', error=? WHERE id=?", (str(exc)[:200], id_))
+            error = (
+                f"Telegram HTTP {exc.status}"
+                if isinstance(exc, TelegramHTTPRejected) and type(exc.status) is int
+                else "Telegram send failed or acknowledgement unverified"
+            )
+            ob.db.execute("UPDATE notices SET status='FAILED', error=? WHERE id=?", (error, id_))
             done.append((id_, "FAILED"))
         now = now_ts()
     return done

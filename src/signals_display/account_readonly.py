@@ -6,6 +6,7 @@ Credentials are loaded only on explicit server-side account-mode startup.
 import base64
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
+from email.utils import parsedate_to_datetime
 import json
 from pathlib import Path
 import sqlite3
@@ -53,6 +54,7 @@ class ReadOnlyKalshi:
         self._permissions_cache = None
         self._permissions_time = 0
         self._subaccount = 0
+        self._next_request_at = 0.0
 
     @classmethod
     def from_environment(cls):
@@ -100,7 +102,9 @@ class ReadOnlyKalshi:
                     )
                 ).decode()
 
-            return cls(key_id, sign)
+            client = cls(key_id, sign)
+            client.require_readonly = True
+            return client
         except AccountReadError:
             raise
         except Exception:
@@ -124,17 +128,32 @@ class ReadOnlyKalshi:
             or not 0 <= params["subaccount"] <= 63
         ):
             raise AccountReadError("Unsupported read-only account scope")
-        stamp = str(int(time.time() * 1000))
-        headers = {
-            "KALSHI-ACCESS-KEY": self._key_id,
-            "KALSHI-ACCESS-TIMESTAMP": stamp,
-            "KALSHI-ACCESS-SIGNATURE": self._signer(stamp + "GET" + path),
-            "Accept": "application/json",
-        }
+        if time.monotonic() < self._next_request_at:
+            raise AccountReadError("Authenticated monitoring cooldown after HTTP 429")
+        if path != "/trade-api/v2/api_keys" and getattr(self, "require_readonly", False):
+            self._assert_read_only()
+            if params.get("subaccount", self._subaccount) != self._subaccount:
+                raise AccountReadError("Authenticated read blocked outside the verified subaccount")
+            params = {**params, "subaccount": self._subaccount}
+        headers = {**self._signed_headers(path), "Accept": "application/json"}
         try:
             response = self._get(
                 ORIGIN + path, params=params, headers=headers, timeout=10, follow_redirects=False
             )
+            if response.status_code == 429:
+                retry_after = response.headers.get("Retry-After", "")
+                if retry_after.isascii() and retry_after.isdecimal() and len(retry_after) <= 12:
+                    delay = int(retry_after)
+                else:
+                    try:
+                        retry_at = parsedate_to_datetime(retry_after)
+                        if retry_at.tzinfo is None:
+                            retry_at = retry_at.replace(tzinfo=timezone.utc)
+                        delay = (retry_at - datetime.now(timezone.utc)).total_seconds()
+                    except (TypeError, ValueError, OverflowError):
+                        delay = 30
+                self._next_request_at = time.monotonic() + max(1, delay)
+                raise AccountReadError("Authenticated monitoring rate limited (HTTP 429)")
             if response.status_code != 200:
                 raise AccountReadError(
                     f"Authenticated GET {path} failed (HTTP {response.status_code}); no mutation attempted"
@@ -160,14 +179,31 @@ class ReadOnlyKalshi:
         This does not expose a generic signer or permit REST mutations. The
         separate consumer accepts only KXBTC15M order-book subscriptions.
         """
+        if time.monotonic() < self._next_request_at:
+            raise AccountReadError("Authenticated monitoring cooldown after HTTP 429")
+        self._assert_read_only()
+        return self._signed_headers("/trade-api/ws/v2")
+
+    def _assert_read_only(self):
         permissions = self.permissions()
-        if not permissions.get("read_only_verified") or permissions.get("account_access_blocker"):
-            raise AccountReadError("Market stream disabled: read-only permissions are not verified")
+        if not permissions.get("read_only_verified"):
+            raise AccountReadError(
+                "Read-only key permissions no longer verified; account sync withheld: "
+                + str(permissions.get("blocker"))
+            )
+        if permissions.get("account_access_blocker"):
+            raise AccountReadError(permissions["account_access_blocker"])
+
+    def _signed_headers(self, path):
         stamp = str(int(time.time() * 1000))
+        try:
+            signature = self._signer(stamp + "GET" + path)
+        except Exception:
+            raise AccountReadError("Authenticated monitoring signing unavailable") from None
         return {
             "KALSHI-ACCESS-KEY": self._key_id,
             "KALSHI-ACCESS-TIMESTAMP": stamp,
-            "KALSHI-ACCESS-SIGNATURE": self._signer(stamp + "GET/trade-api/ws/v2"),
+            "KALSHI-ACCESS-SIGNATURE": signature,
         }
 
     def pages(self, path, key, params=None):
@@ -182,7 +218,11 @@ class ReadOnlyKalshi:
             if not isinstance(page.get(key), list):
                 raise AccountReadError("Incomplete account schema; reconciliation withheld")
             items.extend(page[key])
-            cursor = page.get("cursor")
+            if "cursor" not in page:
+                raise AccountReadError("Account page missing its pagination cursor")
+            cursor = page["cursor"]
+            if cursor is not None and not isinstance(cursor, str):
+                raise AccountReadError("Account page has an invalid pagination cursor")
             if not cursor:
                 return items
             if cursor in seen:
@@ -221,19 +261,21 @@ class ReadOnlyKalshi:
             ):
                 result["blocker"] = "KEY_METADATA_SCHEMA_UNSUPPORTED: response has no api_keys list"
             else:
-                current = next(
-                    (
-                        k
-                        for k in data["api_keys"]
-                        if k.get("api_key_id", k.get("id")) == self._key_id
-                    ),
-                    None,
-                )
-                if current is None:
+                matches = [
+                    key for key in data["api_keys"]
+                    if self._key_id in (key.get("api_key_id"), key.get("id"))
+                ]
+                if not matches:
                     result[
                         "blocker"
                     ] = "CURRENT_KEY_NOT_IN_METADATA: authenticated response did not identify this key"
+                elif len(matches) != 1 or any(
+                    matches[0].get(field, self._key_id) != self._key_id
+                    for field in ("api_key_id", "id")
+                ):
+                    result["blocker"] = "AMBIGUOUS_KEY_METADATA: credential binding cannot be verified"
                 else:
+                    current = matches[0]
                     scopes = current.get("scopes")
                     valid_scopes = isinstance(scopes, list) and all(
                         isinstance(scope, str) for scope in scopes
@@ -291,6 +333,12 @@ class ReadOnlyKalshi:
             if type(expiry) is int
             else "NOT_REPORTED"
         )
+        if result["read_only_verified"] and result["location_attestation"] == "EXPIRED":
+            result.update(
+                status="PERMISSIONS_UNVERIFIED",
+                read_only_verified=False,
+                blocker="EXPIRED_LOCATION_ATTESTATION: private account reads withheld",
+            )
         result["checked_at"] = datetime.now(timezone.utc).isoformat()
         result["warning"] = (
             "API metadata reports exclusively read scope; GET allowlist still enforced"
@@ -302,14 +350,7 @@ class ReadOnlyKalshi:
 
     def snapshot(self, min_ts=None):
         if getattr(self, "require_readonly", False):
-            permissions = self.permissions()
-            if not permissions.get("read_only_verified"):
-                raise AccountReadError(
-                    "Read-only key permissions no longer verified; account sync withheld: "
-                    + str(permissions.get("blocker"))
-                )
-            if permissions.get("account_access_blocker"):
-                raise AccountReadError(permissions["account_access_blocker"])
+            self._assert_read_only()
         # Never infer holdings/fills from order status. All pages must complete.
         scoped = {"subaccount": self._subaccount}
         positions = self.pages("/trade-api/v2/portfolio/positions", "market_positions", scoped)

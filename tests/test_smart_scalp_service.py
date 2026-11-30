@@ -274,6 +274,24 @@ def test_restart_restores_current_market_cooldown_and_realized_loss(tmp_path):
     assert restarted.session[(book, ticker)] == pytest.approx(-.40)
 
 
+def test_restart_cannot_discard_a_paper_hard_stop_or_duplicate_its_fill(tmp_path):
+    e = engine(tmp_path)
+    pid = e.ledger.add(OPEN + 112, "PAPER_FILL", "S2_MOMENTUM_LAG", e.market["ticker"], "UP", 1, .50, .02,
+                       decided_t=110, fill_delay=2, version=ss.STRATEGY_VERSION,
+                       exit_policy=["grid", .05, .10, 240])
+    e.restore(OPEN + 119)
+    feed(e, 120, 120, lambda t: .36, lambda t: 100000)
+    requested = e.positions[pid].pending_exit
+    assert requested and requested[1] == "risk limit"
+    restarted = ss.Engine(e.ledger)
+    assert restarted.restore(OPEN + 121) == [pid]
+    assert restarted.positions[pid].pending_exit == requested
+    restarted.new_market(e.market, OPEN + 121)
+    feed(restarted, 122, 124, lambda t: .51, lambda t: 100000)
+    assert len(kinds(e, "PAPER_EXIT_REQUEST")) == len(kinds(e, "PAPER_EXIT")) == 1
+    assert ss.Engine(e.ledger).restore(OPEN + 125) == []
+
+
 def test_final5_cannot_reconstruct_near_settlement_or_duplicate_after_restart(tmp_path):
     e = engine(tmp_path)
     feed(e, 870, 872, lambda t: .95, lambda t: 100100)

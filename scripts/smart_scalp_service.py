@@ -451,6 +451,9 @@ class Engine:
                                               None, None, None, int(self.market["closes"] - ts))
                 self.preview(ts, text, dedupe=(pos.id, "EXIT"))
                 return {"id": pos.id, "action": "EXIT NOW", "reason": reason, "bid": bid, "net_est": net}
+            self.ledger.add(ts, "PAPER_EXIT_REQUEST", pos.book, pos.ticker, pos.side, pos.qty, bid,
+                            position_id=pos.id, decided_t=t, decision_net=net, reason=reason,
+                            version=getattr(pos, "version", STRATEGY_VERSION), execution_version=EXECUTION_VERSION)
             pos.pending_exit = (t, reason, bid, net)        # decision-time bid/net kept for diagnosis
             return {"id": pos.id, "action": "EXIT NOW", "reason": reason}
         if pos.manual and not executable:
@@ -499,8 +502,9 @@ class Engine:
         with self.ledger.lock:
             ev = self.ledger.db.execute(
                 "SELECT id, ts, kind, book, ticker, side, qty, price, detail FROM events WHERE kind IN ('PAPER_FILL',"
-                "'PAPER_EXIT','PAPER_SETTLED','MANUAL_BUY_CONFIRMED','MANUAL_SELL_CONFIRMED') ORDER BY id").fetchall()
-        open_, fifo = {}, {}
+                "'PAPER_EXIT_REQUEST','PAPER_EXIT','PAPER_SETTLED','MANUAL_BUY_CONFIRMED',"
+                "'MANUAL_SELL_CONFIRMED') ORDER BY id").fetchall()
+        open_, fifo, pending_exits = {}, {}, {}
         for id_, t_, kind, book, ticker, side, qty, price, detail in ev:
             d = json.loads(detail or "{}")
             if kind in ("PAPER_FILL", "MANUAL_BUY_CONFIRMED"):
@@ -508,6 +512,12 @@ class Engine:
                 fifo.setdefault((book, ticker, side), []).append(id_)
                 continue
             pid = d.get("position_id")
+            if kind == "PAPER_EXIT_REQUEST":
+                decision = sc.num(d.get("decided_t"), 0, 900)
+                if (type(pid) is int and pid in open_ and open_[pid][2:5] == (book, ticker, side)
+                        and decision is not None and t_ <= ts and isinstance(d.get("reason"), str)):
+                    pending_exits.setdefault(pid, (decision, d["reason"], price, d.get("decision_net")))
+                continue
             if pid is None:
                 pid = next((x for x in fifo.get((book, ticker, side), []) if x in open_), None)
             open_.pop(pid, None)
@@ -524,6 +534,7 @@ class Engine:
             self.positions[pid] = Position(pid, "manual" if manual else book, ticker, side, price, qty, opened_t, t_,
                                            policy, manual=manual)
             self.positions[pid].version = d.get("version", LEGACY_VERSION)
+            self.positions[pid].pending_exit = pending_exits.get(pid)
             restored.append(pid)
         with self.ledger.lock:
             for book, ticker, net in self.ledger.db.execute(

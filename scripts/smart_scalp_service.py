@@ -553,15 +553,16 @@ class Engine:
                 if book in SIGNAL_BOOKS:
                     ex = STRATEGIES[book]["exit"]
                     tgt = ex[1] if ex[1] is not None else 0.10
+                    expires_at = iso(min(ts + SIGNAL_EXPIRY_S, m["opens"] + last["quote_t"] + sc.MAX_QUOTE_AGE_S))
                     self.preview(ts, preview.buy_alert(
                         m["ticker"], side, f["ask"], last[sc.SIDES[side][1]] or 0,
                         f["ask"] + tgt + 0.04, min(0.99, f["ask"] + tgt + 0.10),
                         (30, ex[3] or 900), ex[2] or f["ask"],
-                        iso(m["opens"] + t + SIGNAL_EXPIRY_S), VALIDATION)
+                        expires_at, VALIDATION)
                         + f"\n[PAPER {book}: would say BUY {side} NOW at {round(f['ask'] * 100)}¢]")
                     status = f"BUY {side} NOW"
                     out["signal_book"] = book
-                    out["signal_expires_at"] = iso(ts + SIGNAL_EXPIRY_S)
+                    out["signal_expires_at"] = expires_at
             out["books"][book] = bstate
             if book in SIGNAL_BOOKS and bstate == "WAIT" and status == "NO TRADE":
                 status = "WAIT"
@@ -620,7 +621,8 @@ class Engine:
         if reason:
             if pos.manual:
                 text = preview.position_alert(pos.ticker, pos.side, pos.entry, pos.qty, bid, bsz, "EXIT NOW", reason,
-                                              None, None, None, int(self.market["closes"] - ts))
+                                              None, None, None, int(self.market["closes"] - ts),
+                                              risk_net=stop * pos.qty if stop is not None else None)
                 self.preview(ts, text, dedupe=(pos.id, "EXIT"))
                 return {"id": pos.id, "action": "EXIT NOW", "reason": reason, "bid": bid, "net_est": net}
             self.ledger.add(ts, "PAPER_EXIT_REQUEST", pos.book, pos.ticker, pos.side, pos.qty, bid,
@@ -637,8 +639,9 @@ class Engine:
             why += f"; dip {net:+.2f} is above the {stop:.2f} risk limit"
         if pos.manual:
             self.preview(ts, preview.position_alert(pos.ticker, pos.side, pos.entry, pos.qty, bid, bsz, "HOLD", why,
-                                                    pos.entry + (target or 0.05), {"status": "PENDING"},
-                                                    pos.entry - (stop or 0.10), int(self.market["closes"] - ts)),
+                                                    None, {"status": "PENDING"}, None, int(self.market["closes"] - ts),
+                                                    target_net=target * pos.qty if target is not None else None,
+                                                    risk_net=stop * pos.qty if stop is not None else None),
                          dedupe=(pos.id, "HOLD", int(t // 60)))
         return {"id": pos.id, "action": "HOLD", "reason": why, "bid": bid, "net_est": net}
 
@@ -1127,7 +1130,24 @@ def score_final5(ledger):
 PAGE = (Path(__file__).resolve().parent / "smart_scalp_page.html")
 
 
+def manual_origin_allowed(origin_header, host_header, proxy_origin=None):
+    try:
+        origin = urlsplit(origin_header)
+        if (origin.scheme not in ("http", "https") or not origin.hostname or origin.username is not None
+                or origin.path or origin.query or origin.fragment):
+            return False
+        # Serve can preserve Host. A host-rewriting proxy needs an explicit public origin.
+        if origin.scheme == "https" and origin_header == proxy_origin:
+            return True
+        local = origin.hostname in ("127.0.0.1", "localhost", "::1")
+        return (origin.scheme == "https" or local) and origin.netloc.lower() == host_header.lower()
+    except ValueError:
+        return False
+
+
 def serve(engine, ledger):
+    proxy_origin = os.environ.get("SCALP_PROXY_ORIGIN")
+
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
@@ -1143,7 +1163,7 @@ def serve(engine, ledger):
             path = urlsplit(self.path).path.rstrip("/") or "/"
             if path in ("/", "/scalp"):
                 self.send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
-            elif path.endswith("/api/status"):
+            elif path in ("/api/status", "/scalp/api/status"):
                 with engine.lock:
                     body = json.dumps(engine.state, default=str, allow_nan=False).encode()
                 self.send(200, body)
@@ -1152,9 +1172,9 @@ def serve(engine, ledger):
 
         def do_POST(self):
             path = urlsplit(self.path).path
-            origin = urlsplit(self.headers.get("Origin", ""))
-            hosts = {self.headers.get("Host", ""), self.headers.get("X-Forwarded-Host", "").split(",")[0].strip()}
-            if not origin.netloc or origin.netloc not in hosts:
+            if path not in ("/api/manual/buy", "/api/manual/sell", "/scalp/api/manual/buy", "/scalp/api/manual/sell"):
+                return self.send(404, b'{"error":"not found"}')
+            if not manual_origin_allowed(self.headers.get("Origin", ""), self.headers.get("Host", ""), proxy_origin):
                 return self.send(403, b'{"error":"same-origin only"}')
             if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
                 return self.send(415, b'{"error":"json only"}')
@@ -1166,13 +1186,11 @@ def serve(engine, ledger):
                 if not isinstance(data, dict):
                     raise ValueError("manual confirmation must be a JSON object")
                 with engine.lock:
-                    if path.endswith("/api/manual/buy"):
+                    if path in ("/api/manual/buy", "/scalp/api/manual/buy"):
                         res = {"recorded": True, "id": engine.manual_buy(data, now_ts()), "order_placed": False}
-                    elif path.endswith("/api/manual/sell"):
+                    else:
                         res = {"recorded": True, "net_after_fees": engine.manual_sell(data, now_ts()),
                                "order_placed": False}
-                    else:
-                        return self.send(404, b'{"error":"not found"}')
                 self.send(200, json.dumps(res).encode())
             except (ValueError, TypeError) as exc:
                 self.send(400, json.dumps({"error": str(exc)[:200]}).encode())

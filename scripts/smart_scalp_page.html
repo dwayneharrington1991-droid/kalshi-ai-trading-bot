@@ -43,16 +43,23 @@ button{background:#1a2c40;cursor:pointer;max-width:none}#msg{font-size:13px;colo
 <div class="lbl" style="margin-top:10px">BY ENTRY PRICE BAND (closed trades)</div><div class="scroll"><table id="bands"></table></div></section>
 <section class="card"><div class="lbl">OPEN PAPER POSITIONS</div><div class="scroll"><table id="paper"></table></div><div id="err" class="lbl"></div></section>
 </main><script>
-const base=location.pathname.replace(/\/$/,'');const $=id=>document.getElementById(id);
+const base=location.pathname.replace(/\/+$/,'')==='/scalp'?'/scalp':'';const $=id=>document.getElementById(id);
 const c=p=>p==null?'—':Math.round(p*100)+'¢';const m=x=>x==null?'—':(x>=0?'+':'-')+'$'+Math.abs(x).toFixed(2);
 async function post(path,body){const r=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
 let activeConfirmation=false, retryConfirmation=null, displayedTicker=null;
+function confirmationId(){
+  if(typeof crypto.randomUUID==='function')return crypto.randomUUID();
+  const bytes=crypto.getRandomValues(new Uint8Array(16));
+  bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
+  const hex=Array.from(bytes,b=>('0'+b.toString(16)).slice(-2)).join('');
+  return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
+}
 async function confirmFill(path,body,format){
   if(activeConfirmation)return;
   activeConfirmation=true;
   try{
     const key=JSON.stringify([path,body]);
-    if(retryConfirmation?.key!==key)retryConfirmation={key,id:crypto.randomUUID()};
+    if(retryConfirmation?.key!==key)retryConfirmation={key,id:confirmationId()};
     const result=await post(path,{...body,confirmation_id:retryConfirmation.id});
     retryConfirmation=null;
     $('msg').textContent=format(result);
@@ -77,11 +84,29 @@ function sell(id){
     j=>'Closed #'+id+' net after modeled fees '+m(j.net_after_fees));
 }
 window.sell=sell;
-async function load(){let s;try{s=await (await fetch(base+'/api/status',{cache:'no-store'})).json()}catch(e){s={status:'SYSTEM INACTIVE'}}
+let statusInFlight=false;
+async function load(){
+  if(statusInFlight)return;
+  statusInFlight=true;
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),5000);
+  let s;
+  try{
+    const r=await fetch(base+'/api/status',{cache:'no-store',signal:controller.signal});
+    if(!r.ok)throw Error('Status HTTP '+r.status);
+    s=await r.json();
+    if(!s||typeof s!=='object'||Array.isArray(s))throw Error('Invalid status');
+  }catch(e){s={status:'SYSTEM INACTIVE'}}
+  finally{clearTimeout(timeout);statusInFlight=false}
+  renderStatus(s);
+}
+function renderStatus(s){
 const snapshotAge=(Date.now()-Date.parse(s.generated_at))/1000;
-let st=!Number.isFinite(snapshotAge)||snapshotAge>15?'SYSTEM INACTIVE':(s.status||'SYSTEM INACTIVE');
-const k=st==='SYSTEM INACTIVE'?{}:(s.market||{});
-const age=(Date.now()-Date.parse(k.quote_received_at))/1000;
+let st=!Number.isFinite(snapshotAge)||snapshotAge>15||snapshotAge< -2||typeof s.status!=='string'?'SYSTEM INACTIVE':s.status;
+const observed=s.market||{};
+const age=(Date.now()-Date.parse(observed.quote_received_at))/1000;
+if(st.startsWith('BUY')&&(!Number.isFinite(age)||age>10||age< -2))st='SYSTEM INACTIVE';
+const k=st==='SYSTEM INACTIVE'||age>10||age< -2?{}:observed;
 displayedTicker=k.ticker||null;
 const expires=Date.parse(k.signal_expires_at);
 if(st.startsWith('BUY')&&(!Number.isFinite(expires)||Date.now()>=expires))st='WAIT';
@@ -112,4 +137,6 @@ const f=(s.performance||{}).final5||{};$('f5').textContent=`FINAL 5-MIN: ${f.cor
 const pp=(s.open_positions||[]).filter(p=>!p.manual);$('paper').innerHTML='<tr><th>#</th><th>Strategy</th><th>Side</th><th>Entry</th><th>Est. net now</th><th>Status</th></tr>'+pp.map(p=>`<tr><td>${p.id}</td><td>${p.book}</td><td>${p.side}</td><td>${c(p.entry)}</td><td>${m(st==='SYSTEM INACTIVE'?null:p.unrealized_net_est)}</td><td>${p.pending_exit?'EXIT PENDING — '+p.pending_exit[1]:st==='SYSTEM INACTIVE'?'WAIT':'HOLD'}</td></tr>`).join('');
 $('err').textContent=(s.errors||[]).length?'Recent feed errors: '+s.errors.slice(-2).join(' | '):''}
 load();setInterval(load,2000);
+window.addEventListener('online',load);
+window.addEventListener('pageshow',event=>{if(event.persisted)load()});
 </script></body></html>

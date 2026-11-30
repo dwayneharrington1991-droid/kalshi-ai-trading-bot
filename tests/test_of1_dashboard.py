@@ -23,6 +23,7 @@ def _run(payload):
         pytest.skip("node not installed")
     start = HTML.index("var det=document.getElementById('of1-details')")
     block = HTML[HTML.rindex("<script>", 0, start) + 8:HTML.index("</script>", start)]
+    timeout = HTML[HTML.index("function dashboardTimeout("):].split("\n}", 1)[0] + "\n}"
     stub = r"""
 function El(){this.textContent='';this.innerHTML='';this.open=true;this.offsetParent={};}
 El.prototype.addEventListener=function(t,f){if(t==='toggle')__toggle=f;};
@@ -30,7 +31,7 @@ var ids={}; ['of1-details','of1-status','of1-targets'].forEach(function(i){ids[i
 var document={hidden:false,getElementById:function(i){return ids[i];}};
 var __toggle=null; var setInterval=function(){}; var AbortSignal={timeout:function(){return null;}};
 """
-    src = stub + "var fetch=function(){return Promise.resolve({json:function(){return " + json.dumps(payload) + ";}});};" + block + \
+    src = stub + timeout + "var fetch=function(){return Promise.resolve({json:function(){return " + json.dumps(payload) + ";}});};" + block + \
         ";__toggle();setTimeout(function(){console.log(JSON.stringify({s:ids['of1-status'].textContent,h:ids['of1-targets'].innerHTML}));},50);"
     out = subprocess.run([node, "-e", src], capture_output=True, text=True, encoding="utf-8", timeout=30)
     assert out.returncode == 0, out.stderr

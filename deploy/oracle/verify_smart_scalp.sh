@@ -62,7 +62,12 @@ EOF
 ips=$(tailscale ip -4)
 IP=${ips%%$'\n'*}
 H=$(tailscale status --json | "$P" -c "import json,sys; print(json.load(sys.stdin)['Self']['DNSName'].rstrip('.'))")
-curl -fsS -m 8 --resolve "$H:443:$IP" -o /dev/null "https://$H/"
+curl -fsS -m 8 --resolve "$H:443:$IP" "https://$H/" | "$P" -c '
+import sys
+if "id=\"minimal-opening-card\"" not in sys.stdin.read():
+    raise SystemExit("Tailnet root did not render the opening dashboard")
+print("== Opening dashboard route verified")
+'
 curl -fsS -m 8 --resolve "$H:443:$IP" "https://$H/scalp" | "$P" -c '
 import sys
 page = sys.stdin.read()

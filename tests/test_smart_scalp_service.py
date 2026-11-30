@@ -137,6 +137,14 @@ def test_manual_confirmation_retries_are_idempotent_across_restart(tmp_path):
     assert len(kinds(e, "MANUAL_BUY_CONFIRMED")) == len(kinds(e, "MANUAL_SELL_CONFIRMED")) == 1
 
 
+def test_manual_origin_needs_real_host_or_explicit_proxy_origin():
+    assert ss.manual_origin_allowed("https://private.test", "private.test")
+    assert not ss.manual_origin_allowed("http://private.test", "private.test")
+    assert not ss.manual_origin_allowed("https://private.test", "127.0.0.1:8770")
+    assert ss.manual_origin_allowed("https://private.test", "127.0.0.1:8770", "https://private.test")
+    assert not ss.manual_origin_allowed("https://private.test/", "private.test")
+
+
 def test_loopback_api_preserves_executable_quotes_and_only_records_manual_fills(tmp_path, monkeypatch):
     e = engine(tmp_path)
     e.state["market"] = feed(e, 0, 110, lambda t: .48, lambda t: 100000 + t % 20)[-1]
@@ -147,20 +155,30 @@ def test_loopback_api_preserves_executable_quotes_and_only_records_manual_fills(
     base = f"http://127.0.0.1:{server.server_port}"
     client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
-    def confirm(origin):
+    def confirm(origin, route="/api/manual/buy", **headers):
         return urllib.request.Request(
-            base + "/api/manual/buy", data=b'{"side":"DOWN","price":0.52,"qty":1}',
-            headers={"Content-Type": "application/json", "Origin": origin},
+            base + route, data=b'{"side":"DOWN","price":0.52,"qty":1}',
+            headers={"Content-Type": "application/json", "Origin": origin, **headers},
         )
 
     try:
         with client.open(base + "/api/status", timeout=3) as response:
             data = json.load(response)
         assert data["market"]["quote"]["ua"] == .50
+        with client.open(base + "/scalp/api/status", timeout=3) as response:
+            assert json.load(response) == data
+        with client.open(base + "/scalp/", timeout=3) as response:
+            assert b"CONFIRMED MANUAL FILLS" in response.read()
+        with pytest.raises(urllib.error.HTTPError) as wrong_route:
+            client.open(base + "/broken/api/status", timeout=3)
+        assert wrong_route.value.code == 404
+        with pytest.raises(urllib.error.HTTPError) as forged_proxy:
+            client.open(confirm("https://unrelated.invalid", **{"X-Forwarded-Host": "unrelated.invalid"}), timeout=3)
+        assert forged_proxy.value.code == 403
         with pytest.raises(urllib.error.HTTPError) as denied:
             client.open(confirm("https://unrelated.invalid"), timeout=3)
         assert denied.value.code == 403
-        with client.open(confirm(base), timeout=3) as response:
+        with client.open(confirm(base, route="/scalp/api/manual/buy"), timeout=3) as response:
             recorded = json.load(response)
         assert recorded["order_placed"] is False and e.positions[recorded["id"]].manual
         rows = kinds(e, "MANUAL_BUY_CONFIRMED")

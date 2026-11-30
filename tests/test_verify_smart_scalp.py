@@ -47,6 +47,8 @@ case "$url" in
     printf '%s\\n' '{{"mode":"PAPER / SHADOW","live_trading":"DISABLED","telegram":"NOT SENT - previews only",'
     printf '"generated_at":"%s","status":"WAIT","target_hit_model_sha256":"{MODEL_SHA}"}}\\n' "$(date -u +%FT%TZ)";;
   */scalp) echo '<div id="tp" id="stale" id="score">I BOUGHT</div>';;
+  */) if [[ "${{SCALP_TEST_ROOT_SWAP:-}}" == yes ]]; then echo '<div id="score"></div>'; else
+        echo '<div id="minimal-opening-card"></div>'; fi;;
 esac
 ''',
     }
@@ -78,3 +80,9 @@ def test_wrong_release_fails_closed_before_dashboard_checks(verifier):
 def test_status_http_failure_fails_closed(verifier, monkeypatch):
     monkeypatch.setenv("SCALP_TEST_OUTAGE", "yes")
     assert verifier().returncode != 0
+
+
+def test_wrong_dashboard_at_tailnet_root_fails_even_with_http_200(verifier, monkeypatch):
+    monkeypatch.setenv("SCALP_TEST_ROOT_SWAP", "yes")
+    result = verifier()
+    assert result.returncode != 0 and "did not render the opening dashboard" in result.stderr

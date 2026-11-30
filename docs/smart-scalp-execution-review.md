@@ -31,3 +31,7 @@ Claude's archived SCALP2-F run had no candidate. Within its historical definitio
 ## Integration
 
 Confirm a clean merge into the current Claude head and review the paper worker separately from 8768. The changes do not need a historical ledger migration. Leave the active paper worker and protected studies in place until the measurement protocol is reviewed. Keep existing archive hashes and model weights intact. No Oracle or Telegram change is made by this branch.
+
+The read-only release verifier takes the expected full Smart Scalp and 8768 commit SHAs. It checks both releases, the frozen file digest and loaded-model digest, HTTP/API responses, paper-only state, and the absence of Telegram sends from the paper ledger. It no longer writes a fixed temporary file. Tailnet exposure still needs operator review of the reported Funnel configuration. The verifier was exercised only with local stubs.
+
+Verification: 97 focused checks passed, including local release mismatch and outage fixtures. The broader offline run on `db0ae39` had 1,967 passes, six skips and eight live-test deselections with fixed-port deployment fixtures excluded. JavaScript and Bash syntax passed. The synthetic replay exercised all four human delays and model horizons. On 10,000 labelled fixture predictions, median aggregation was 206 ms versus 80 ms on the reference. Aggregation is scheduled once per minute. No Oracle CPU or latency was measured. Hosted CI and draft PR creation were blocked by GitHub API access in this environment.

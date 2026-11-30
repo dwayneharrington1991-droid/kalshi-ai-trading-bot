@@ -1242,6 +1242,7 @@ def main():
                 "generated_at": iso(ts), "mode": "PAPER / SHADOW", "live_trading": "DISABLED - manual trading only",
                 "telegram": "NOT SENT - previews only", "strategy_version": STRATEGY_VERSION,
                 "execution_version": EXECUTION_VERSION,
+                "target_hit_model_sha256": engine.tp_sha,
                 "validation": VALIDATION, "signal_books": SIGNAL_BOOKS,
                 "status": (view or {}).get("status", "SYSTEM INACTIVE") if alive else "SYSTEM INACTIVE",
                 "market": view,

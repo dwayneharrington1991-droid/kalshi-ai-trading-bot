@@ -30,6 +30,18 @@ def state_vec(mk, d, side, t_now, entry, net_now):
     return x + [net_now, t_now - d, 900 - t_now, entry]
 
 
+def executable_net_at(mk, t, side, entry):
+    index = sc.last_at_or_before(mk.times, t)
+    if index < 0:
+        return None
+    row = mk.rows[index]
+    if not sc.fresh(row) or row["quote_age"] + t - mk.times[index] > sc.MAX_QUOTE_AGE_S:
+        return None
+    bid_key, size_key = sc.SIDES[side][2:]
+    bid, size = sc.num(row[bid_key], 0, 1), sc.num(row[size_key], 1)
+    return sc.exit_net(bid, entry, mk.fm) if bid is not None and 0 < bid < 1 and size is not None else None
+
+
 def trades(mk):
     """For each filled entry: base outcome and the list of (step time, state vector, sell-now net)."""
     out = []
@@ -43,12 +55,11 @@ def trades(mk):
         k, entry = fill
         tf = mk.times[k]
         steps = []
-        path = mk.path(d, side)
         t = tf + STEP
         while t < min(tf + BASE[3], sc.LAST_EXIT_S, b_texit - sc.LATENCY_S):
-            cur = [v for tt, v in path if tt + tf <= t]
-            if cur:
-                steps.append((t, state_vec(mk, d, side, t, entry, cur[-1]), cur[-1]))
+            net_now = executable_net_at(mk, t, side, entry)
+            if net_now is not None and net_now > -BASE[2]:
+                steps.append((t, state_vec(mk, d, side, t, entry, net_now), net_now))
             t += STEP
         out.append({"d": d, "side": side, "base_net": b_net, "steps": steps, "entry": entry})
     return out
@@ -73,7 +84,7 @@ def main():
             tr["ticker"] = m["ticker"]
             data[part].append(tr)
         if part == "validation":
-            markets[m["ticker"]] = m                     # kept to execute adaptive sells (validation only)
+            markets[m["ticker"]] = mk.rows, mk.times, mk.fm
     from sklearn.ensemble import HistGradientBoostingRegressor
     X = np.array([x for tr in data["train"] for _, x, _ in tr["steps"]], dtype=float)
     y = np.array([tr["base_net"] for tr in data["train"] for _ in tr["steps"]])
@@ -84,15 +95,14 @@ def main():
     hold_through_dip = {"dips": 0, "held": 0}
     for tr in data["validation"]:
         adaptive = tr["base_net"]
-        mk = None
         for t, x, net_now in tr["steps"]:
             v = float(reg.predict(np.array([x]))[0])
             if net_now < -0.03:
                 hold_through_dip["dips"] += 1
                 hold_through_dip["held"] += net_now <= v
             if net_now > v:
-                mk = mk or ev.Market(markets[tr["ticker"]])
-                sold = sc.sell_at(mk.rows, mk.times, t, tr["side"], tr["entry"], mk.fm)
+                rows, times, fee_multiplier = markets[tr["ticker"]]
+                sold = sc.sell_at(rows, times, t, tr["side"], tr["entry"], fee_multiplier)
                 if sold is not None:
                     adaptive = sold[1]
                     exits += 1
@@ -117,7 +127,8 @@ def main():
            "adaptive_early_exits": exits,
            "dip_steps_below_minus3c": hold_through_dip["dips"],
            "dip_steps_where_model_said_hold": hold_through_dip["held"]}
-    json.dump(rep, open(a.out, "w"), indent=1)
+    with open(a.out, "x") as handle:
+        json.dump(rep, handle, indent=1)
     print(json.dumps(rep, indent=1))
 
 

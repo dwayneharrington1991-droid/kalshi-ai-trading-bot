@@ -97,6 +97,18 @@ def test_thesis_feature_cache_does_not_reuse_later_fractional_row():
     assert mk.features_at(200.1, "UP")["ask"] == .52
 
 
+def test_adaptive_hold_exit_never_reuses_a_missing_current_bid():
+    import research_scalp2_exit as hold
+    import research_scalp_eval as ev
+    m = _market(lambda t: .48)
+    m["rows"][42]["ub"] = None
+    m["rows"][52]["quote_age"] = sc.MAX_QUOTE_AGE_S + 1
+    mk = ev.Market(m)
+    run = next(tr for tr in hold.trades(mk) if tr["d"] == 30 and tr["side"] == "UP")
+    investigated = {t for t, _, _ in run["steps"]}
+    assert 42 not in investigated and 52 not in investigated and 62 in investigated
+
+
 def _market(ub_of_t, outcome=1):
     import research_scalp_eval as ev  # noqa: F401
     rows = []

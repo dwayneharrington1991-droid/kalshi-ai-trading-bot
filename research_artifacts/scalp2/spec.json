@@ -42,6 +42,14 @@
    "before_any_result": true,
    "reason": "owner: human-speed manual execution",
    "analysis": "E_entry_execution repeated with entry AND exit delay in [3, 5, 10, 15] s (same scenarios, signal sets, exits and decision rule); report fill rate, opportunity vs non-opportunity fill rates (adverse selection), net per filled trade with CI, and the price deterioration = fill ask - decision ask; used to set paper signal expiry, not to select a trading rule"
+  },
+  {
+   "id": "G",
+   "at": "2026-11-30T02:06:00Z",
+   "before_any_result": true,
+   "reason": "owner: compare target-hit prediction with the contemporaneous Kalshi benchmark",
+   "analysis": "G_kalshi_benchmark: same samples/labels as C (current research_scalp2 code: executed-bid labels after latency, Codex fixes), H in [30, 60, 120, 240]; L2 logistic and HGB fitted on TRAIN with (i) KALSHI-ONLY inputs [ask, spread, elapsed, secs_left, cmom5, cmom15, cmom60, ask_chg5, qmom30, touch_imb] vs (ii) FULL inputs (adds strike distance z, fair, edge, sigma, BTC returns, engine edge, micro order flow); VALIDATION AUC and Brier with paired bootstrap CI (by market) of FULL - KALSHI-ONLY",
+   "decision_rule": "BTC/order-flow information counts as incremental only if the paired AUC difference CI is above 0 at that horizon"
   }
  ]
 }

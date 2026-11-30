@@ -2,6 +2,8 @@
 hard limits, manual positions use YOUR price/qty, final-5 logged once, nothing is ever sent or ordered."""
 import json
 import sys
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -113,6 +115,39 @@ def test_manual_buy_validation(tmp_path):
                 {"side": "UP", "price": 0.5, "qty": 0}, {"side": "UP", "price": 0.5, "qty": 1, "ticker": "OTHER"}):
         with pytest.raises(ValueError):
             e.manual_buy(bad, OPEN + 10)
+
+
+def test_loopback_api_preserves_executable_quotes_and_only_records_manual_fills(tmp_path, monkeypatch):
+    e = engine(tmp_path)
+    e.state["market"] = feed(e, 0, 110, lambda t: .48, lambda t: 100000 + t % 20)[-1]
+    e.state["performance"] = ss.performance(e.ledger)
+    monkeypatch.setattr(ss, "PORT", 0)
+    monkeypatch.setattr(ss, "now_ts", lambda: OPEN + 110)
+    server = ss.serve(e, e.ledger)
+    base = f"http://127.0.0.1:{server.server_port}"
+    client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def confirm(origin):
+        return urllib.request.Request(
+            base + "/api/manual/buy", data=b'{"side":"DOWN","price":0.52,"qty":1}',
+            headers={"Content-Type": "application/json", "Origin": origin},
+        )
+
+    try:
+        with client.open(base + "/api/status", timeout=3) as response:
+            data = json.load(response)
+        assert data["market"]["quote"]["ua"] == .50
+        with pytest.raises(urllib.error.HTTPError) as denied:
+            client.open(confirm("https://unrelated.invalid"), timeout=3)
+        assert denied.value.code == 403
+        with client.open(confirm(base), timeout=3) as response:
+            recorded = json.load(response)
+        assert recorded["order_placed"] is False and e.positions[recorded["id"]].manual
+        rows = kinds(e, "MANUAL_BUY_CONFIRMED")
+        assert len(rows) == 1 and rows[0][1] == "DOWN"
+    finally:
+        server.shutdown()
+        server.server_close()
 
 
 def test_final5_logged_once_and_previews_never_claim_validation(tmp_path):

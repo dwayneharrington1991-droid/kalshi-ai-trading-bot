@@ -10,7 +10,13 @@
  },
  "rejected_strategies": {
   "source": "SCALP1 one-time TEST, research_artifacts/scalp1/test_report.json",
-  "list": ["S0_ALL scalp/settle", "S1_DV_EDGE scalp (m 0.12, thesis exit) and settle", "S2_MOMENTUM_LAG scalp (k 2.0, +15/-20/240) and settle (k 1.5)", "S3_CHEAP_REVERSAL scalp (k 1.5, +3/-20/120) and settle (k 1.0)", "S4_ENGINE_EDGE scalp and settle"],
+  "list": [
+   "S0_ALL scalp/settle",
+   "S1_DV_EDGE scalp (m 0.12, thesis exit) and settle",
+   "S2_MOMENTUM_LAG scalp (k 2.0, +15/-20/240) and settle (k 1.5)",
+   "S3_CHEAP_REVERSAL scalp (k 1.5, +3/-20/120) and settle (k 1.0)",
+   "S4_ENGINE_EDGE scalp and settle"
+  ],
   "status": "REJECTED as trading rules (no positive net after costs); they keep running unchanged in the prospective paper service as registered"
  },
  "analyses": {
@@ -20,5 +26,15 @@
   "D_adaptive_hold_exit": "continuation model fitted on TRAIN: at each 10 s step of an open position, P(reach +T before -S in the remaining window) from position state (unrealised net, time held, time left) + current features; policy: exit when the predicted value of holding is below the current executable sell net; compared on VALIDATION with the fixed SCALP1 exit policies on the SAME entries (paired by market)"
  },
  "decision_rule": "a component is a CANDIDATE only if its VALIDATION net per trade after all costs has a 95% bootstrap CI above 0 AND beats the same-entry fixed policy / S0 baseline; candidates go to a registered prospective paper run; nothing changes live alerts",
- "prohibitions": "no SCALP1 TEST market is read; no threshold chosen on VALIDATION is reported as a VALIDATION result without saying so (thresholds are chosen on TRAIN only)"
+ "prohibitions": "no SCALP1 TEST market is read; no threshold chosen on VALIDATION is reported as a VALIDATION result without saying so (thresholds are chosen on TRAIN only)",
+ "amendments": [
+  {
+   "id": "E",
+   "at": "2026-11-30T01:12:00Z",
+   "before_any_result": true,
+   "reason": "owner: investigate entry timing, limit pricing and missed fills (adverse selection)",
+   "analysis": "E_entry_execution: on VALIDATION decisions (30 s grid; development markets only), scenarios latency in [2, 5, 10] s x entry in [limit = decision ask, ask + 1c, ask + 2c, any price, resting at the decision BID filled only if a later observed ask is strictly below the bid within 30 s]; exits +5c/-10c/240 s with the same latency; per scenario: fill rate for opportunities (would reach +5c before -10c within 120 s at the decision ask) vs non-opportunities, net per filled trade with market-bootstrap CI, win rate; signal sets: ALL decisions and TOP-DECILE of the TRAIN-fitted 240 s target-hit model (thresholds from TRAIN). Resting entries are costed with the taker fee (conservative); a zero-entry-fee sensitivity is reported separately and labelled as an unverified fee assumption.",
+   "decision_rule": "same as SCALP2: a scenario is a candidate only if VALIDATION net per filled trade CI > 0; candidates need a new registered prospective paper run"
+  }
+ ]
 }

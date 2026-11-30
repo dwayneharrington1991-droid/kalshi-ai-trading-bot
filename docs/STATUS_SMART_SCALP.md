@@ -48,6 +48,30 @@ Dashboards (tailnet only; the iPad/phone must have the Tailscale app connected t
 S0_ALL, S1_DV_EDGE, S2_MOMENTUM_LAG, S3_CHEAP_REVERSAL, S4_ENGINE_EDGE — scalp and hold-to-settle selections.
 They continue unchanged in the paper service as the registered prospective run.
 
+## Codex integration (2026-11-30 ~01:25Z)
+
+Merged with merge commits (histories preserved; nothing cherry-picked or overwritten):
+- `11c040f` smart-scalp independent validation (based on Claude `048bf01`): fresh, size-qualified fills; crossed /
+  conflicting-duplicate book levels rejected; out-of-order, future and after-close receipts rejected; order-arrival
+  latency on the quote clock; append-only exit requests restored after restart; manual positions without an
+  executable bid show WAIT (no inferred recommendation); target-hit counted on executed net (`target_net`); final-5
+  only from a quote received at minute 10..10:04 and only from the Kalshi mid; `execution_version: causal-quotes-v2`
+  on every event; SCALP2 runner fixes (executed-bid labels, past-only threshold folds, absolute timestamp boundary,
+  duplicate-market rejection) and adaptive-exit fresh-bid requirement. The archived SCALP2 reports stay unchanged
+  and are exploratory (Codex: labels used the exit trigger; adaptive study used a stale-quote fallback).
+- `f96cfed` last-two-minute flip research runner (offline; probabilities null until authorised BRTI data and a
+  frozen prospective evaluation; no endpoint, no Telegram).
+- `45290df` five-line accuracy audit (evidence-cutoff aware, official-settlement import) + shadow-lock loads the
+  pinned CAND2 artifact once per watch (installed shadow_code unchanged until a separate install).
+- Open item from Codex (NOT changed; needs owner approval because it alters future Telegram calls): the notifier
+  returns WAIT at exactly P(UP)=0.45 (binary floating point of 1-0.55) while the shadow scorer counts DOWN.
+
+## New since the first install
+
+- SCALP2-P (registered 01:25Z): live scoring of the frozen TRAIN-only logistic target-hit predictor
+  (`research_artifacts/scalp2/logistic_target_hit.json`, sha256 89b70a76…) at 30/60/120/240 s; measurement only.
+- Manual BUY accepts the actual fill time; red DATA NOT CURRENT banner when feed or quote > 10 s old.
+
 ## Install / rollback
 
 - Install paper service from a CI-green commit: `bash ~/dual-ai-alerts/ops/install_smart_scalp.sh <40-char sha>`

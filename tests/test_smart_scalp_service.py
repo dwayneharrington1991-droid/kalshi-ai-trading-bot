@@ -163,3 +163,13 @@ def test_exit_records_decision_bid_and_net(tmp_path):
     feed(e, 0, 300, lambda t: 0.48 if t < 240 else 0.70, ref)
     d = [json.loads(r[4]) for r in kinds(e, "PAPER_EXIT")]
     assert d and all("decision_bid" in x and "decision_net" in x and "decided_t" in x for x in d)
+
+
+def test_performance_reports_target_hit_rate_and_entry_bands(tmp_path):
+    e = engine(tmp_path)
+    e.ledger.add(OPEN, "PAPER_EXIT", "S1_DV_EDGE", "M", net=0.05, entry=0.20, reason="target reached")
+    e.ledger.add(OPEN, "PAPER_EXIT", "S1_DV_EDGE", "M", net=-0.10, entry=0.55, reason="risk limit")
+    b = ss.performance(e.ledger)["books"]["S1_DV_EDGE"]
+    assert b["target_hit_rate"] == 0.5 and b["exit_reasons"] == {"target reached": 1, "risk limit": 1}
+    assert b["by_entry_band"]["10-30c"] == {"closed": 1, "wins": 1, "net": 0.05}
+    assert b["by_entry_band"]["50-70c"]["wins"] == 0

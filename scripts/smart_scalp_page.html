@@ -31,7 +31,8 @@ button{background:#1a2c40;cursor:pointer;max-width:none}#msg{font-size:13px;colo
 <button>I BOUGHT — track it</button></form><div id="msg"></div></section>
 <section class="card"><div class="lbl">FINAL 5-MINUTE OUTLOOK &amp; ALERT PREVIEWS (not sent)</div><div id="previews"></div></section>
 <section class="card"><div class="lbl">PAPER RESULTS (every signal, missed fill and loss counted)</div><div class="scroll"><table id="perf"></table></div>
-<div id="f5" class="lbl" style="margin-top:8px"></div></section>
+<div id="f5" class="lbl" style="margin-top:8px"></div>
+<div class="lbl" style="margin-top:10px">BY ENTRY PRICE BAND (closed trades)</div><div class="scroll"><table id="bands"></table></div></section>
 <section class="card"><div class="lbl">OPEN PAPER POSITIONS</div><div class="scroll"><table id="paper"></table></div><div id="err" class="lbl"></div></section>
 </main><script>
 const base=location.pathname.replace(/\/$/,'');const $=id=>document.getElementById(id);
@@ -50,7 +51,9 @@ $('dist').textContent=k.btc==null?'—':(k.btc-k.strike>=0?'+':'-')+'$'+Math.abs
 const man=(s.open_positions||[]).filter(p=>p.manual);const ass={};(k.manual||[]).forEach(a=>ass[a.id]=a);
 $('manual').innerHTML=man.length?man.map(p=>{const a=ass[p.id]||{};return `<pre><b class="${a.action==='HOLD'?'wait':'down'}">${a.action||'—'}</b> #${p.id} ${p.side} ${p.qty} @ ${c(p.entry)} · bid ${c(a.bid)} · est. net ${m(a.net_est)}\n${a.reason||''}</pre><button onclick="sell(${p.id})">I SOLD #${p.id}</button>`}).join(''):'None confirmed.';
 $('previews').innerHTML=(s.previews||[]).slice().reverse().map(p=>`<pre>${p.at.slice(11,19)} UTC\n${p.text.replace(/</g,'&lt;')}</pre>`).join('')||'None yet.';
-const P=(s.performance||{}).books||{};$('perf').innerHTML='<tr><th>Strategy</th><th>Signals</th><th>Filled</th><th>Missed</th><th>Closed</th><th>Win%</th><th>Net</th><th>Net/trade</th><th>Max DD</th></tr>'+Object.entries(P).map(([b,v])=>`<tr><td>${b}</td><td>${v.signals}</td><td>${v.filled}</td><td>${v.missed}</td><td>${v.closed}</td><td>${v.win_rate==null?'—':Math.round(v.win_rate*100)+'%'}</td><td>${m(v.net)}</td><td>${m(v.net_per_trade)}</td><td>${m(v.max_dd)}</td></tr>`).join('');
+const P=(s.performance||{}).books||{};const pc=x=>x==null?'—':Math.round(x*100)+'%';
+$('perf').innerHTML='<tr><th>Strategy</th><th>Signals</th><th>Filled</th><th>Missed</th><th>Fill%</th><th>Closed</th><th>Win%</th><th>Target%</th><th>Net</th><th>Net/trade</th><th>Avg win</th><th>Avg loss</th><th>Max DD</th></tr>'+Object.entries(P).map(([b,v])=>`<tr><td>${b}</td><td>${v.signals}</td><td>${v.filled}</td><td>${v.missed}</td><td>${pc(v.fill_rate)}</td><td>${v.closed}</td><td>${pc(v.win_rate)}</td><td>${pc(v.target_hit_rate)}</td><td>${m(v.net)}</td><td>${m(v.net_per_trade)}</td><td>${m(v.avg_win)}</td><td>${m(v.avg_loss)}</td><td>${m(v.max_dd)}</td></tr>`).join('');
+$('bands').innerHTML='<tr><th>Strategy</th><th>Band</th><th>Closed</th><th>Win%</th><th>Net</th></tr>'+Object.entries(P).flatMap(([b,v])=>Object.entries(v.by_entry_band||{}).sort().map(([k,x])=>`<tr><td>${b}</td><td>${k}</td><td>${x.closed}</td><td>${pc(x.wins/x.closed)}</td><td>${m(x.net)}</td></tr>`)).join('');
 const f=(s.performance||{}).final5||{};$('f5').textContent=`FINAL 5-MIN: ${f.correct??0}/${f.calls??0} correct calls`+(f.accuracy!=null?` (${Math.round(f.accuracy*100)}%)`:'')+`, ${f.wait??0} WAIT, ${f.scored_markets??0} scored markets`;
 const pp=(s.open_positions||[]).filter(p=>!p.manual);$('paper').innerHTML='<tr><th>#</th><th>Strategy</th><th>Side</th><th>Entry</th><th>Exit?</th></tr>'+pp.map(p=>`<tr><td>${p.id}</td><td>${p.book}</td><td>${p.side}</td><td>${c(p.entry)}</td><td>${p.pending_exit?p.pending_exit[1]:'HOLD'}</td></tr>`).join('');
 $('err').textContent=(s.errors||[]).length?'Recent feed errors: '+s.errors.slice(-2).join(' | '):''}

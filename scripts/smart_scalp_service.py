@@ -453,6 +453,13 @@ def sc_score(book, f):
             "S3_CHEAP_REVERSAL": f.get("ret15")}.get(book) or 0.0
 
 
+def price_band(p):
+    for lo, hi in ((0, .10), (.10, .30), (.30, .50), (.50, .70), (.70, .90), (.90, 1.01)):
+        if lo <= p < hi:
+            return f"{round(lo * 100)}-{round(min(hi, 1) * 100)}c"
+    return "other"
+
+
 def performance(ledger):
     with ledger.lock:
         rows = ledger.db.execute("SELECT kind, book, net, detail, ticker FROM events WHERE kind IN "
@@ -476,6 +483,14 @@ def performance(ledger):
             b["missed"] += 1
         elif net is not None:
             d = json.loads(detail or "{}")
+            reason = d.get("reason") or kind
+            b.setdefault("exit_reasons", {})[reason] = b.setdefault("exit_reasons", {}).get(reason, 0) + 1
+            if d.get("entry") is not None:
+                band = price_band(d["entry"])
+                bb = b.setdefault("by_entry_band", {}).setdefault(band, {"closed": 0, "wins": 0, "net": 0.0})
+                bb["closed"] += 1
+                bb["wins"] += net > 0
+                bb["net"] = round(bb["net"] + net, 4)
             b["closed"] += 1
             b["net"] += net
             b["wins"] += net > 0
@@ -495,6 +510,7 @@ def performance(ledger):
         b["avg_loss"] = b["loss_sum"] / (c - b["wins"]) if c - b["wins"] else None
         b["avg_hold_s"] = b["hold_sum"] / c if c else None
         b["fill_rate"] = b["filled"] / (b["filled"] + b["missed"]) if b["filled"] + b["missed"] else None
+        b["target_hit_rate"] = (b.get("exit_reasons", {}).get("target reached", 0) / c) if c else None
         for k in ("win_sum", "loss_sum", "hold_sum", "cum", "peak"):
             b.pop(k)
     calls = [(fc, o) for fc, o, _ in f5 if fc in ("UP", "DOWN")]

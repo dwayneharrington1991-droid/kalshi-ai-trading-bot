@@ -210,7 +210,7 @@ def test_no_spike_is_counted_after_its_deadline(tmp_path):
     e.spike_watch.append(["S1_DV_EDGE", e.market["ticker"], "UP", .50, 100, -ss.math.inf, 1])
     feed(e, 222, 222, lambda t: .80, lambda t: 100100)
     out = json.loads(kinds(e, "SIGNAL_OUTCOME")[0][4])
-    assert out["spike"] is False and out["best_net"] is None
+    assert out["spike"] is None and out["best_net"] is None
 
 
 def test_market_orders_do_not_reuse_pre_latency_or_insufficient_depth_quotes(tmp_path):
@@ -368,3 +368,90 @@ def test_every_signal_gets_a_spike_outcome_and_control_comparison(tmp_path, monk
     assert s1 and all(o["best_net"] >= ss.SPIKE_NET - 1e-9 for o in s1)
     p = ss.performance(e.ledger)["books"]
     assert p["S1_DV_EDGE"]["spike_accuracy"] is not None and "net_per_trade_vs_control" in p["S1_DV_EDGE"]
+
+
+def test_rollover_records_unfilled_pending_entries_as_missed(tmp_path):
+    e = engine(tmp_path)
+    e.pending_entries.append(("S1_DV_EDGE", "UP", 890.0, 0.5, 1))
+    e.new_market({"ticker": "KXBTC15M-NEXT", "opens": OPEN + 900, "closes": OPEN + 1800, "strike": 1.0}, OPEN + 900)
+    r = e.ledger.db.execute("SELECT ticker, detail FROM events WHERE kind='PAPER_MISSED'").fetchone()
+    assert r[0] == "KXBTC15M-TEST" and json.loads(r[1])["reason"] == "market closed before a fill"
+
+
+def test_restart_restores_session_cooldown_and_final5(tmp_path):
+    e = engine(tmp_path)
+    e.ledger.add(OPEN, "PAPER_EXIT", "S2_MOMENTUM_LAG", "KXBTC15M-TEST", net=-0.30)
+    e.ledger.add(OPEN, "PAPER_SIGNAL", "S2_MOMENTUM_LAG", "KXBTC15M-TEST", t=400.0)
+    e.ledger.db.execute("INSERT INTO final5(ticker, ts, forecast) VALUES('KXBTC15M-TEST', 1, 'UP')")
+    e2 = ss.Engine(e.ledger)
+    e2.restore(OPEN + 500)
+    assert e2.session[("S2_MOMENTUM_LAG", "KXBTC15M-TEST")] == pytest.approx(-0.30)
+    assert e2.last_entry[("S2_MOMENTUM_LAG", "KXBTC15M-TEST")] == 400.0
+    assert "KXBTC15M-TEST" in e2.final5_done
+
+
+def test_s2_does_not_need_fair_value_like_the_replay(tmp_path):
+    e = ss.Engine(ss.Ledger(tmp_path / "l.sqlite3"))
+    e.new_market({"ticker": "KXBTC15M-MID", "opens": OPEN - 300, "closes": OPEN + 600, "strike": 100000.0}, OPEN)
+    t = 300.0                                       # mid-market start: no opening anchor -> fair is None
+    while t <= 560:
+        jump = 400 if t >= 520 else 0               # sharp BTC move, Kalshi quote unchanged -> S2 condition
+        e.add_row(OPEN + t - 300, quote(0.48, 0.50), 100000 + (t % 20) * 3 + jump, OPEN + t - 300.5)
+        v = e.step(OPEN + t - 300)
+        t += 2
+    assert v["fair_up"] is None
+    assert [r for r in kinds(e, "PAPER_SIGNAL") if r[0].startswith("S2_MOMENTUM_LAG")]
+    assert not [r for r in kinds(e, "PAPER_SIGNAL") if r[0].startswith("S1_DV_EDGE")]
+
+
+def test_final5_ignores_a_one_sided_book(tmp_path):
+    e = engine(tmp_path)
+    feed(e, 590, 610, lambda t: 0.02, lambda t: 100000 + (t % 20) * 3)      # 2c / 98c ... spread 0.02? keep wide:
+    e2 = engine(tmp_path / "b")
+    t = 590
+    while t <= 610:
+        e2.add_row(OPEN + t, {**quote(0.02, 0.98)}, 100000 + (t % 20) * 3, OPEN + t - 0.5)
+        e2.step(OPEN + t)
+        t += 2
+    r = e2.ledger.db.execute("SELECT p_up_kalshi, forecast FROM final5").fetchone()
+    assert r[0] is None                                                    # 96c spread is not a probability
+
+
+def test_status_reports_unrealized_and_performance_breakdowns(tmp_path):
+    e = engine(tmp_path)
+    feed(e, 0, 150, lambda t: 0.48, lambda t: 100000 + (t % 20) * 3)
+    pos = ss.Position(77, "S2_MOMENTUM_LAG", "KXBTC15M-TEST", "UP", 0.40, 1, 150, OPEN + 150, ("grid", .15, .2, 240))
+    assert e.unrealized(pos) == pytest.approx(0.48 - 0.40 - 0.02 - 0.02)
+    assert e.unrealized(pos, OPEN + 161) is None
+    f = e.ledger.add(OPEN, "PAPER_FILL", "S2_MOMENTUM_LAG", "KXBTC15M-TEST", "DOWN", 1, 0.4, decided_t=350,
+                     fill_delay=2)
+    for n in (-0.1, -0.1, 0.2):
+        e.ledger.add(OPEN, "PAPER_EXIT", "S2_MOMENTUM_LAG", "KXBTC15M-TEST", "DOWN", net=n, position_id=f,
+                     concurrent_at_entry=True)
+    b = ss.performance(e.ledger)
+    s2 = b["books"]["S2_MOMENTUM_LAG"]
+    assert s2["longest_losing_streak"] == 2 and s2["by_side"]["DOWN"]["closed"] == 3
+    assert s2["by_minute"]["5-10m"]["closed"] == 3 and s2["opened_while_another_open"]["closed"] == 3
+    assert b["overall_rule_books"]["completed"] == 3
+
+
+def test_restart_closes_interrupted_spike_windows_and_pending_entries(tmp_path):
+    e = engine(tmp_path)
+    s1 = e.ledger.add(OPEN, "PAPER_SIGNAL", "S2_MOMENTUM_LAG", "KXBTC15M-TEST", "UP", 1, 0.40, t=300.0)
+    s2 = e.ledger.add(OPEN, "PAPER_SIGNAL", "S2_MOMENTUM_LAG", "KXBTC15M-TEST", "UP", 1, 0.41, t=360.0)
+    e.ledger.add(OPEN, "PAPER_FILL", "S2_MOMENTUM_LAG", "KXBTC15M-TEST", "UP", 1, 0.40, decided_t=300.0, fill_delay=2)
+    e.ledger.add(OPEN, "SIGNAL_OUTCOME", "S2_MOMENTUM_LAG", "KXBTC15M-TEST", "UP", signal_id=s1, spike=True)
+    e2 = ss.Engine(e.ledger)
+    e2.restore(OPEN + 400)
+    out = [json.loads(d) for (d,) in e.ledger.db.execute("SELECT detail FROM events WHERE kind='SIGNAL_OUTCOME'")]
+    assert sorted(o["signal_id"] for o in out) == [s1, s2]
+    assert [o for o in out if o["signal_id"] == s2][0]["spike"] is None
+    miss = [json.loads(d) for (d,) in e.ledger.db.execute("SELECT detail FROM events WHERE kind='PAPER_MISSED'")]
+    assert [m["decided_t"] for m in miss] == [360.0]          # s1 was filled; only s2 is voided
+    b = ss.performance(e.ledger)["books"]["S2_MOMENTUM_LAG"]
+    assert (b["spike_scored"], b["spikes"], b["spike_unscored"], b["spike_accuracy"]) == (1, 1, 1, 1.0)
+    assert (b["signals"], b["filled"], b["missed"]) == (2, 1, 1)
+    e3 = ss.Engine(e.ledger)
+    e3.restore(OPEN + 500)                                    # a second restart adds nothing new
+    assert e.ledger.db.execute("SELECT COUNT(*) FROM events WHERE kind='SIGNAL_OUTCOME'").fetchone()[0] == 2
+    assert e.ledger.db.execute("SELECT COUNT(*) FROM events WHERE kind='PAPER_MISSED'").fetchone()[0] == 1

@@ -1,0 +1,17 @@
+# Smart Scalp independent validation
+
+## Paper execution and scoring
+
+- A simulated fill needs a fresh Kalshi book received after the simulated arrival time. The first eligible ask either fills at the permitted price with sufficient displayed size, or records a miss. An exit needs an independently eligible bid. The service does not simulate a trade at or after close, backdate the quote to before the Coinbase request, or treat displayed depth as a guarantee of execution.
+- Invalid, conflicting duplicate and crossed book levels cannot supply fictitious depth. Future or expired BTC inputs cannot supply the anchor, volatility, fair value or return. The replay feature cache keys on the exact decision time so a later quote cannot populate an earlier fractional decision.
+- The spike window stops at 120 seconds. A signal with no executable bid in that window stays unscored. When a confirmed manual position lacks executable depth, unrealized P&L is unavailable and no directional recommendation is inferred from that missing bid.
+- Profit-target reporting counts executed net proceeds after both simulated fees. The sample size is explicit. Legacy exits without an archived net target remain in P&L and are excluded from target-hit accuracy. Drawdown uses close-event order by timestamp and event ID.
+- Final-five records require a quote received from minute 10 through minute 10 plus four seconds. A wide or missing market mid yields WAIT. Estimated probabilities are preview-only and explicitly unvalidated. Historical late rows remain immutable and are counted under excluded timing. If no eligible probability exists the Brier score is absent.
+
+## Integration and validation boundary
+
+Reviewed against Claude's `c510be7`, including interrupted entry and spike accounting, restart recovery, and the wide-spread check. Keep the registered parameters and existing research artifacts. The paper worker marks new evidence `execution_version: causal-quotes-v2`. A study using revised eligibility or execution must identify that code version and use a separate prospective cohort. The historical SCALP1 test was consumed and must not be rerun to select parameters. The FRONTIER1-P comparator has its own registered timing and threshold.
+
+Only paper confirmation and synthetic fixtures were available. Public REST receipt is evidence of local acquisition. It supplies no exchange event clock or independent guarantee of fillability. The existing 2-second simulation and assumed series fee are hypotheses for manual timing and fee sensitivity. The code has no actual execution prices for evaluation. A measured negative P&L immediately after entry need not trigger an exit unless a registered risk or timing rule applies. Stop triggers can gap through the loss limit; the registered risk budget is projected stop loss rather than guaranteed worst-case fill.
+
+Before collecting with the reviewed version, confirm the execution-version field, manual position and paper books are separate, no stale quote carries a numeric executable estimate, and the service can reconcile samples independently of portfolio outcomes. Record a new frozen cohort if changing execution in a study already under way. Bring back original timestamped decision books, subsequent books and liquidity, BTC receipt clocks, executed trade flow and official settlements to evaluate 30/60/120/180/240-second outcomes. Keep openings, late flip studies and scalps separate. Revert or omit the Codex commit to roll back this code; nothing requires rewriting existing ledger rows.

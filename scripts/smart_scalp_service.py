@@ -39,6 +39,7 @@ KALSHI_BASE = "/trade-api/v2"
 UA = {"User-Agent": "btc-paper-research-client", "Accept": "application/json"}
 FINAL5_AT_S = 600.0
 FINAL5_GRACE_S = TICK_S * 2
+FINAL5_MAX_SPREAD = 0.10
 STALE_S = 10.0
 INACTIVE_S = 15.0
 SPIKE_WINDOW_S = 120.0       # spike = within 120 s of a signal the side's executable bid allows >= +3c NET
@@ -219,6 +220,9 @@ class Engine:
     # ---------------------------------------------------------------- feed
     def new_market(self, m, ts=None):
         ts = now_ts() if ts is None else ts
+        for book, side, decided, limit, qty in self.pending_entries:
+            self.ledger.add(ts, "PAPER_MISSED", book, self.market["ticker"] if self.market else None, side, qty,
+                            None, decided_t=decided, limit=limit, reason="market closed before a fill")
         self.market, self.rows, self.times = m, [], []
         self.pending_entries = []
         self.last_entry = {key: value for key, value in self.last_entry.items() if key[1] == m["ticker"]}
@@ -302,6 +306,8 @@ class Engine:
                                       exit_policy=list(STRATEGIES[book]["exit"]))
                 self.positions[pid] = Position(pid, book, m["ticker"], side, a, qty, t, ts,
                                                STRATEGIES[book]["exit"])
+                self.positions[pid].concurrent = any(p.book == book and p.ticker == m["ticker"] and p.id != pid
+                                                     for p in self.positions.values())
             else:
                 self.ledger.add(ts, "PAPER_MISSED", book, m["ticker"], side, qty, a if available else None,
                                 execution_version=EXECUTION_VERSION,
@@ -328,7 +334,7 @@ class Engine:
             if tk != m["ticker"] or t - t0 >= SPIKE_WINDOW_S or t >= 899:
                 self.ledger.add(ts, "SIGNAL_OUTCOME", book_, tk, side_, 1, ask_, signal_id=sid,
                                 execution_version=EXECUTION_VERSION,
-                                spike=bool(best >= SPIKE_NET - 1e-9),
+                                spike=(best >= SPIKE_NET - 1e-9) if best != -math.inf else None,
                                 best_net=None if best == -math.inf else round(best, 4),
                                 window_s=round(min(t - t0, SPIKE_WINDOW_S), 1) if tk == m["ticker"] else None)
             else:
@@ -345,7 +351,7 @@ class Engine:
             cands = []
             for side in sc.SIDES:
                 f = feats[side]
-                if (book != "S0_CONTROL" and not data_ok) or f is None:
+                if f is None or (STRATEGIES[book]["rule"] == "S1_DV_EDGE" and f.get("fair") is None):
                     continue
                 if self.fires(book, f, t):
                     # the non-AI control alternates sides by minute (unbiased baseline), others take the stronger side
@@ -458,12 +464,25 @@ class Engine:
                          dedupe=(pos.id, "HOLD", int(t // 60)))
         return {"id": pos.id, "action": "HOLD", "reason": why, "bid": bid, "net_est": net}
 
+    def unrealized(self, pos, ts=None):
+        """Estimated net if sold now at the executable bid (both fees); None if not the live market or no bid."""
+        if not self.rows or self.market is None or pos.ticker != self.market["ticker"]:
+            return None
+        if ts is not None and (ts >= self.market["closes"] or not self.usable_quote(ts - self.market["opens"])):
+            return None
+        r = self.rows[-1]
+        bid, bsz = r[sc.SIDES[pos.side][2]], r[sc.SIDES[pos.side][3]]
+        if bid is None or bsz is None or bsz < pos.qty:
+            return None
+        return round(sc.exit_net(bid, pos.entry, 1.0, pos.qty), 4)
+
     def close(self, pos, ts, bid, net, reason, fm, **diag):
         policy, target, _, _ = pos.exit_policy
         self.ledger.add(ts, "PAPER_EXIT", pos.book, pos.ticker, pos.side, pos.qty, bid, sc.fee(bid, pos.qty, fm), net,
                         entry=pos.entry, hold_s=ts - pos.opened_ts, reason=reason, best=pos.best, worst=pos.worst,
                         target_net=target * pos.qty if policy == "grid" and target is not None else None,
-                        version=STRATEGY_VERSION, execution_version=EXECUTION_VERSION, position_id=pos.id, **diag)
+                        version=STRATEGY_VERSION, execution_version=EXECUTION_VERSION, position_id=pos.id,
+                        concurrent_at_entry=getattr(pos, "concurrent", False), **diag)
         key = (pos.book, pos.ticker)
         self.session[key] = self.session.get(key, 0.0) + net
         self.positions.pop(pos.id, None)
@@ -475,18 +494,10 @@ class Engine:
         manual positions stay listed until you confirm the sale."""
         with self.ledger.lock:
             ev = self.ledger.db.execute(
-                "SELECT id, ts, kind, book, ticker, side, qty, price, detail, net FROM events WHERE kind IN ('PAPER_FILL',"
+                "SELECT id, ts, kind, book, ticker, side, qty, price, detail FROM events WHERE kind IN ('PAPER_FILL',"
                 "'PAPER_EXIT','PAPER_SETTLED','MANUAL_BUY_CONFIRMED','MANUAL_SELL_CONFIRMED') ORDER BY id").fetchall()
-            recent_signals = self.ledger.db.execute(
-                "SELECT book,ticker,detail FROM events WHERE kind='PAPER_SIGNAL' AND ts>=? AND ts<=?",
-                (ts - ENTRY_COOLDOWN_S - 2, ts)).fetchall()
-        for book, ticker, detail in recent_signals:
-            t = sc.num(json.loads(detail or "{}").get("t"), 0, 900)
-            if t is not None:
-                key = (book, ticker)
-                self.last_entry[key] = max(t, self.last_entry.get(key, 0))
         open_, fifo = {}, {}
-        for id_, t_, kind, book, ticker, side, qty, price, detail, net in ev:
+        for id_, t_, kind, book, ticker, side, qty, price, detail in ev:
             d = json.loads(detail or "{}")
             if kind in ("PAPER_FILL", "MANUAL_BUY_CONFIRMED"):
                 open_[id_] = (t_, kind, book, ticker, side, qty, price, d)
@@ -496,9 +507,6 @@ class Engine:
             if pid is None:
                 pid = next((x for x in fifo.get((book, ticker, side), []) if x in open_), None)
             open_.pop(pid, None)
-            if kind == "PAPER_EXIT" and ts - 900 <= t_ <= ts and sc.num(net) is not None:
-                key = (book, ticker)
-                self.session[key] = self.session.get(key, 0.0) + net
         restored = []
         for pid, (t_, kind, book, ticker, side, qty, price, d) in open_.items():
             manual = kind == "MANUAL_BUY_CONFIRMED"
@@ -512,7 +520,40 @@ class Engine:
             self.positions[pid] = Position(pid, "manual" if manual else book, ticker, side, price, qty, opened_t, t_,
                                            policy, manual=manual)
             restored.append(pid)
-        self.ledger.add(ts, "RESTART", "system", restored_positions=restored,
+        with self.ledger.lock:
+            for book, ticker, net in self.ledger.db.execute(
+                    "SELECT book, ticker, net FROM events WHERE kind IN ('PAPER_EXIT','PAPER_SETTLED') AND net IS NOT NULL"):
+                self.session[(book, ticker)] = self.session.get((book, ticker), 0.0) + net
+            for book, ticker, detail in self.ledger.db.execute(
+                    "SELECT book, ticker, detail FROM events WHERE kind='PAPER_SIGNAL'"):
+                t_sig = json.loads(detail or "{}").get("t")
+                if t_sig is not None:
+                    self.last_entry[(book, ticker)] = max(self.last_entry.get((book, ticker), -1e9), t_sig)
+            self.final5_done |= {t for (t,) in self.ledger.db.execute("SELECT ticker FROM final5")}
+            # signals interrupted by the restart: never silently dropped
+            sigs = self.ledger.db.execute("SELECT id, book, ticker, side, price, detail FROM events "
+                                          "WHERE kind='PAPER_SIGNAL'").fetchall()
+            scored = {json.loads(d or "{}").get("signal_id") for (d,) in self.ledger.db.execute(
+                "SELECT detail FROM events WHERE kind='SIGNAL_OUTCOME'")}
+            resolved = set()
+            for book, ticker, detail in self.ledger.db.execute(
+                    "SELECT book, ticker, detail FROM events WHERE kind IN ('PAPER_FILL','PAPER_MISSED')"):
+                dt = json.loads(detail or "{}").get("decided_t")
+                if dt is not None:
+                    resolved.add((book, ticker, round(dt, 3)))
+        interrupted_spike, interrupted_fill = 0, 0
+        for sid, book, ticker, side, price, detail in sigs:
+            t_sig = json.loads(detail or "{}").get("t")
+            if sid not in scored:
+                self.ledger.add(ts, "SIGNAL_OUTCOME", book, ticker, side, 1, price, signal_id=sid, spike=None,
+                                reason="UNSCORED: 120 s window interrupted by a restart")
+                interrupted_spike += 1
+            if t_sig is not None and (book, ticker, round(t_sig, 3)) not in resolved:
+                self.ledger.add(ts, "PAPER_MISSED", book, ticker, side, 1, None, decided_t=t_sig,
+                                reason="restart before a fill (pending entry void)")
+                interrupted_fill += 1
+        self.ledger.add(ts, "RESTART", "system", restored_positions=restored, unscored_signals=interrupted_spike,
+                        voided_pending_entries=interrupted_fill,
                         note="open positions rebuilt from the ledger; pending (unfilled) entries are void")
         return restored
 
@@ -530,7 +571,7 @@ class Engine:
     def final5(self, ts, t, feats):
         m, last = self.market, self.rows[-1]
         ub, ua = last["ub"], last["ua"]
-        p_k = None if ub is None or ua is None else (ub + ua) / 2
+        p_k = None if ub is None or ua is None or ua - ub > FINAL5_MAX_SPREAD else (ub + ua) / 2
         p_f = feats["UP"]["fair"] if feats["UP"] else None
         p = p_k
         forecast = "WAIT" if p is None else ("UP" if p >= 0.55 else "DOWN" if p <= 0.45 else "WAIT")
@@ -618,6 +659,8 @@ def performance(ledger):
             excluded |= {(b, tk) for b in json.loads(detail or "{}").get("books", [])}
         f5 = ledger.db.execute("SELECT forecast, outcome, p_up_kalshi, detail FROM final5 "
                                "WHERE outcome IN ('UP','DOWN')").fetchall()
+        fills = {i: (side, json.loads(d or "{}")) for i, side, d in
+                 ledger.db.execute("SELECT id, side, detail FROM events WHERE kind='PAPER_FILL'")}
     out = {}
     rows = [r for r in rows if (r[1], r[4]) not in excluded]
     for kind, book, net, detail, _ in rows:
@@ -627,8 +670,12 @@ def performance(ledger):
                                   "target_hit_sample": 0, "target_hits": 0,
                                   "peak": 0.0, "max_dd": 0.0, "cum": 0.0})
         if kind == "SIGNAL_OUTCOME":
-            b["spike_scored"] = b.get("spike_scored", 0) + 1
-            b["spikes"] = b.get("spikes", 0) + bool(json.loads(detail or "{}").get("spike"))
+            sp = json.loads(detail or "{}").get("spike")
+            if sp is None:
+                b["spike_unscored"] = b.get("spike_unscored", 0) + 1
+            else:
+                b["spike_scored"] = b.get("spike_scored", 0) + 1
+                b["spikes"] = b.get("spikes", 0) + bool(sp)
         elif kind == "PAPER_SIGNAL":
             b["signals"] += 1
         elif kind == "PAPER_FILL":
@@ -651,6 +698,23 @@ def performance(ledger):
                 bb["net"] = round(bb["net"] + net, 4)
             b["closed"] += 1
             b["net"] += net
+            b["_streak"] = b.get("_streak", 0) + 1 if net <= 0 else 0
+            b["longest_losing_streak"] = max(b.get("longest_losing_streak", 0), b["_streak"])
+            fd = fills.get(d.get("position_id"))
+            if fd:
+                side_, fdd = fd
+                opened = (fdd.get("decided_t") or 0) + (fdd.get("fill_delay") or 0)
+                for key, lab in (("by_side", side_),
+                                 ("by_minute", "0-5m" if opened < 300 else "5-10m" if opened < 600 else "10-15m")):
+                    g = b.setdefault(key, {}).setdefault(lab, {"closed": 0, "wins": 0, "net": 0.0})
+                    g["closed"] += 1
+                    g["wins"] += net > 0
+                    g["net"] = round(g["net"] + net, 4)
+                if d.get("concurrent_at_entry"):
+                    g = b.setdefault("opened_while_another_open", {"closed": 0, "wins": 0, "net": 0.0})
+                    g["closed"] += 1
+                    g["wins"] += net > 0
+                    g["net"] = round(g["net"] + net, 4)
             b["wins"] += net > 0
             b["win_sum" if net > 0 else "loss_sum"] += net
             b["hold_sum"] += d.get("hold_s") or 0
@@ -671,8 +735,12 @@ def performance(ledger):
         n_target = b["target_hit_sample"]
         b["target_hit_rate"] = b["target_hits"] / n_target if n_target else None
         b["spike_accuracy"] = b["spikes"] / b["spike_scored"] if b.get("spike_scored") else None
-        for k in ("win_sum", "loss_sum", "hold_sum", "cum", "peak"):
-            b.pop(k)
+        for k in ("win_sum", "loss_sum", "hold_sum", "cum", "peak", "_streak"):
+            b.pop(k, None)
+    rule = [v for k, v in out.items() if k != "S0_CONTROL"]
+    tot_c = sum(v["closed"] for v in rule)
+    overall = {"completed": tot_c, "net": round(sum(v["net"] for v in rule), 4),
+               "win_rate": (sum(v["wins"] for v in rule) / tot_c) if tot_c else None}
     ctl = out.get("S0_CONTROL", {})
     for name, b in out.items():
         if name != "S0_CONTROL" and b.get("net_per_trade") is not None and ctl.get("net_per_trade") is not None:
@@ -694,7 +762,8 @@ def performance(ledger):
               "correct": sum(fc == o for fc, o in calls), "wait": len(eligible) - len(calls),
               "brier_kalshi": sum(scores) / len(scores) if scores else None, "brier_sample": len(scores)}
     out_f5["accuracy"] = out_f5["correct"] / out_f5["calls"] if out_f5["calls"] else None
-    return {"books": out, "final5": out_f5, "excluded_for_data_defects": sorted(f"{b} {t}" for b, t in excluded)}
+    return {"books": out, "final5": out_f5, "overall_rule_books": overall,
+            "excluded_for_data_defects": sorted(f"{b} {t}" for b, t in excluded)}
 
 
 def score_final5(ledger):
@@ -829,7 +898,8 @@ def main():
                 "validation": VALIDATION, "signal_books": SIGNAL_BOOKS,
                 "status": (view or {}).get("status", "SYSTEM INACTIVE") if alive else "SYSTEM INACTIVE",
                 "market": view if view else engine.state.get("market"),
-                "open_positions": [p.to_dict() for p in engine.positions.values()],
+                "open_positions": [dict(p.to_dict(), unrealized_net_est=engine.unrealized(p, ts))
+                                   for p in engine.positions.values()],
                 "previews": engine.previews[-10:], "errors": engine.errors,
                 "strategies": {k: {"label": v["label"], "param": v["param"], "exit": v["exit"]}
                                for k, v in STRATEGIES.items()},

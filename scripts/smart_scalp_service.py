@@ -41,18 +41,30 @@ FINAL5_AT_S = 600.0
 STALE_S = 10.0
 INACTIVE_S = 15.0
 ENTRY_COOLDOWN_S = 30.0      # position cap / outstanding cost / loss budget: research_scalp.entry_allowed
-VALIDATION = {"status": "PROVISIONAL", "label": "PAPER ONLY - not validated; SCALP1 retrospective test pending"}
+VALIDATION = {"status": "NOT_SUPPORTED", "label": "PAPER ONLY - SCALP1 retrospective TEST: no strategy supported; "
+              "prospective paper run in progress"}
 
-# Paper strategies (SCALP1 rule families). Parameters are PROVISIONAL mid-grid values until the SCALP1 development
-# selection is frozen; they are recorded with every event so results are never mixed across versions.
+# Paper strategies = the SCALP1 selections FROZEN on development markets (research_artifacts/scalp1/selection_dev.json,
+# sha256 19cd3361...), run prospectively exactly as registered. None was SUPPORTED on the retrospective TEST; the
+# live run is the independent prospective check. S4 (engine edge) needs the 8768 engine and is not run here.
 STRATEGIES = {
-    "S1_DV_EDGE": {"param": 0.05, "exit": ("grid", 0.05, 0.10, 120), "label": "fair value above ask"},
-    "S2_MOMENTUM_LAG": {"param": 1.5, "exit": ("grid", 0.05, 0.10, 60), "label": "BTC moved, Kalshi lagging"},
-    "S3_CHEAP_REVERSAL": {"param": 1.0, "exit": ("grid", 0.10, 0.10, 120), "label": "cheap side turning"},
-    "S0_CONTROL": {"param": None, "exit": ("grid", 0.05, 0.10, 120), "label": "non-AI control: enter every 60 s"},
+    "S1_DV_EDGE": {"rule": "S1_DV_EDGE", "param": 0.12, "exit": ("thesis", None, 0.20, 240),
+                   "label": "fair value >= ask + 12c; exit when fair < ask, -20c stop, 240 s"},
+    "S1_DV_EDGE_SETTLE": {"rule": "S1_DV_EDGE", "param": 0.12, "exit": ("settle", None, None, None),
+                          "label": "fair value >= ask + 12c; hold to settlement"},
+    "S2_MOMENTUM_LAG": {"rule": "S2_MOMENTUM_LAG", "param": 2.0, "exit": ("grid", 0.15, 0.20, 240),
+                        "label": "BTC 30 s move >= 2 sigma, Kalshi lagging; +15c / -20c / 240 s"},
+    "S2_MOMENTUM_LAG_SETTLE": {"rule": "S2_MOMENTUM_LAG", "param": 1.5, "exit": ("settle", None, None, None),
+                               "label": "BTC 30 s move >= 1.5 sigma, Kalshi lagging; hold to settlement"},
+    "S3_CHEAP_REVERSAL": {"rule": "S3_CHEAP_REVERSAL", "param": 1.5, "exit": ("grid", 0.03, 0.20, 120),
+                          "label": "10-30c side turning; +3c / -20c / 120 s"},
+    "S3_CHEAP_REVERSAL_SETTLE": {"rule": "S3_CHEAP_REVERSAL", "param": 1.0, "exit": ("settle", None, None, None),
+                                 "label": "10-30c side turning; hold to settlement"},
+    "S0_CONTROL": {"rule": "S0_CONTROL", "param": None, "exit": ("trail", 0.05, None, 240),
+                   "label": "non-AI control: one entry per minute, sides alternating; trailing exit"},
 }
-PRIMARY = "S1_DV_EDGE"     # the strategy whose signal is shown as BUY UP / BUY DOWN in the preview feed
-STRATEGY_VERSION = "provisional-2026-11-29"
+SIGNAL_BOOKS = [b for b in STRATEGIES if b != "S0_CONTROL"]   # any of these firing shows a paper BUY on the page
+STRATEGY_VERSION = "scalp1-frozen-dev-19cd3361"
 
 
 def now_ts():
@@ -211,6 +223,7 @@ class Engine:
         if f is None or f.get("ask") is None:
             return False
         p = STRATEGIES[name]["param"]
+        name = STRATEGIES[name]["rule"]
         if name == "S0_CONTROL":
             return int(t // 60) != int(self.last_entry.get((name, self.market["ticker"]), -999) // 60)
         if name == "S1_DV_EDGE":
@@ -279,7 +292,7 @@ class Engine:
                 if self.fires(book, f, t):
                     # the non-AI control alternates sides by minute (unbiased baseline), others take the stronger side
                     s = ((1.0 if (side == "UP") == (int(t // 60) % 2 == 0) else 0.0) if book == "S0_CONTROL"
-                         else sc_score(book, f))
+                         else sc_score(STRATEGIES[book]["rule"], f))
                     cands.append((s, side, f))
             bstate = "NO TRADE" if cands == [] else "SIGNAL"
             if cands and (t < sc.FIRST_DECISION_S or t > sc.LAST_DECISION_S):
@@ -302,15 +315,19 @@ class Engine:
                 self.ledger.add(ts, "PAPER_SIGNAL", book, m["ticker"], side, 1, f["ask"], t=t,
                                 features={k: v for k, v in f.items() if not k.startswith("micro_")},
                                 version=STRATEGY_VERSION)
-                if book == PRIMARY:
+                if book in SIGNAL_BOOKS:
+                    ex = STRATEGIES[book]["exit"]
+                    tgt = ex[1] if ex[1] is not None else 0.10
                     self.preview(ts, preview.buy_alert(
                         m["ticker"], side, f["ask"], last[sc.SIDES[side][1]] or 0,
-                        f["ask"] + STRATEGIES[book]["exit"][1] + 0.04, min(0.99, f["ask"] + 0.15),
-                        (30, STRATEGIES[book]["exit"][3]), STRATEGIES[book]["exit"][2],
-                        iso(m["opens"] + t + 10), VALIDATION) + f"\n[PAPER: would say BUY {side} NOW at {round(f['ask']*100)}¢]")
+                        f["ask"] + tgt + 0.04, min(0.99, f["ask"] + tgt + 0.10),
+                        (30, ex[3] or 900), ex[2] or f["ask"],
+                        iso(m["opens"] + t + 10), VALIDATION)
+                        + f"\n[PAPER {book}: would say BUY {side} NOW at {round(f['ask'] * 100)}¢]")
                     status = f"BUY {side} NOW"
+                    out["signal_book"] = book
             out["books"][book] = bstate
-            if book == PRIMARY and bstate == "WAIT" and status == "NO TRADE":
+            if book in SIGNAL_BOOKS and bstate == "WAIT" and status == "NO TRADE":
                 status = "WAIT"
         out["status"] = status
         # 4) final 5-minute outlook
@@ -336,6 +353,9 @@ class Engine:
                            decision_bid=pos.pending_exit[2], decision_net=pos.pending_exit[3])
                 return {"id": pos.id, "action": "EXITED", "reason": pos.pending_exit[1]}
             return {"id": pos.id, "action": "EXIT NOW", "reason": pos.pending_exit[1]}
+        if kind == "settle" and not pos.manual:
+            return {"id": pos.id, "action": "HOLD", "reason": "held to settlement by the registered policy",
+                    "bid": bid, "net_est": net}
         if t - self.times[-1] > STALE_S or f is None:
             reason = "stale data"
         elif net is not None and stop is not None and net <= -stop * pos.qty:
@@ -344,11 +364,18 @@ class Engine:
             reason = "end of market"
         elif not pos.manual and t - pos.opened_t >= hold:
             reason = "time limit"
-        elif net is not None and target is not None and net >= target * pos.qty:
+        elif kind == "grid" and net is not None and target is not None and net >= target * pos.qty:
             reason = "target reached"
+        elif kind == "trail" and net is not None and pos.best >= target * pos.qty and net <= pos.best / 2:
+            reason = "trailing profit protection"
+        elif (kind == "thesis" and not pos.manual and f is not None and t >= getattr(pos, "_next_thesis", 0)
+              and f.get("edge") is not None and f["edge"] < 0):
+            reason = "thesis broken (fair value now below the ask)"
         elif pos.manual and f is not None and f.get("edge") is not None and f["edge"] < -0.05 and (net or 0) < 0:
             # advice for YOUR positions only; paper books follow exactly the registered target/stop/time policy
             reason = "thesis broken (fair value now below the bid by > 5¢)"
+        if kind == "thesis" and t >= getattr(pos, "_next_thesis", 0):
+            pos._next_thesis = t + 5.0                     # thesis checked every 5 s, as in the replay
         if reason:
             if pos.manual:
                 text = preview.position_alert(pos.ticker, pos.side, pos.entry, pos.qty, bid, bsz, "EXIT NOW", reason,
@@ -359,7 +386,7 @@ class Engine:
             return {"id": pos.id, "action": "EXIT NOW", "reason": reason}
         why = "setup intact" + ("" if f is None or f.get("fair") is None else
                                 f" (fair {round(f['fair'] * 100)}¢ vs bid {round(bid * 100) if bid else '—'}¢)")
-        if net is not None and net < 0:
+        if net is not None and net < 0 and stop is not None:
             why += f"; dip {net:+.2f} is above the {stop:.2f} risk limit"
         if pos.manual:
             self.preview(ts, preview.position_alert(pos.ticker, pos.side, pos.entry, pos.qty, bid, bsz, "HOLD", why,
@@ -648,7 +675,7 @@ def main():
             engine.state.update({
                 "generated_at": iso(ts), "mode": "PAPER / SHADOW", "live_trading": "DISABLED - manual trading only",
                 "telegram": "NOT SENT - previews only", "strategy_version": STRATEGY_VERSION,
-                "validation": VALIDATION, "primary": PRIMARY,
+                "validation": VALIDATION, "signal_books": SIGNAL_BOOKS,
                 "status": (view or {}).get("status", "SYSTEM INACTIVE") if alive else "SYSTEM INACTIVE",
                 "market": view if view else engine.state.get("market"),
                 "open_positions": [p.to_dict() for p in engine.positions.values()],

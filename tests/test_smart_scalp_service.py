@@ -45,7 +45,9 @@ def test_insufficient_data_until_volatility_is_known_then_no_trade(tmp_path):
     assert views[-1]["fair_up"] is not None
 
 
-def test_dv_edge_signal_fills_causally_and_exits_at_target(tmp_path):
+def test_dv_edge_signal_fills_causally_and_exits_at_target(tmp_path, monkeypatch):
+    monkeypatch.setitem(ss.STRATEGIES, "S1_DV_EDGE", dict(ss.STRATEGIES["S1_DV_EDGE"], param=0.05,
+                                                         exit=("grid", 0.05, 0.10, 120)))
     e = engine(tmp_path)
     # BTC jumps $150 above the strike at t=200 while the UP quote stays 48/50 -> fair UP >> ask -> S1 signal
     ref = lambda t: 100000 + (t % 20) * 3 + (150 if t >= 200 else 0)
@@ -61,7 +63,9 @@ def test_dv_edge_signal_fills_causally_and_exits_at_target(tmp_path):
     assert all(json.loads(x[4])["reason"] in ("target reached", "time limit", "risk limit") for x in exits)
 
 
-def test_several_positions_per_market_with_cooldown_and_cap(tmp_path):
+def test_several_positions_per_market_with_cooldown_and_cap(tmp_path, monkeypatch):
+    monkeypatch.setitem(ss.STRATEGIES, "S1_DV_EDGE", dict(ss.STRATEGIES["S1_DV_EDGE"], param=0.05,
+                                                         exit=("grid", 0.05, 0.10, 120)))
     e = engine(tmp_path)
     ref = lambda t: 100000 + (t % 20) * 3 + (200 if t >= 150 else 0)
     feed(e, 0, 400, lambda t: 0.48, ref)                 # edge persists, quote never moves
@@ -157,7 +161,9 @@ def test_data_defect_events_exclude_book_ticker_from_performance(tmp_path):
     assert p["excluded_for_data_defects"] == ["S1_DV_EDGE BAD"]
 
 
-def test_exit_records_decision_bid_and_net(tmp_path):
+def test_exit_records_decision_bid_and_net(tmp_path, monkeypatch):
+    monkeypatch.setitem(ss.STRATEGIES, "S1_DV_EDGE", dict(ss.STRATEGIES["S1_DV_EDGE"], param=0.05,
+                                                         exit=("grid", 0.05, 0.10, 120)))
     e = engine(tmp_path)
     ref = lambda t: 100000 + (t % 20) * 3 + (150 if t >= 200 else 0)
     feed(e, 0, 300, lambda t: 0.48 if t < 240 else 0.70, ref)
@@ -180,3 +186,32 @@ def test_final5_down_call_shows_probability_of_down(tmp_path):
     feed(e, 590, 610, lambda t: 0.10, lambda t: 99800 + (t % 20) * 3)
     txt = next(p["text"] for p in e.previews if "FINAL 5-MINUTE" in p["text"])
     assert "Official settlement forecast: DOWN (89% calibrated)" in txt     # 1 - mid(0.10, 0.12)
+
+
+def test_frozen_books_match_the_development_selection():
+    import json as _j
+    sel = _j.load(open(Path(__file__).resolve().parents[1] / "research_artifacts/scalp1/selection_dev.json"))
+    frozen = {(b["strategy"], b["mode"]): (b["param"], tuple(b["policy"])) for b in sel["selection"]}
+    for book, cfg in ss.STRATEGIES.items():
+        if book == "S0_CONTROL":
+            continue
+        mode = "settle" if cfg["exit"][0] == "settle" else "scalp"
+        assert frozen[(cfg["rule"], mode)] == (cfg["param"], tuple(cfg["exit"])), book
+
+
+def test_thesis_exit_settle_hold_and_trailing(tmp_path):
+    e = engine(tmp_path)
+    feed(e, 0, 150, lambda t: 0.48, lambda t: 100000 + (t % 20) * 3)
+    fm = 1.0
+    mk = lambda pid, book, side, entry, policy: ss.Position(pid, book, "KXBTC15M-TEST", side, entry, 1,
+                                                            150, OPEN + 150, policy)
+    th, st, tr = mk(901, "S1_DV_EDGE", "UP", 0.45, ("thesis", None, 0.20, 240)),         mk(902, "S1_DV_EDGE_SETTLE", "UP", 0.45, ("settle", None, None, None)),         mk(903, "S0_CONTROL", "UP", 0.40, ("trail", 0.05, None, 240))
+    for p_ in (th, st, tr):
+        e.positions[p_.id] = p_
+    # fair UP is ~0.5 (BTC at the strike) while the UP ask is 0.50 -> edge ~0 ; push BTC $100 below -> fair < ask
+    feed(e, 152, 160, lambda t: 0.48, lambda t: 99900 + (t % 20) * 3)
+    assert th.pending_exit and th.pending_exit[1].startswith("thesis broken")
+    assert st.pending_exit is None                                    # settle book never exits early
+    tr.best = 0.10                                                    # had +10c; net now 0.48-0.40-.04 = +.04 <= .05
+    v = feed(e, 162, 164, lambda t: 0.48, lambda t: 99900 + (t % 20) * 3)
+    assert tr.pending_exit and tr.pending_exit[1] == "trailing profit protection"

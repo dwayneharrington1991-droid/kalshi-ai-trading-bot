@@ -11,19 +11,29 @@ existing Telegram alerts are unchanged.
 - every 2 s: public Kalshi order book (depth 5) for the live market + public Coinbase BTC-USD ticker;
 - builds rows in the SCALP1 research format and calls the same functions (`scripts/research_scalp.py`), so live
   paper decisions and the retrospective replay use identical fill, fee and feature rules;
-- paper books, each allowed up to 3 concurrent positions per market, 30 s between signals, $0.60 per-market loss cap:
+- paper books = the SCALP1 selections frozen on 792 development markets (`research_artifacts/scalp1/selection_dev.json`),
+  run prospectively without change. Exposure per book per market: <= 3 open positions (pending count), open entry
+  cost <= $2.00, realised P&L minus the loss if every open position exits at its stop >= -$0.60 (no stop -> whole
+  entry cost); 30 s between signals:
 
-| book | entry rule (provisional parameters until the SCALP1 development selection is frozen) |
-|---|---|
-| S1_DV_EDGE (primary) | strike-distance/volatility fair value of the side minus its ask >= 5¢ |
-| S2_MOMENTUM_LAG | 30 s BTC move >= 1.5 sigma toward the side while the side's Kalshi mid moved <= 2¢ |
-| S3_CHEAP_REVERSAL | ask 10–30¢, BTC moved >= 1 sigma against the side over 120 s and is turning (15 s) |
-| S0_CONTROL | non-AI baseline: one entry per minute, sides alternating |
+| book | entry rule | exit policy |
+|---|---|---|
+| S1_DV_EDGE | strike-distance/volatility fair value >= ask + 12c | thesis: exit when fair < ask; -20c stop; 240 s |
+| S1_DV_EDGE_SETTLE | same | hold to settlement |
+| S2_MOMENTUM_LAG | BTC 30 s move >= 2 sigma toward the side, side mid moved <= 2c | +15c / -20c / 240 s |
+| S2_MOMENTUM_LAG_SETTLE | same with 1.5 sigma | hold to settlement |
+| S3_CHEAP_REVERSAL | ask 10-30c, moved >= 1 sigma against over 120 s, turning >= 1.5 sigma (15 s) | +3c / -20c / 120 s |
+| S3_CHEAP_REVERSAL_SETTLE | same with 1.0 sigma | hold to settlement |
+| S0_CONTROL | non-AI: one entry per minute, sides alternating | trailing: after +5c exit at half the best; 240 s |
 
+- retrospective result (SCALP1 TEST, 529 held-out markets): **no strategy supported**; every scalp book was net
+  negative after costs (S1 -5.2c, S2 -1.2c, S3 -4.8c per trade; buy-at-market -3.5c). The live run is the
+  independent prospective check, not a claim of edge.
 - paper fills: ask of the first quote at/after signal + 2 s, only if <= the signalled ask and the displayed size
   covers the order (otherwise MISSED); exits at the executable bid after 2 s; Kalshi taker fee on both legs;
-- HOLD / EXIT: hard limits first (risk limit, time limit, end of market at close-30 s, stale data), then profit
-  target, then thesis break (fair value more than 5¢ below the bid while losing). A temporary loss above the risk
+- HOLD / EXIT (paper books): exactly the registered policy above; hard limits (risk, time, end of market at close-30 s)
+  always apply. For YOUR confirmed positions: hard limits, then your target, then a thesis-break warning (fair value
+  more than 5c below the bid while losing). A temporary loss above the risk
   limit is a HOLD, with the reason shown;
 - FINAL 5-MINUTE outlook at close-300 s: UP/DOWN when the Kalshi mid is >= 55% / <= 45%, else WAIT; the fair-value
   model is shown for agreement; always "NO TRADE" unless a validated edge exists; scored against official outcomes.

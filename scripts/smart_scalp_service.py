@@ -1,7 +1,9 @@
 """SMART SCALP - live SHADOW / PAPER service (BTC KXBTC15M only).
 
-Never places, cancels or modifies a real order; holds no credentials; sends NO Telegram message (the proposed alert
-texts are rendered into the status feed as previews only). Separate from the 8768 production server.
+Never places, cancels or modifies a real order; holds no credentials and never talks to Telegram itself. Paper
+notices (BUY / HOLD / EXIT / warnings / outcomes / final-5) are QUEUED into this service's own outbox
+(scalp_notify.Outbox); a separate process (scalp_notify --run, unit kalshi-scalp-telegram) delivers them, clearly
+labelled PAPER / UNVALIDATED, independent of the opening alerts. Separate from the 8768 production server.
 
 Every 2 s: public Kalshi order book (depth 5) + Coinbase BTC-USD ticker -> one row in the same format the SCALP1
 research uses, so live decisions call exactly the research functions (research_scalp.decision_features, fill and
@@ -29,6 +31,7 @@ from urllib.parse import urlencode, urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import research_scalp as sc  # noqa: E402
 import scalp_alert_preview as preview  # noqa: E402
+import scalp_notify as notify  # noqa: E402
 
 HOME = Path(os.environ.get("SCALP_HOME", str(Path.home() / "dual-ai-alerts" / "scalp")))
 ALERTS = Path.home() / "dual-ai-alerts" / "sent.sqlite3"
@@ -80,6 +83,11 @@ TP_HORIZONS = ("30", "60", "120", "240")
 # SCALP2-F: with a manual delay, genuine opportunities at "ask or better" fill 37% at 3 s, 31% at 5 s, 19% at 15 s
 # (fills average 2-4c below the signalled ask) -> a BUY preview is stale 5 s after the signal.
 SIGNAL_EXPIRY_S = 5.0
+BUY_NOTICE_MIN_S = 60.0      # one PAPER BUY notice per (market, side) per minute; every signal is still recorded
+HOLD_NOTICE_MIN_S = 180.0    # HOLD notices: on a state change only, at most this often per position
+HOLD_NOTICE_FIRST_S = 30.0   # first HOLD notice no earlier than this after the fill
+RISK_WARN_MARGIN = 0.02      # risk warning when the estimated net is within 2c of the hard stop
+TIME_WARN_S = 30.0           # time warning this long before the registered maximum hold
 TP_TARGET, TP_STOP, TP_GRID_S = 0.05, 0.10, 15.0
 
 
@@ -248,6 +256,23 @@ class Engine:
         self.tp_done = set()         # (ticker, grid index)
         self.last_ok = 0.0
         self.errors = []
+        self.outbox = None           # scalp_notify.Outbox (set by main); None = notices disabled (tests, research)
+        self.last_buy_notice = {}    # (ticker, side) -> t
+        self.hold_notice = {}        # position id -> (state, t)
+        self.active_signal = None
+        self.stale_since = None
+
+    def notify(self, ts, kind, key, text, **kw):
+        """Queue a paper notice (never sends; never raises into the trading loop). True if newly queued."""
+        if self.outbox is None:
+            return False
+        try:
+            ticker = kw.pop("ticker", self.market["ticker"] if self.market else None)
+            return self.outbox.queue(ts, kind, key, text, ticker=ticker,
+                                     market_opens=self.market["opens"] if self.market else None, **kw)
+        except Exception as exc:  # noqa: BLE001
+            self.errors = (self.errors + [f"{iso(ts)} notify {type(exc).__name__}: {str(exc)[:80]}"])[-5:]
+            return False
 
     # ---------------------------------------------------------------- feed
     def new_market(self, m, ts=None):
@@ -476,6 +501,7 @@ class Engine:
         data_ok = all(feats[s] is not None and all(feats[s][key] is not None for key in ("fair", "ask", "bid"))
                       for s in sc.SIDES)
         status = "INSUFFICIENT DATA" if not data_ok else "NO TRADE"
+        fired = {}
         if t > sc.LAST_DECISION_S:
             status = "NO TRADE"
         for book in STRATEGIES:
@@ -514,6 +540,7 @@ class Engine:
                 self.spike_watch.append([book, m["ticker"], side, f["ask"], t, -math.inf, sid])
                 if book in SIGNAL_BOOKS:
                     ex = STRATEGIES[book]["exit"]
+                    fired.setdefault(side, []).append((book, tuple(ex), f["ask"]))
                     tgt = ex[1] if ex[1] is not None else 0.10
                     self.preview(ts, preview.buy_alert(
                         m["ticker"], side, f["ask"], last[sc.SIDES[side][1]] or 0,
@@ -527,6 +554,18 @@ class Engine:
             if book in SIGNAL_BOOKS and bstate == "WAIT" and status == "NO TRADE":
                 status = "WAIT"
         out["status"] = status
+        for side, books in fired.items():
+            ask_k, size_k, bid_k, bsz_k = sc.SIDES[side][:4]
+            self.active_signal = {"ticker": m["ticker"], "side": side, "ask": books[0][2], "books": [b[0] for b in books],
+                                  "signal_at": iso(ts), "signal_ts": ts, "expires_ts": ts + SIGNAL_EXPIRY_S,
+                                  "expires_at": iso(ts + SIGNAL_EXPIRY_S)}
+            if t - self.last_buy_notice.get((m["ticker"], side), -1e9) < BUY_NOTICE_MIN_S:
+                continue
+            self.last_buy_notice[(m["ticker"], side)] = t
+            self.notify(ts, "PAPER_BUY", f"BUY|{m['ticker']}|{side}|{t:.1f}", notify.paper_buy(
+                m["ticker"], side, books[0][2], last[size_k], last[bid_k], last[bsz_k], ts, ts + SIGNAL_EXPIRY_S,
+                [(b, ex) for b, ex, _ in books], VALIDATION["label"]),
+                book=",".join(b for b, _, _ in books), expires_at=ts + SIGNAL_EXPIRY_S)
         # 4) final 5-minute outlook
         if (FINAL5_AT_S <= t <= FINAL5_AT_S + FINAL5_GRACE_S and
                 self.usable_quote(t, FINAL5_AT_S) and m["ticker"] not in self.final5_done):
@@ -554,6 +593,7 @@ class Engine:
         if kind == "settle" and not pos.manual:
             return {"id": pos.id, "action": "HOLD", "reason": "held to settlement by the registered policy",
                     "bid": bid, "net_est": net}
+        self._warnings(pos, t, ts, net, bid, bsz, stop, hold, kind)
         if t - self.times[-1] > STALE_S or f is None:
             reason = "stale data"
         elif net is not None and stop is not None and net <= -stop * pos.qty:
@@ -579,11 +619,18 @@ class Engine:
                 text = preview.position_alert(pos.ticker, pos.side, pos.entry, pos.qty, bid, bsz, "EXIT NOW", reason,
                                               None, None, None, int(self.market["closes"] - ts))
                 self.preview(ts, text, dedupe=(pos.id, "EXIT"))
+                self.notify(ts, "MANUAL_EXIT", f"MEXIT|{pos.id}|{reason}", notify.manual_notice(text),
+                            book="manual", position_id=pos.id, ticker=pos.ticker)
                 return {"id": pos.id, "action": "EXIT NOW", "reason": reason, "bid": bid, "net_est": net}
             self.ledger.add(ts, "PAPER_EXIT_REQUEST", pos.book, pos.ticker, pos.side, pos.qty, bid,
                             position_id=pos.id, decided_t=t, decision_net=net, reason=reason,
                             version=getattr(pos, "version", STRATEGY_VERSION), execution_version=EXECUTION_VERSION)
             pos.pending_exit = (t, reason, bid, net)        # decision-time bid/net kept for diagnosis
+            if pos.book in SIGNAL_BOOKS:
+                self.notify(ts, "PAPER_EXIT", f"EXIT|{pos.id}", notify.paper_position(
+                    "PAPER EXIT / SELL opportunity", pos.to_dict(), bid, bsz, net,
+                    f"{reason} — paper sell at the executable bid after {sc.LATENCY_S:.0f} s",
+                    int(self.market["closes"] - ts)), book=pos.book, position_id=pos.id, ticker=pos.ticker)
             return {"id": pos.id, "action": "EXIT NOW", "reason": reason}
         if pos.manual and not executable:
             return {"id": pos.id, "action": "WAIT", "reason": "no executable bid for confirmed size",
@@ -593,11 +640,46 @@ class Engine:
         if net is not None and net < 0 and stop is not None:
             why += f"; dip {net:+.2f} is above the {stop:.2f} risk limit"
         if pos.manual:
-            self.preview(ts, preview.position_alert(pos.ticker, pos.side, pos.entry, pos.qty, bid, bsz, "HOLD", why,
-                                                    pos.entry + (target or 0.05), {"status": "PENDING"},
-                                                    pos.entry - (stop or 0.10), int(self.market["closes"] - ts)),
-                         dedupe=(pos.id, "HOLD", int(t // 60)))
+            text = preview.position_alert(pos.ticker, pos.side, pos.entry, pos.qty, bid, bsz, "HOLD", why,
+                                          pos.entry + (target or 0.05), {"status": "PENDING"},
+                                          pos.entry - (stop or 0.10), int(self.market["closes"] - ts))
+            self.preview(ts, text, dedupe=(pos.id, "HOLD", int(t // 60)))
+            self._hold_notice(pos, t, ts, net, "MANUAL_HOLD", notify.manual_notice(text))
+        elif pos.book in SIGNAL_BOOKS:
+            self._hold_notice(pos, t, ts, net, "PAPER_HOLD", notify.paper_position(
+                "PAPER HOLD update", pos.to_dict(), bid, bsz, net, why, int(self.market["closes"] - ts)))
         return {"id": pos.id, "action": "HOLD", "reason": why, "bid": bid, "net_est": net}
+
+    def _hold_notice(self, pos, t, ts, net, kind, text):
+        """HOLD notices on meaningful state changes only (in profit / below entry / no executable bid)."""
+        state = "NO BID" if net is None else "IN PROFIT" if net > 0 else "BELOW ENTRY"
+        prev = self.hold_notice.get(pos.id)
+        if t - pos.opened_t < HOLD_NOTICE_FIRST_S or (prev and (prev[0] == state or t - prev[1] < HOLD_NOTICE_MIN_S)):
+            return
+        self.hold_notice[pos.id] = (state, t)
+        self.notify(ts, kind, f"HOLD|{pos.id}|{state}|{int(t)}", text, book=pos.book, position_id=pos.id,
+                    ticker=pos.ticker)
+
+    def _warnings(self, pos, t, ts, net, bid, bsz, stop, hold, kind):
+        if pos.book not in SIGNAL_BOOKS and not pos.manual:
+            return
+        left = int(self.market["closes"] - ts)
+        if net is not None and stop is not None and -stop * pos.qty < net <= -(stop - RISK_WARN_MARGIN) * pos.qty + 1e-9:
+            body = notify.paper_position("RISK WARNING — near the hard stop", pos.to_dict(), bid, bsz, net,
+                                         f"estimated net {net:+.2f} is within {RISK_WARN_MARGIN * 100:.0f}¢ of the "
+                                         f"-{stop:.2f} risk limit", left)
+            self.notify(ts, "MANUAL_RISK" if pos.manual else "RISK_WARNING", f"RISK|{pos.id}",
+                        notify.manual_notice(body) if pos.manual else body, book=pos.book, position_id=pos.id,
+                        ticker=pos.ticker)
+        near_hold = not pos.manual and kind != "settle" and hold - TIME_WARN_S <= t - pos.opened_t < hold
+        if pos.pending_exit is None and (near_hold or 0 < left <= 90):
+            body = notify.paper_position("TIME WARNING", pos.to_dict(), bid, bsz, net,
+                                         f"market closes in {left} s" if left <= 90 else
+                                         f"registered maximum hold ({hold:.0f} s) ends in "
+                                         f"{hold - (t - pos.opened_t):.0f} s", left)
+            self.notify(ts, "TIME_WARNING", f"TIME|{pos.id}|{'close' if left <= 90 else 'hold'}",
+                        notify.manual_notice(body) if pos.manual else body, book=pos.book, position_id=pos.id,
+                        ticker=pos.ticker)
 
     def unrealized(self, pos, ts=None):
         """Estimated net if sold now at the executable bid (both fees); None if not the live market or no bid."""
@@ -622,6 +704,10 @@ class Engine:
         key = (pos.book, pos.ticker)
         self.session[key] = self.session.get(key, 0.0) + net
         self.positions.pop(pos.id, None)
+        if pos.book in SIGNAL_BOOKS:
+            self.notify(ts, "PAPER_CLOSED", f"CLOSED|{pos.id}", notify.paper_closed(
+                pos.to_dict(), bid, net, reason, ts - pos.opened_ts), book=pos.book, position_id=pos.id,
+                ticker=pos.ticker)
 
     def restore(self, ts):
         """Rebuild open positions from the append-only ledger after a restart: a fill (or manual buy) whose id no
@@ -723,6 +809,10 @@ class Engine:
                                 reason=("held to settlement (policy)" if pos.exit_policy[0] == "settle"
                                         else "no executable exit before close; settled"))
                 self.positions.pop(pos.id, None)
+                if pos.book in SIGNAL_BOOKS:
+                    self.notify(ts, "PAPER_CLOSED", f"CLOSED|{pos.id}", notify.paper_closed(
+                        pos.to_dict(), 1.0 if won else 0.0, net, "settled at the official outcome",
+                        ts - pos.opened_ts), book=pos.book, position_id=pos.id, ticker=pos.ticker)
 
     def final5(self, ts, t, feats):
         m, last = self.market, self.rows[-1]
@@ -744,12 +834,27 @@ class Engine:
         if not inserted.rowcount:
             return
         p_dir = None if forecast == "WAIT" else (p if forecast == "UP" else 1 - p)   # probability of the call
-        self.preview(ts, preview.final5_alert(m["ticker"], forecast, p_dir,
+        self.preview(ts, text := preview.final5_alert(m["ticker"], forecast, p_dir,
                                               dist, ub, ua, last["db"], last["da"], agree,
                                               last["quote_age"] if p_k is not None else last["ref_age"],
                                               {"label": "retrospective holdout only (FRONTIER1 minute 10); "
                                                         "probability is unvalidated"}, None,
                                               remaining_s=m["closes"] - ts))
+        self.notify(ts, "FINAL5", f"FINAL5|{m['ticker']}", notify.final5_notice(text))
+
+    def feed_watch(self, ts):
+        """DATA STALE / DATA RECOVERED notices (once per outage) for the live market."""
+        if self.market is None or self.last_ok <= 0 or ts >= self.market["closes"]:
+            return
+        gap = ts - self.last_ok
+        if gap > STALE_S and self.stale_since is None:
+            self.stale_since = self.last_ok
+            self.notify(ts, "DATA_STALE", f"STALE|{int(self.last_ok)}", notify.feed_notice(
+                "DATA STALE", f"No fresh Kalshi/Coinbase quote for {gap:.0f} s on {self.market['ticker']}."))
+        elif gap <= STALE_S and self.stale_since is not None:
+            self.notify(ts, "DATA_RECOVERED", f"RECOVERED|{int(self.stale_since)}", notify.feed_notice(
+                "DATA RECOVERED", f"Fresh quotes again after {ts - self.stale_since:.0f} s."))
+            self.stale_since = None
 
     def preview(self, ts, text, dedupe=None):
         if dedupe is not None:
@@ -881,6 +986,7 @@ def performance(ledger):
         fills = {i: (side, json.loads(d or "{}")) for i, side, d in
                  ledger.db.execute("SELECT id, side, detail FROM events WHERE kind='PAPER_FILL'")}
     out = {}
+    ov = {"cum": 0.0, "peak": 0.0, "dd": 0.0}       # chronological drawdown over the current-version rule books
     rows = [r for r in rows if (r[1], r[4]) not in excluded]
     for kind, book, net, detail, _ in rows:
         ver = json.loads(detail or "{}").get("version", LEGACY_VERSION) if book != "manual" else STRATEGY_VERSION
@@ -942,6 +1048,10 @@ def performance(ledger):
             if (d.get("worst") or 0) < -0.03:
                 b["dips"] += 1
                 b["dip_recovered"] += net > 0
+            if book in SIGNAL_BOOKS:
+                ov["cum"] += net
+                ov["peak"] = max(ov["peak"], ov["cum"])
+                ov["dd"] = min(ov["dd"], ov["cum"] - ov["peak"])
             b["cum"] += net
             b["peak"] = max(b["peak"], b["cum"])
             b["max_dd"] = min(b["max_dd"], b["cum"] - b["peak"])
@@ -961,7 +1071,7 @@ def performance(ledger):
     rule = [v for k, v in out.items() if k != "S0_CONTROL" and "[old " not in k and k != "manual"]
     tot_c = sum(v["closed"] for v in rule)
     overall = {"completed": tot_c, "net": round(sum(v["net"] for v in rule), 4),
-               "win_rate": (sum(v["wins"] for v in rule) / tot_c) if tot_c else None}
+               "win_rate": (sum(v["wins"] for v in rule) / tot_c) if tot_c else None, "max_dd": round(ov["dd"], 4)}
     ctl = out.get("S0_CONTROL", {})
     for name, b in out.items():
         if name in SIGNAL_BOOKS and b.get("net_per_trade") is not None and ctl.get("net_per_trade") is not None:
@@ -985,6 +1095,21 @@ def performance(ledger):
     out_f5["accuracy"] = out_f5["correct"] / out_f5["calls"] if out_f5["calls"] else None
     return {"books": out, "final5": out_f5, "overall_rule_books": overall, "target_hit_prediction": tp_metrics(ledger),
             "excluded_for_data_defects": sorted(f"{b} {t}" for b, t in excluded)}
+
+
+def opening_alerts():
+    """Last opening and minute-6 deliveries of the SEPARATE production alert service (read-only)."""
+    if not ALERTS.exists():
+        return {}
+    a = sqlite3.connect(f"file:{ALERTS}?mode=ro", uri=True, timeout=2)
+    try:
+        return {"opening": a.execute("SELECT ticker, at, status FROM deliveries ORDER BY id DESC LIMIT 1").fetchone(),
+                "minute6": a.execute("SELECT ticker, at, status FROM minute6_deliveries ORDER BY id DESC LIMIT 1")
+                .fetchone()}
+    except sqlite3.Error:
+        return {}
+    finally:
+        a.close()
 
 
 def score_final5(ledger):
@@ -1025,7 +1150,8 @@ def serve(engine, ledger):
                 self.send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
             elif path.endswith("/api/status"):
                 with engine.lock:
-                    body = json.dumps(engine.state, default=str, allow_nan=False).encode()
+                    body = json.dumps({**engine.state, "served_at": iso(now_ts())}, default=str,
+                                      allow_nan=False).encode()
                 self.send(200, body)
             else:
                 self.send(404, b'{"error":"not found"}')
@@ -1064,9 +1190,13 @@ def main():
     ledger = Ledger(HOME / "scalp.sqlite3")
     engine = Engine(ledger)
     engine.restore(now_ts())
+    try:
+        engine.outbox = notify.Outbox(HOME / "notify.sqlite3")
+    except Exception as exc:  # noqa: BLE001 - notices are optional; the paper books never depend on them
+        engine.errors.append(f"outbox unavailable: {type(exc).__name__}")
     serve(engine, ledger)
     h = Http()
-    ledger.add(now_ts(), "START", "system", note="paper/shadow only; no orders; no Telegram sends",
+    ledger.add(now_ts(), "START", "system", note="paper/shadow only; no orders; notices queued to the outbox (delivered by the separate sender)",
                scalp2p_model_sha256=engine.tp_sha,
                version=STRATEGY_VERSION, execution_version=EXECUTION_VERSION, strategies=STRATEGIES)
     next_disc, next_slow, ref_cache = 0.0, 0.0, (None, None)
@@ -1110,15 +1240,26 @@ def main():
                 with engine.lock:
                     engine.settle_leftovers(ts, outcomes)
                 perf = performance(ledger)
+                engine.state["opening_alerts"] = opening_alerts()
             except Exception as exc:  # noqa: BLE001
                 engine.errors = (engine.errors + [f"{iso(ts)} perf {type(exc).__name__}: {exc}"])[-5:]
                 perf = engine.state.get("performance")
             engine.state["performance"] = perf
         with engine.lock:
+            engine.feed_watch(ts)
+            try:
+                tg = json.loads((HOME / "scalp_telegram_status.json").read_text())
+            except (OSError, ValueError):
+                tg = {"enabled": False, "note": "sender not running"}
+            try:
+                recent = engine.outbox.recent(8) if engine.outbox else []
+            except sqlite3.Error:
+                recent = []
             alive = ts - engine.last_ok <= INACTIVE_S
             engine.state.update({
                 "generated_at": iso(ts), "mode": "PAPER / SHADOW", "live_trading": "DISABLED - manual trading only",
-                "telegram": "NOT SENT - previews only", "strategy_version": STRATEGY_VERSION,
+                "telegram": tg, "notices": recent, "active_signal": engine.active_signal,
+                "strategy_version": STRATEGY_VERSION,
                 "execution_version": EXECUTION_VERSION,
                 "validation": VALIDATION, "signal_books": SIGNAL_BOOKS,
                 "status": (view or {}).get("status", "SYSTEM INACTIVE") if alive else "SYSTEM INACTIVE",

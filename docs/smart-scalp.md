@@ -52,9 +52,44 @@ estimated P&L and actual filled P&L are kept separate. Nothing is sold automatic
 
 ## Telegram
 
-Alert texts (BUY, HOLD/EXIT, FINAL 5-MIN) are rendered into the page and the ledger as
-`TELEGRAM_PREVIEW_NOT_SENT`. A BUY text shows a probability only for a SUPPORTED prospective validation; until then
-it reads NO TRADE with a `[PAPER: would say BUY ...]` note.
+Two independent streams share the existing bot and chat:
+
+* **Opening alerts** (COMBINED CALL, AI #1, AI #2, FIRST 6 MIN, MINUTE-6 FINAL) — unchanged, sent by
+  `kalshi-dual-ai-alerts`. Nothing in the scalp code reads, delays or modifies them.
+* **Smart Scalp PAPER notices** — the paper service queues notices into `~/dual-ai-alerts/scalp/notify.sqlite3`
+  (INSERT OR IGNORE on a unique dedup key); the separate unit `kalshi-scalp-telegram`
+  (`scripts/scalp_notify.py --run`) delivers them. Every message starts with `🧪 SMART SCALP` (or `🧾` for your
+  confirmed positions, `🔭` for the final-5 outlook) and says **PAPER / UNVALIDATED — not a trading instruction**.
+
+Kinds: PAPER_BUY (UP/DOWN, coalesced to one per market and side per minute, ask/bid with size, signal time,
+**expiry 5 s after the signal**, each strategy's target/stop/hold, expected net "NOT ESTABLISHED", validation
+status), PAPER_HOLD (state change only: in profit / below entry / no bid; first after 30 s, then ≥180 s apart),
+PAPER_EXIT, PAPER_CLOSED (net after both fees), RISK_WARNING (within 2¢ of the stop), TIME_WARNING (30 s before
+the maximum hold, or 90 s before close), DATA_STALE / DATA_RECOVERED (once per outage), FEED_FAILURE (sender
+watchdog: the paper service stopped updating), FINAL5 (distinct from MINUTE-6 FINAL), MANUAL_* for positions you
+confirmed (informational; never presented as a verified instruction). HOLD/EXIT/CLOSED come only from confirmed
+paper fills or your confirmed fills. The non-AI control book never notifies.
+
+Delivery policy (`~/dual-ai-alerts/scalp/telegram.json`, read every pass):
+
+| key | default | meaning |
+|---|---|---|
+| `enabled` | `false` | master switch for the scalp stream only |
+| `kinds` | all | kinds that may be delivered |
+| `per_minute` | 6 | rolling 60 s cap (+3 reserve for exits/warnings; HOLD dropped first) |
+| `per_market_low` | 12 | BUY+HOLD per market |
+| `quiet_windows` | `[[0,30],[360,390]]` | seconds after each open when nothing is sent (openings go out at ~6–12 s, minute-6 at ~366–371 s) |
+
+A notice is claimed (`SENDING`) before the HTTP call, so it is delivered at most once even if the sender crashes;
+failures are recorded, never retried. A BUY whose remaining life is under 1 s is recorded `EXPIRED_NOT_SENT` and
+never delivered; non-expiring notices older than 60 s (closed: 15 min) are `STALE_NOT_SENT`. Delivery latency is
+stored per notice and shown on the page (TELEGRAM card). Credentials come from the same private 0600 file as the
+opening alerts and are never logged. Disable: set `"enabled": false` (takes effect within 0.5 s) or
+`sudo systemctl disable --now kalshi-scalp-telegram`.
+
+Real-money recommendation mode does not exist. Enabling it would need: a prospective SUPPORTED validation (positive
+net after fees with a CI above zero on markets never used for development), an owner decision, and a separate
+message format; until then every scalp message is PAPER / UNVALIDATED.
 
 ## Before any real-money alert (needs explicit owner approval)
 

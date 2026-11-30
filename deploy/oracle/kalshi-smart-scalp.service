@@ -1,12 +1,13 @@
 # SMART SCALP - PAPER / SHADOW ONLY. Reads the public Kalshi order book and the public Coinbase ticker (no
-# credentials); never submits, cancels or modifies an order; sends no Telegram message (previews are written to its
-# own status file). Separate from 8768. Serves a private page on 127.0.0.1:8770 only (Tailscale serve path /scalp).
-# Install: copy scripts/{smart_scalp_service.py,smart_scalp_page.html,research_scalp.py,scalp_alert_preview.py}
+# credentials); never submits, cancels or modifies an order; never talks to Telegram (paper notices are QUEUED in
+# its own outbox and delivered by the separate kalshi-scalp-telegram unit). Separate from 8768. Serves a private page on 127.0.0.1:8770 only (Tailscale serve path /scalp).
+# Install: deploy/oracle/install_smart_scalp.sh <sha> (copies scripts/{smart_scalp_service.py,smart_scalp_page.html,
+# research_scalp.py,scalp_alert_preview.py,scalp_notify.py}
 # from a CI-green commit into /home/opc/dual-ai-alerts/scalp_code/scripts/, then
 #   sudo cp deploy/oracle/kalshi-smart-scalp.service /etc/systemd/system/ && sudo systemctl enable --now kalshi-smart-scalp
 # Undo: sudo systemctl disable --now kalshi-smart-scalp   (ledger ~/dual-ai-alerts/scalp/scalp.sqlite3 is kept)
 [Unit]
-Description=Kalshi BTC 15m SMART SCALP (paper/shadow only; no orders, no credentials, no Telegram sends)
+Description=Kalshi BTC 15m SMART SCALP (paper/shadow only; no orders, no credentials)
 After=network-online.target
 Wants=network-online.target
 

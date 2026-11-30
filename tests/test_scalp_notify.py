@@ -1,0 +1,324 @@
+"""Smart Scalp PAPER notification stream: queued by the paper service, delivered by a separate sender.
+
+Covers: labels and required fields, dedup (never queued or delivered twice, incl. restart), expiry (never sent
+late as actionable), opening-alert quiet windows, rate limits / per-market caps, at-most-once delivery on sender
+failure, HOLD only on state changes, EXIT/CLOSED from confirmed paper fills only, stale-feed notices, rollover.
+"""
+import json
+import os
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import scalp_notify as sn  # noqa: E402
+import smart_scalp_service as ss  # noqa: E402
+OPEN = 1_800_000_000.0
+
+
+def quote(ub, ua, size=100):
+    return {"ub": ub, "ua": ua, "ubs": size, "uas": size, "db": round(1 - ua, 4), "da": round(1 - ub, 4),
+            "dbs": size, "das": size, "up_bid_depth5": size, "down_bid_depth5": size}
+
+
+def engine(tmp_path):
+    e = ss.Engine(ss.Ledger(tmp_path / "l.sqlite3"))
+    e.new_market({"ticker": "KXBTC15M-TEST", "opens": OPEN, "closes": OPEN + 900, "strike": 100000.0}, OPEN)
+    return e
+
+
+def feed(e, t0, t1, ub_of, ref_of, step=2.0):
+    t = t0
+    while t <= t1:
+        ub = ub_of(t)
+        e.add_row(OPEN + t, quote(ub, round(ub + 0.02, 2)), ref_of(t), OPEN + t - 0.5)
+        e.step(OPEN + t)
+        t += step
+
+
+CFG = dict(sn.DEFAULT_CONFIG, enabled=True)
+
+
+def ob(tmp_path):
+    return sn.Outbox(tmp_path / "n.sqlite3")
+
+
+def rows(o, where="1=1"):
+    return o.db.execute(f"SELECT kind, status, dedup_key, text, expires_at, error, latency_s FROM notices "
+                        f"WHERE {where} ORDER BY id").fetchall()
+
+
+def test_queue_is_deduplicated_by_key(tmp_path):
+    o = ob(tmp_path)
+    assert o.queue(1.0, "PAPER_EXIT", "EXIT|7", "x") is True
+    assert o.queue(2.0, "PAPER_EXIT", "EXIT|7", "x again") is False
+    assert len(rows(o)) == 1
+    # a second Outbox on the same file (service restart) still refuses the duplicate
+    assert sn.Outbox(tmp_path / "n.sqlite3").queue(3.0, "PAPER_EXIT", "EXIT|7", "x") is False
+
+
+def test_buy_message_has_every_required_field_and_labels():
+    txt = sn.paper_buy("KXBTC15M-X", "UP", 0.42, 37, 0.41, 12, OPEN + 100, OPEN + 105,
+                       [("S2_MOMENTUM_LAG", ("grid", 0.15, 0.20, 240)), ("S1_DV_EDGE_SETTLE", ("settle", None, None, 900))],
+                       "PAPER ONLY - no strategy supported")
+    for must in ("PAPER / UNVALIDATED", "NOT a trading instruction", "No order is placed", "KXBTC15M-X",
+                 "CONTRACT: UP", "ask: 42¢ (37 shown)", "bid 41¢ (12 shown)", "Signal time:", "EXPIRES:",
+                 "5 s after the signal", "target +15¢ net after both fees", "stop -20¢", "S2_MOMENTUM_LAG",
+                 "held to settlement", "Expected net return after fees: NOT ESTABLISHED", "Risk limit",
+                 "Validation: PAPER ONLY"):
+        assert must in txt, must
+    assert "BUY NOW" not in txt
+
+
+def test_decide_expiry_staleness_and_disabled():
+    base = {"kind": "PAPER_BUY", "priority": sn.P_BUY, "ticker": "T", "created_at": 1000.0, "expires_at": 1005.0,
+            "market_opens": 1000.0 - 200}
+    assert sn.decide(base, 1001.0, CFG, 0, {})[0] == "SEND"
+    assert sn.decide(base, 1004.5, CFG, 0, {})[0] == "EXPIRED_NOT_SENT"       # < 1 s of life left
+    assert sn.decide(base, 1001.0, dict(CFG, enabled=False), 0, {})[0] == "DISABLED_NOT_SENT"
+    hold = dict(base, kind="PAPER_HOLD", priority=sn.P_HOLD, expires_at=None)
+    assert sn.decide(hold, 1000 + 61, CFG, 0, {})[0] == "STALE_NOT_SENT"
+    closed = dict(hold, kind="PAPER_CLOSED", priority=sn.P_INFO)
+    assert sn.decide(closed, 1000 + 61, CFG, 0, {})[0] == "SEND"
+
+
+def test_quiet_windows_protect_opening_and_minute6_alerts():
+    opens = 9000.0
+    n = {"kind": "PAPER_CLOSED", "priority": sn.P_INFO, "ticker": "T", "created_at": opens + 5, "expires_at": None,
+         "market_opens": opens}
+    assert sn.decide(n, opens + 10, CFG, 0, {})[0] == "DEFER"                 # opening alert window
+    assert sn.decide(dict(n, created_at=opens + 361), opens + 365, CFG, 0, {})[0] == "DEFER"   # minute-6 window
+    assert sn.decide(dict(n, created_at=opens + 395), opens + 395, CFG, 0, {})[0] == "SEND"
+    buy = dict(n, kind="PAPER_BUY", priority=sn.P_BUY, created_at=opens + 20, expires_at=opens + 25)
+    assert sn.decide(buy, opens + 20.5, CFG, 0, {})[0] == "SUPPRESSED_OPENING_WINDOW"
+
+
+def test_rate_limits_drop_hold_first_and_cap_low_priority_per_market():
+    n = {"kind": "PAPER_HOLD", "priority": sn.P_HOLD, "ticker": "T", "created_at": 1000.0, "expires_at": None,
+         "market_opens": 1000.0 - 500}
+    assert sn.decide(n, 1001, CFG, CFG["per_minute"], {})[0] == "RATE_LIMITED_NOT_SENT"
+    ex = dict(n, kind="PAPER_EXIT", priority=sn.P_EXIT)
+    assert sn.decide(ex, 1001, CFG, CFG["per_minute"], {})[0] == "SEND"       # urgent reserve
+    assert sn.decide(ex, 1001, CFG, CFG["per_minute"] + 3, {})[0] == "DEFER"   # never dropped, delayed
+    buy = dict(n, kind="PAPER_BUY", priority=sn.P_BUY, expires_at=1005.0)
+    assert sn.decide(buy, 1001, CFG, 0, {"T": CFG["per_market_low"]})[0] == "RATE_LIMITED_NOT_SENT"
+
+
+def test_sender_records_latency_and_never_resends(tmp_path):
+    o = ob(tmp_path)
+    now = OPEN + 200
+    o.queue(now, "PAPER_BUY", "BUY|1", "buy text", ticker="T", expires_at=now + 5, market_opens=OPEN)
+    sent = []
+    res = sn.sender_pass(o, CFG, {"TELEGRAM_BOT_TOKEN": "x", "TELEGRAM_CHAT_ID": "y"}, now + 0.4,
+                         send=lambda c, t: sent.append(t) or "m1")
+    assert res and res[0][1] == "SENT" and sent == ["buy text"]
+    (kind, status, _, _, _, err, lat), = rows(o)
+    assert status == "SENT" and lat is not None and err is None
+    # a second pass (or a restarted sender) sends nothing more
+    sn.sender_pass(o, CFG, {"TELEGRAM_BOT_TOKEN": "x", "TELEGRAM_CHAT_ID": "y"}, now + 1, send=lambda c, t: sent.append(t))
+    assert sent == ["buy text"]
+
+
+def test_failed_or_crashed_send_is_never_retried(tmp_path):
+    o = ob(tmp_path)
+    now = OPEN + 200
+    o.queue(now, "PAPER_EXIT", "EXIT|1", "exit text", ticker="T", market_opens=OPEN)
+
+    def boom(c, t):
+        raise RuntimeError("HTTP 429: Too Many Requests")
+    sn.sender_pass(o, CFG, {"TELEGRAM_BOT_TOKEN": "x", "TELEGRAM_CHAT_ID": "y"}, now, send=boom)
+    assert rows(o)[0][1] == "FAILED" and "429" in rows(o)[0][5]
+    # a row left SENDING by a crash mid-send is not picked up again
+    o.queue(now, "PAPER_EXIT", "EXIT|2", "e2", ticker="T", market_opens=OPEN)
+    o.db.execute("UPDATE notices SET status='SENDING' WHERE dedup_key='EXIT|2'")
+    calls = []
+    sn.sender_pass(o, CFG, {"TELEGRAM_BOT_TOKEN": "x", "TELEGRAM_CHAT_ID": "y"}, now + 1, send=lambda c, t: calls.append(t))
+    assert calls == []
+
+
+def test_expired_buy_is_not_sent(tmp_path):
+    o = ob(tmp_path)
+    now = OPEN + 200
+    o.queue(now, "PAPER_BUY", "BUY|1", "buy", ticker="T", expires_at=now + 5, market_opens=OPEN)
+    calls = []
+    sn.sender_pass(o, CFG, {"TELEGRAM_BOT_TOKEN": "x", "TELEGRAM_CHAT_ID": "y"}, now + 6, send=lambda c, t: calls.append(t))
+    assert calls == [] and rows(o)[0][1] == "EXPIRED_NOT_SENT"
+
+
+def test_missing_credentials_never_crash_and_are_reported(tmp_path):
+    o = ob(tmp_path)
+    o.queue(OPEN + 200, "PAPER_EXIT", "EXIT|1", "e", ticker="T", market_opens=OPEN)
+    sn.sender_pass(o, CFG, None, OPEN + 200.5)
+    assert rows(o)[0][1] == "NO_CREDENTIALS"
+
+
+def test_credentials_require_a_private_file_and_are_never_in_status(tmp_path):
+    f = tmp_path / "c.env"
+    f.write_text("TELEGRAM_BOT_TOKEN=secret-token\nTELEGRAM_CHAT_ID=42\n")
+    if os.name != "nt":                         # POSIX permission bits (Oracle); Windows has no 0600 mode
+        f.chmod(0o644)
+        assert sn.load_credentials(f) is None
+        f.chmod(0o600)
+        assert sn.load_credentials(f) == {"TELEGRAM_BOT_TOKEN": "secret-token", "TELEGRAM_CHAT_ID": "42"}
+    o = ob(tmp_path)
+    sn.HOME = tmp_path
+    sn.write_status(o, CFG, {"TELEGRAM_BOT_TOKEN": "secret-token", "TELEGRAM_CHAT_ID": "42"}, OPEN, None)
+    s = (tmp_path / "scalp_telegram_status.json").read_text()
+    assert "secret-token" not in s and '"42"' not in s and json.loads(s)["credentials"] is True
+
+
+def test_watchdog_reports_service_down_once_and_recovery(tmp_path):
+    o = ob(tmp_path)
+    latest = tmp_path / "scalp_latest.json"
+    latest.write_text("{}")
+    st = {}
+    m = latest.stat().st_mtime
+    sn.watchdog(o, m + 61, latest, st)
+    sn.watchdog(o, m + 90, latest, st)
+    assert [r[0] for r in rows(o)] == ["FEED_FAILURE"]
+    sn.watchdog(o, m + 5, latest, st)
+    assert [r[0] for r in rows(o)] == ["FEED_FAILURE", "DATA_RECOVERED"]
+
+
+# ------------------------------------------------------------------ engine integration (queue only, never sends)
+def eng(tmp_path):
+    e = engine(tmp_path)
+    e.outbox = ob(tmp_path)
+    return e
+
+
+def test_paper_signal_queues_one_expiring_labelled_buy_per_minute(tmp_path, monkeypatch):
+    monkeypatch.setitem(ss.STRATEGIES, "S1_DV_EDGE", dict(ss.STRATEGIES["S1_DV_EDGE"], param=0.05,
+                                                         exit=("grid", 0.05, 0.10, 120)))
+    e = eng(tmp_path)
+    ref = lambda t: 100000 + (t % 20) * 3 + (150 if t >= 200 else 0)
+    feed(e, 0, 300, lambda t: 0.48, ref)
+    sigs = e.ledger.db.execute("SELECT COUNT(*) FROM events WHERE kind='PAPER_SIGNAL' AND book='S1_DV_EDGE'").fetchone()[0]
+    buys = rows(e.outbox, "kind='PAPER_BUY'")
+    assert sigs >= 2 and 1 <= len(buys) < sigs
+    times = [r[0] for r in e.outbox.db.execute("SELECT created_at FROM notices WHERE kind='PAPER_BUY' ORDER BY id")]
+    assert all(b - a >= ss.BUY_NOTICE_MIN_S for a, b in zip(times, times[1:]))     # same side, >= 60 s apart
+    first = buys[0]
+    created = e.outbox.db.execute("SELECT created_at FROM notices WHERE kind='PAPER_BUY' ORDER BY id").fetchone()[0]
+    assert first[4] == pytest.approx(created + ss.SIGNAL_EXPIRY_S)
+    assert "PAPER / UNVALIDATED" in first[3] and "S1_DV_EDGE" in first[3]
+    assert e.active_signal and e.active_signal["expires_ts"] - e.active_signal["signal_ts"] == ss.SIGNAL_EXPIRY_S
+
+
+def test_control_book_never_notifies(tmp_path):
+    e = eng(tmp_path)
+    feed(e, 0, 400, lambda t: 0.48, lambda t: 100000 + (t % 20) * 3)
+    assert all("S0_CONTROL" not in (r[3] or "") for r in rows(e.outbox))
+    assert e.ledger.db.execute("SELECT COUNT(*) FROM events WHERE kind='PAPER_FILL' AND book='S0_CONTROL'").fetchone()[0] > 0
+
+
+def test_exit_and_closed_only_from_confirmed_paper_fills(tmp_path, monkeypatch):
+    monkeypatch.setitem(ss.STRATEGIES, "S1_DV_EDGE", dict(ss.STRATEGIES["S1_DV_EDGE"], param=0.05,
+                                                         exit=("grid", 0.05, 0.10, 120)))
+    e = eng(tmp_path)
+    ref = lambda t: 100000 + (t % 20) * 3 + (150 if t >= 200 else 0)
+    feed(e, 0, 300, lambda t: 0.48 if t < 240 else 0.70, ref)
+    fills = {r[0] for r in e.ledger.db.execute("SELECT id FROM events WHERE kind='PAPER_FILL'")}
+    for kind in ("PAPER_EXIT", "PAPER_CLOSED"):
+        got = e.outbox.db.execute("SELECT position_id, text FROM notices WHERE kind=?", (kind,)).fetchall()
+        assert got, kind
+        assert all(pid in fills for pid, _ in got)
+        assert all(("CONFIRMED PAPER FILL" if kind == "PAPER_EXIT" else "PAPER #") in txt for _, txt in got)
+    closed = [r[0] for r in e.outbox.db.execute("SELECT text FROM notices WHERE kind='PAPER_CLOSED'")]
+    assert all("net after both fees" in c for c in closed) and any("(WIN)" in c for c in closed)
+
+
+def test_hold_notices_only_on_state_change_with_minimum_interval(tmp_path):
+    e = eng(tmp_path)
+    feed(e, 0, 120, lambda t: 0.48, lambda t: 100000 + (t % 20) * 3)
+    pid = e.manual_buy({"side": "UP", "price": 0.50, "qty": 1, "risk_limit": 0.30}, OPEN + 120)
+    # price wiggles up and down every few seconds for 5 minutes
+    feed(e, 122, 420, lambda t: 0.52 if int(t) % 8 < 4 else 0.47, lambda t: 100000 + (t % 20) * 3)
+    holds = e.outbox.db.execute("SELECT created_at FROM notices WHERE kind='MANUAL_HOLD' AND position_id=?",
+                                (pid,)).fetchall()
+    assert 1 <= len(holds) <= 2
+    if len(holds) == 2:
+        assert holds[1][0] - holds[0][0] >= ss.HOLD_NOTICE_MIN_S
+    txt = e.outbox.db.execute("SELECT text FROM notices WHERE kind='MANUAL_HOLD'").fetchone()[0]
+    assert "YOUR CONFIRMED POSITION" in txt and "NOT VALIDATED" in txt and "No order is placed" in txt
+
+
+def test_manual_exit_and_risk_warning_are_informational(tmp_path):
+    e = eng(tmp_path)
+    feed(e, 0, 120, lambda t: 0.48, lambda t: 100000 + (t % 20) * 3)
+    e.manual_buy({"side": "UP", "price": 0.50, "qty": 1, "risk_limit": 0.10}, OPEN + 120)
+    feed(e, 122, 200, lambda t: 0.50 if t < 150 else (0.46 if t < 170 else 0.30), lambda t: 100000 + (t % 20) * 3)
+    got = e.outbox.db.execute("SELECT kind, dedup_key, text FROM notices WHERE book='manual'").fetchall()
+    k = [r[0] for r in got]
+    assert "MANUAL_RISK" in k and "MANUAL_EXIT" in k
+    assert any(r[1].endswith("|risk limit") for r in got if r[0] == "MANUAL_EXIT")
+    assert len({r[1] for r in got}) == len(got)          # repeated EXIT NOW ticks never re-queue the same advice
+    assert all("informational" in r[2] and "No order is placed" in r[2] for r in got)
+
+
+def test_stale_feed_notice_once_per_outage_then_recovery(tmp_path):
+    e = eng(tmp_path)
+    feed(e, 0, 100, lambda t: 0.48, lambda t: 100000)
+    e.last_ok = OPEN + 100
+    for dt in (5, 12, 20, 30):
+        e.feed_watch(OPEN + 100 + dt)
+    assert [r[0] for r in rows(e.outbox)].count("DATA_STALE") == 1
+    e.last_ok = OPEN + 131
+    e.feed_watch(OPEN + 132)
+    assert [r[0] for r in rows(e.outbox)][-1] == "DATA_RECOVERED"
+
+
+def test_rollover_and_restart_do_not_duplicate_notices(tmp_path, monkeypatch):
+    monkeypatch.setitem(ss.STRATEGIES, "S1_DV_EDGE", dict(ss.STRATEGIES["S1_DV_EDGE"], param=0.05,
+                                                         exit=("grid", 0.05, 0.10, 120)))
+    e = eng(tmp_path)
+    ref = lambda t: 100000 + (t % 20) * 3 + (150 if t >= 200 else 0)
+    feed(e, 0, 300, lambda t: 0.48 if t < 240 else 0.70, ref)
+    before = rows(e.outbox)
+    e2 = ss.Engine(e.ledger)
+    e2.outbox = sn.Outbox(tmp_path / "n.sqlite3")
+    e2.restore(OPEN + 302)
+    e2.market = e.market
+    keys = [r[2] for r in before]
+    assert keys and all(e2.notify(OPEN + 303, kind, key, "dup") is False for kind, _, key, *_ in before)
+    assert len(rows(e2.outbox)) == len(before)
+    e2.new_market({"ticker": "KXBTC15M-NEXT", "opens": OPEN + 900, "closes": OPEN + 1800, "strike": 1.0}, OPEN + 900)
+    e2.feed_watch(OPEN + 905)                   # no stale notice before the first fresh quote of a new market
+    assert not any(r[0] == "DATA_STALE" for r in rows(e2.outbox))
+
+
+def test_notify_failure_never_breaks_the_paper_loop(tmp_path):
+    e = engine(tmp_path)
+
+    class Broken:
+        def queue(self, *a, **k):
+            raise OSError("disk full")
+    e.outbox = Broken()
+    feed(e, 0, 200, lambda t: 0.48, lambda t: 100000 + (t % 20) * 3)
+    assert e.notify(OPEN + 201, "PAPER_EXIT", "k", "t") is False
+    assert any("notify OSError" in x for x in e.errors)
+
+
+def test_status_api_carries_server_time_for_skew_free_freshness(tmp_path, monkeypatch):
+    import urllib.request
+    e = engine(tmp_path)
+    e.state = {"generated_at": ss.iso(OPEN), "status": "NO TRADE"}
+    monkeypatch.setattr(ss, "PORT", 0)
+    srv = ss.serve(e, e.ledger)
+    port = srv.server_address[1]
+    for path in ("/api/status", "/scalp/api/status"):
+        body = json.loads(urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=5).read())
+        assert body["served_at"] and body["generated_at"] == ss.iso(OPEN)
+    srv.shutdown()
+
+
+def test_page_freshness_uses_server_clock_and_shows_expiry_and_telegram():
+    html = (Path(__file__).resolve().parents[1] / "scripts" / "smart_scalp_page.html").read_text(encoding="utf8")
+    assert "served_at" in html and "skew" in html                  # iPad clock errors cannot fake staleness
+    for el in ('id="sig"', 'id="tg"', 'id="notices"', 'id="openings"', 'id="unreal"', 'id="ovdd"', 'id="stale"'):
+        assert el in html, el
+    assert "expires in" in html and "EXPIRED" in html and "do not act" in html
+    assert "previews and are NOT sent" not in html                 # the banner no longer contradicts delivery
+    assert "!k.includes('[old ')" in html                          # headline vs-control never mixes versions
+    assert "location.pathname.replace(/\/$/,'')" in html          # /scalp and /scalp/ both reach /scalp/api/*

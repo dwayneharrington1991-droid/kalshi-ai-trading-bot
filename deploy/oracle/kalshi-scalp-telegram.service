@@ -1,0 +1,25 @@
+# SMART SCALP PAPER/RESEARCH TELEGRAM NOTICES - a separate delivery process for the paper scalp stream.
+# Reads queued notices from ~/dual-ai-alerts/scalp/notify.sqlite3 (written by kalshi-smart-scalp), applies the
+# delivery policy (enabled switch in ~/dual-ai-alerts/scalp/telegram.json, expiry, opening-alert quiet windows,
+# rate limits, dedup) and sends through the SAME private credentials file the opening alerts use. Never places,
+# cancels or modifies an order. Independent of kalshi-dual-ai-alerts: if this unit stops, opening alerts continue.
+# Undo: sudo systemctl disable --now kalshi-scalp-telegram   (queue and delivery records are kept)
+[Unit]
+Description=Kalshi BTC Smart Scalp PAPER Telegram notices (separate from opening alerts; no orders)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=opc
+WorkingDirectory=/home/opc/dual-ai-alerts/scalp_code
+ExecStart=/bin/bash -c "exec /home/opc/kalshi-ai-trading-bot/.venv/bin/python -P /home/opc/dual-ai-alerts/scalp_code/scripts/scalp_notify.py --run"
+Restart=always
+RestartSec=10
+Nice=15
+CPUQuota=5%
+MemoryMax=80M
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

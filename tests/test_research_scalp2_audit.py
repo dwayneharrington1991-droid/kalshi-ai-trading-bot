@@ -87,3 +87,16 @@ def test_synthetic_export_cannot_overlap_development_or_protected_contracts(monk
     monkeypatch.setattr(study.sc, "load", lambda _: iter(rows))
     with pytest.raises(ValueError, match="overlapping"):
         study.dev_markets("fixture", "2026-11-24T09:45:00Z")
+
+
+def test_after_cost_expectancy_includes_missed_signals_and_tracks_drawdown_by_market():
+    chronology = {"early": 0, "drawdown": 900, "recover": 1800}
+    net = {"recover": (.10, 1), "early": (.02, 1), "drawdown": (-.05, 1)}
+    trials = {"early": 2, "drawdown": 3, "recover": 1}
+    metrics = entry.signal_economics(net, trials, chronology, filled=3, resolved=3)
+    assert metrics["net_per_signal"] == pytest.approx(.07 / 6)
+    assert metrics["market_close_max_drawdown"] == pytest.approx(.05)
+    assert metrics["net_per_signal_ci95"][0] <= metrics["net_per_signal"]
+    missing = entry.signal_economics(net, trials, chronology, filled=4, resolved=3)
+    assert missing == {"net_per_signal": None, "net_per_signal_ci95": [None, None],
+                       "market_close_max_drawdown": None}

@@ -93,6 +93,23 @@ def exit_result(mk, k, entry_px, side, latency, horizon=240):
     return sc.exit_net(mk.rows[j][bid_k], entry_px, mk.fm), mk.times[j], mk.times[j] - tf, reason
 
 
+def signal_economics(net_by_market, signals_by_market, chronology, *, filled, resolved):
+    """Net expectation includes missed signals. Unknown exits withhold economic conclusions."""
+    if filled != resolved:
+        return {"net_per_signal": None, "net_per_signal_ci95": [None, None],
+                "market_close_max_drawdown": None}
+    markets = sorted(signals_by_market, key=chronology.__getitem__)
+    observations = [(net_by_market.get(ticker, (0.0, 0))[0], signals_by_market[ticker])
+                    for ticker in markets]
+    mean, ci = s2.boot_ci(observations)
+    equity = peak = drawdown = 0.0
+    for net, _ in observations:
+        equity += net
+        peak = max(peak, equity)
+        drawdown = max(drawdown, peak - equity)
+    return {"net_per_signal": mean, "net_per_signal_ci95": ci, "market_close_max_drawdown": drawdown}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--paths", required=True)
@@ -136,10 +153,11 @@ def main():
     top = {(tk, d, side) for (tk, d, side, _), p in zip(val_rows, pv) if p >= thr}
     wanted = {(tk, d, side) for tk, d, side, _ in val_rows}
     # scenarios on validation
-    agg = {}
-    for _, m in s2.development_rows(a.paths, test_first):
+    agg, chronology = {}, {}
+    for opened, m in s2.development_rows(a.paths, test_first):
         if m["ticker"] not in val_t or len(m["rows"]) < 100:
             continue
+        chronology[m["ticker"]] = opened
         mk = ev.Market(m)
         for (d, side), f in mk.feat.items():
             if (m["ticker"], d, side) not in wanted:
@@ -153,8 +171,11 @@ def main():
                     res0 = res + sc.fee(fl[1], 1, mk.fm) if res is not None and en == "rest_bid" else None
                     for sset in ("ALL", "TOP_DECILE") if (m["ticker"], d, side) in top else ("ALL",):
                         g = agg.setdefault((sset, lat, en), {"n": 0, "opp": 0, "opp_f": 0, "non_f": 0, "per": {},
-                                                             "per0": {}, "wins": 0, "filled": 0, "resolved": 0, "det": 0.0})
+                                                             "per0": {}, "wins": 0, "filled": 0, "resolved": 0, "det": 0.0,
+                                                             "by_market": {}})
                         g["n"] += 1
+                        by_market = g["by_market"]
+                        by_market[m["ticker"]] = by_market.get(m["ticker"], 0) + 1
                         g["opp"] += opp
                         if fl is not None:
                             g["filled"] += 1
@@ -172,15 +193,16 @@ def main():
            "validation_markets": len(val_t), "top_decile_threshold_from_train": thr, "scenarios": []}
     for (sset, lat, en), g in sorted(agg.items()):
         mean, ci = s2.boot_ci(list(g["per"].values()))
+        economics = signal_economics(g["per"], g["by_market"], chronology, filled=g["filled"], resolved=g["resolved"])
+        signal_ci = economics["net_per_signal_ci95"]
         row = {"signals": sset, "latency_s": lat, "entry": en, "decisions": g["n"], "opportunities": g["opp"],
                "filled": g["filled"], "fill_rate": g["filled"] / g["n"] if g["n"] else None,
                "fill_rate_opportunities": g["opp_f"] / g["opp"] if g["opp"] else None,
                "fill_rate_non_opportunities": g["non_f"] / (g["n"] - g["opp"]) if g["n"] - g["opp"] else None,
                "resolved_fills": g["resolved"], "unresolved_fills": g["filled"] - g["resolved"],
                "net_per_resolved_fill": mean, "ci95": ci, "win_rate": g["wins"] / g["resolved"] if g["resolved"] else None,
-               "net_per_signal": sum(net for net, _ in g["per"].values()) / g["n"] if g["resolved"] == g["filled"] else None,
-               "positive_net_screen_only": bool(en != "rest_bid" and g["resolved"] == g["filled"]
-                                                and ci[0] is not None and ci[0] > 0),
+               **economics,
+               "positive_net_screen_only": bool(en != "rest_bid" and signal_ci[0] is not None and signal_ci[0] > 0),
                "mean_price_change_fill_minus_decision_ask": g["det"] / g["filled"] if g["filled"] else None}
         if en == "rest_bid":
             m0, c0 = s2.boot_ci(list(g["per0"].values()))

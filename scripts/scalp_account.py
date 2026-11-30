@@ -25,6 +25,7 @@ import hashlib
 import http.client
 import json
 import os
+import re
 import sqlite3
 import sys
 import time
@@ -467,35 +468,28 @@ def _t(ts):
     return datetime.fromtimestamp(ts, timezone.utc).strftime("%H:%M:%S UTC")
 
 
+def market_label(ticker):
+    m = re.search(r"-\d{2}[A-Z]{3}\d{2}(\d{2})(\d{2})(?:-|$)", ticker or "")
+    return f"BTC 15M {m.group(1)}:{m.group(2)} ET" if m else (ticker or "BTC 15M")
+
+
 def fill_message(kind, c, ev, received_at):
-    """Short, fact-only message from authenticated fill/settlement records (no model content)."""
-    side, tk = c["side"], c["ticker"]
-    lag = f"seen {received_at - ev['ts']:.1f}s after fill"
+    """Two short lines, facts only, from authenticated fill/settlement records (no model content)."""
+    side, mk = c["side"], market_label(c["ticker"])
     if kind in ("BUY", "BUY_ADD"):
-        lines = ["🧾 REAL FILL CONFIRMED" + (" (added)" if kind == "BUY_ADD" else ""),
-                 f"BOUGHT {side} — {_c(ev['price'])} × {_q(ev['qty'])}",
-                 f"{tk} · fee {_m(ev['fee'])} · {_t(ev['ts'])}"]
-        if kind == "BUY_ADD":
-            lines.append(f"Now {side} {_q(ev['qty_after'])} @ {_c(c['avg_entry'])} avg")
-        lines.append(lag + (" · monitoring started" if kind == "BUY" else ""))
-        return "\n".join(lines)
+        extra = f" · now {_q(ev['qty_after'])} @ {_c(c['avg_entry'])} avg" if kind == "BUY_ADD" else ""
+        return f"BOUGHT {side} — {_c(ev['price'])} × {_q(ev['qty'])}\n{mk} · real fill · fee {_m(ev['fee'])}{extra}"
     if kind == "SETTLED":
-        return "\n".join(["🧾 POSITION SETTLED", f"{side} × {_q(ev['qty'])} paid {_c(ev['price'])} "
-                          f"({ev.get('market_result', '').upper()})", f"NET: {_m(c['realized'])} (whole position, after fees)",
-                          tk])
-    lines = ["🧾 REAL SALE CONFIRMED", f"SOLD {side} — {_c(ev['price'])} × {_q(ev['qty'])}",
-             f"NET: {_m(ev['realized'])} (this sale, after fees)"]
-    if kind == "SELL_CLOSE":
-        lines.append(f"Position closed · total {_m(c['realized'])}")
-    else:
-        lines.append(f"Left: {side} {_q(ev['qty_after'])}")
-    lines.append(f"{tk} · {_t(ev['ts'])} · {lag}")
-    return "\n".join(lines)
+        return (f"SETTLED {side} × {_q(ev['qty'])} — {_c(ev['price'])} · NET {_m(c['realized'])}\n"
+                f"{mk} · market result {ev.get('market_result', '').upper()} · whole position after fees")
+    left = "position closed" if kind == "SELL_CLOSE" else f"{_q(ev['qty_after'])} left"
+    total = f" · total {_m(c['realized'])}" if kind == "SELL_CLOSE" and c["realized"] != ev["realized"] else ""
+    return (f"SOLD {side} — {_c(ev['price'])} × {_q(ev['qty'])} · NET {_m(ev['realized'])}\n"
+            f"{mk} · real fill · {left}{total}")
 
 
 def account_message(title, detail):
-    return "\n".join([f"🧾 SMART SCALP ACCOUNT SYNC · {title}", detail,
-                      "Position alerts pause until the read-only account sync is healthy again."])
+    return f"⚠️ ACCOUNT SYNC {title}\n{detail}"
 
 
 # ---------------------------------------------------------------------------------------------- state

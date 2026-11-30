@@ -47,28 +47,36 @@ order, and you place every trade yourself.
 
 Only then come the experimental model checks: fair value more than 5¢ below the bid while at a loss means EXIT WATCH; otherwise HOLD. The defaults are a target of 5¢ and a risk limit of 10¢ per contract, net of fees; to change them, write `{"target": 0.05, "risk_limit": 0.10}` to `~/dual-ai-alerts/scalp/account.json`. Missing quotes, no bid, or a stale sync show **UNKNOWN / DATA STALE**, and no value is ever invented.
 
-## Telegram formats (short)
+## Telegram formats (short; exact examples from the code)
 
 ```
-🧾 REAL FILL CONFIRMED
+🟢 PAPER BUY DOWN — 22¢
+BTC 15M 17:30 ET · Expires in 5s (22:21:05 UTC)
+
+🔴 EXIT WATCH DOWN — 36¢
+Est. net +$0.61 · you hold 5 @ 22¢ · BTC 15M 17:30 ET · Estimated net profit available · Manual decision
+
+🎯 FINAL 5 MIN — UP
+Forecast: closes UP · BTC 15M 17:30 ET · Research only
+
 BOUGHT DOWN — 22¢ × 5
-KXBTC15M-… · fee $0.09 · 20:31:05 UTC
-seen 1.2s after fill · monitoring started
+BTC 15M 17:30 ET · real fill · fee +$0.09
 
-🧾 HOLD DOWN (experimental)
-You hold DOWN 5 @ 22¢ (confirmed) · est +$0.12
-KXBTC15M-… · 6m10s left
-
-🧾 EXIT WATCH DOWN — bid 36¢ (target reached, experimental)
-⚠️ EXIT WATCH DOWN — bid 12¢ (hard risk limit reached)
-
-🧾 REAL SALE CONFIRMED
-SOLD DOWN — 36¢ × 5
-NET: +$0.56 (this sale, after fees)
-Position closed · total +$0.56
+SOLD DOWN — 36¢ × 5 · NET +$0.56
+BTC 15M 17:30 ET · real fill · position closed
 ```
 
-HOLD is sent only when the state changes (in profit ↔ below entry): the first no earlier than 30 s after the buy, then at most every 3 minutes. Each EXIT WATCH, RISK and TIME alert is sent at most once per position and quantity. Paper scalp signals remain a separate stream (`🧪 PAPER SCALP …`). The five-line opening alerts are a different service and are unchanged.
+What goes to Telegram:
+- **Sent by default:** paper BUY entries and paper EXIT; FINAL 5 MIN at minute 10 (UP / DOWN / WAIT); real BOUGHT/SOLD/SETTLED confirmations, sent only from authenticated fills; real-position EXIT WATCH, ⚠️ RISK LIMIT / NEAR RISK LIMIT / CLOSING SOON, ⏱ TIME and DATA STALE warnings; and feed or account-sync failures.
+- **Dashboard only** (`QUIET_KINDS`): routine HOLD updates (paper, typed and real), paper CLOSED summaries, paper-only risk/time warnings, and "recovered" notices. To re-enable one, add it to `kinds` in `scalp/telegram.json`.
+- **Delivery rules:**
+  - Each message is sent at most once.
+  - At most 6 per minute in total.
+  - Nothing goes out 0–30 s or 6:00–6:30 after a market opens, which protects the opening and minute-6 alerts.
+  - Expiry is checked twice: when the message is queued and again just before it is sent.
+  - A BUY notice is only sent while the displayed ask has at least 1 contract.
+  - Advice is cancelled if the position closes first.
+  - A paper settlement found more than 30 minutes after its market closed is recorded silently.
 
 ## One-time owner setup (required before live sync)
 

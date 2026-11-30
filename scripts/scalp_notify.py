@@ -16,6 +16,7 @@ the opening alerts use (mode 0600) and are never logged or written anywhere.
 import argparse
 import json
 import os
+import re
 import sqlite3
 import sys
 import time
@@ -27,7 +28,8 @@ from urllib.request import Request, urlopen
 
 HOME = Path(os.environ.get("SCALP_HOME", str(Path.home() / "dual-ai-alerts" / "scalp")))
 CRED_FILE = Path(os.path.expanduser(os.environ.get("KALSHI_ALERTS_FILE") or "~/.config/kalshi-8768-alerts.env"))
-LABEL = "PAPER · unvalidated · no order placed"
+LABEL = "PAPER · no order placed"
+POSITION_ADVICE = ("PAPER_HOLD", "PAPER_EXIT", "MANUAL_HOLD", "MANUAL_EXIT", "MANUAL_RISK", "RISK_WARNING", "TIME_WARNING")
 
 # priorities: higher = more important (survives rate limits first)
 P_HOLD, P_BUY, P_INFO, P_EXIT, P_URGENT = 0, 1, 2, 3, 4
@@ -49,9 +51,13 @@ ACTIVE_MARKET_KINDS = frozenset({
 })
 EXPIRY_MARGIN_S = 1.0         # an expiring signal must arrive with at least this much life left, else not sent
 
+# routine/explanatory notices kept OFF Telegram by default (still recorded and shown on the dashboard)
+QUIET_KINDS = frozenset({"PAPER_HOLD", "PAPER_CLOSED", "RISK_WARNING", "TIME_WARNING", "DATA_RECOVERED",
+                         "MANUAL_HOLD", "REAL_HOLD"})
+
 DEFAULT_CONFIG = {
     "enabled": False,               # master switch for the scalp stream (opening alerts are unaffected either way)
-    "kinds": sorted(KIND_PRIORITY),  # which notice kinds may be delivered
+    "kinds": sorted(KIND_PRIORITY.keys() - QUIET_KINDS),  # delivered kinds (QUIET_KINDS: dashboard only)
     "per_minute": 6,                # global scalp messages per rolling 60 s (urgent notices get +3 reserve)
     "per_market_low": 12,           # BUY + HOLD messages per 15-minute market
     # seconds after each market open when NOTHING is sent: openings go out ~6-12 s, minute-6 at ~366-371 s
@@ -74,7 +80,13 @@ def hms(t):
 
 
 def cents(p):
-    return "—" if p is None else f"{round(p * 100):d}¢"
+    return "—" if p is None else f"{p * 100:.4f}".rstrip("0").rstrip(".") + "¢"
+
+
+def market_label(ticker):
+    """KXBTC15M-26NOV301730-30 -> 'BTC 15M 17:30 ET' (the market's close time, unique per adjacent market)."""
+    m = re.search(r"-\d{2}[A-Z]{3}\d{2}(\d{2})(\d{2})(?:-|$)", ticker or "")
+    return f"BTC 15M {m.group(1)}:{m.group(2)} ET" if m else (ticker or "BTC 15M")
 
 
 def money(x):
@@ -120,6 +132,16 @@ class Outbox:
              market_opens, text))
         return cur.rowcount == 1
 
+    def invalidate_position(self, ticker, position_id):
+        """Suppress pending advice for this closed position, keeping delivery history."""
+        placeholders = ",".join("?" for _ in POSITION_ADVICE)
+        self.db.execute(
+            "UPDATE notices SET status='POSITION_CHANGED_NOT_SENT', error='position closed before delivery' "
+            "WHERE status='QUEUED' AND ticker=? AND position_id=? "
+            f"AND kind IN ({placeholders})",
+            (ticker, position_id, *POSITION_ADVICE),
+        )
+
     def recent(self, n=10):
         cols = ("id", "created_at", "kind", "ticker", "book", "expires_at", "status", "sent_at", "latency_s", "error")
         return [dict(zip(cols, r)) for r in self.db.execute(
@@ -144,59 +166,72 @@ def _sz(x):
 
 
 def paper_buy(ticker, side, ask, ask_size, bid, bid_size, signal_ts, expires_ts, books, validation_label):
-    """Short PAPER BUY notice. books: list of (name, exit_policy) that fired; exit_policy = (kind, T, S, H)."""
-    plans = []
-    for name, (kind, target, stop, hold) in books:
-        plans.append(name + (f" +{cents(target)}/-{cents(stop)} {hold:.0f}s" if kind == "grid" else
-                             " settle" if kind == "settle" else f" {kind}"))
-    return "\n".join([
-        "🧪 PAPER SCALP (unvalidated · no order)",
-        f"BUY {side} — {cents(ask)} ({_sz(ask_size)} shown)",
-        f"Market: {ticker}",
-        f"Expires: {hms(expires_ts)} ({expires_ts - signal_ts:.0f} s) — ignore after",
-        f"{'; '.join(plans)} · net edge NOT ESTABLISHED"])
+    """🟢 PAPER BUY DOWN — 22¢ / BTC 15M 17:30 ET · Expires in 5s. Strategy detail stays on the dashboard."""
+    secs = max(0, round(expires_ts - signal_ts))
+    return (f"🟢 PAPER BUY {side} — {cents(ask)}\n"
+            f"{market_label(ticker)} · Expires in {secs}s ({hms(expires_ts)})")
 
 
 def paper_position(title, pos, bid, bid_size, net_est, reason, seconds_left):
-    return "\n".join([
-        f"🧪 PAPER {title.replace('PAPER ', '')} (no order)",
-        f"#{pos['id']} {pos['side']} {pos['qty']:g} @ {cents(pos['entry'])} (paper fill) · bid {cents(bid)} ({_sz(bid_size)}) · est {money(net_est)}",
-        f"{pos['ticker']} · {reason} · {seconds_left // 60}m{seconds_left % 60:02d}s left"])
+    """Paper (or user-typed fallback) position advice in two lines; full-size executable bid required."""
+    qty = pos["qty"]
+    executable = bid is not None and 0 < bid < 1 and bid_size is not None and bid_size >= qty
+    price = cents(bid) if executable else "no bid for full size"
+    who = "your typed position" if pos.get("book") == "manual" else f"paper #{pos['id']}"
+    if "EXIT" in title:
+        head = f"🔴 {'EXIT WATCH' if pos.get('book') == 'manual' else 'PAPER EXIT'} {pos['side']} — {price}"
+    elif "RISK" in title:
+        head = f"⚠️ NEAR RISK LIMIT {pos['side']} — {price}"
+    elif "TIME" in title:
+        head = f"⏱ {max(0, seconds_left)}s LEFT {pos['side']} — {price}"
+    else:
+        head = f"🟡 HOLD {pos['side']} — {price}"
+    est = f"Est. net {money(net_est)}" if executable and net_est is not None else "Value unknown"
+    return f"{head}\n{est} · {market_label(pos['ticker'])} · {who} · Manual decision"
 
 
 def paper_closed(pos, exit_px, net, reason, hold_s):
-    return "\n".join([
-        "🧪 PAPER CLOSED (no order)",
-        f"#{pos['id']} {pos['side']} {cents(pos['entry'])} -> {cents(exit_px)} × {pos['qty']:g} · NET {money(net)} ({'WIN' if net > 0 else 'LOSS' if net < 0 else 'FLAT'})",
-        f"{pos['ticker']} · {reason} · {hold_s:.0f}s ({pos['book']})"])
+    outcome = "WIN" if net > 0 else "LOSS" if net < 0 else "FLAT"
+    return (f"PAPER CLOSED {pos['side']} — {cents(exit_px)} · NET {money(net)} ({outcome})\n"
+            f"{market_label(pos['ticker'])} · paper #{pos['id']}")
 
 
 def real_position(v):
-    """YOUR confirmed position (facts from the read-only account sync) + the current state. Hard limits are
-    labelled LIMIT; model-based states are labelled experimental. Never an order; you decide."""
-    side, state = v["side"], v["state"]
+    """YOUR account-confirmed position (quantity/entry are facts; the state is an assessment). Two lines."""
+    side, state, bid = v["side"], v["state"], v.get("bid")
     hard = v.get("level") == "risk"
-    if state == "HOLD":
-        head = f"HOLD {side} (experimental)"
+    mk = market_label(v["ticker"])
+    est = f"Est. net {money(v.get('net_est'))}" if v.get("net_est") is not None else "Value unknown"
+    held = f"you hold {v['qty']:g} @ {cents(v['avg_entry'])}"
+    if state == "EXIT WATCH" and hard:
+        head = (f"⚠️ RISK LIMIT {side} — {cents(bid)}" if "risk" in v["reason"]
+                else f"⚠️ CLOSING SOON {side} — {cents(bid)}")
+        tail = "Manual decision"
     elif state == "EXIT WATCH":
-        head = f"EXIT WATCH {side} — bid {cents(v.get('bid'))} ({v['reason'].split(';')[0]}" + \
-            ("" if hard or "experimental" in v["reason"] else ", experimental") + ")"
+        head = f"🔴 EXIT WATCH {side} — {cents(bid)}"
+        tail = ("Estimated net profit available · Manual decision" if "target" in v["reason"]
+                else "Experimental · Manual decision")
+    elif state == "RISK LIMIT APPROACHING":
+        head, tail = f"⚠️ NEAR RISK LIMIT {side} — {cents(bid)}", "Manual decision"
+    elif state == "TIME RUNNING OUT":
+        head, tail = f"⏱ {v.get('seconds_left')}s LEFT {side} — {cents(bid)}", "Manual decision"
     elif state in ("DATA STALE", "NO BID"):
-        head = f"DATA STALE {side} — value UNKNOWN ({v['reason']})"
+        head, tail = f"⚠️ DATA STALE {side} — value unknown", v["reason"]
+    elif state == "CHECK POSITION":
+        head, tail = f"⚠️ CHECK POSITION {side}", "account and fills disagree"
     else:
-        head = f"{state} {side}" + (f" — bid {cents(v.get('bid'))}" if v.get("bid") is not None else "")
-    left = v.get("seconds_left")
-    return "\n".join([
-        ("⚠️ " if hard else "🧾 ") + head,
-        f"You hold {side} {v['qty']:g} @ {cents(v['avg_entry'])} (confirmed) · est {money(v.get('net_est'))}",
-        f"{v['ticker']}" + ("" if left is None else f" · {left // 60}m{left % 60:02d}s left")])
+        head, tail = f"🟡 HOLD {side} — {cents(bid)}", "Experimental"
+    return f"{head}\n{est} · {held} · {mk} · {tail}"
+
+
+def final5_short(ticker, forecast):
+    """🎯 FINAL 5 MIN — UP / Forecast: closes UP · Research only (the detailed outlook stays on the dashboard)."""
+    line2 = "No clear call" if forecast == "WAIT" else f"Forecast: closes {forecast}"
+    return f"🎯 FINAL 5 MIN — {forecast}\n{line2} · {market_label(ticker)} · Research only"
 
 
 def manual_notice(text):
-    """Wrap the position text for a position YOU confirmed (real fill). Informational only."""
-    return "\n".join(["🧾 SMART SCALP · YOUR CONFIRMED POSITION (informational)",
-                      "Model NOT VALIDATED — hard limits shown for information, not a verified instruction. "
-                      "No order is placed.", text])
+    return f"SMART SCALP · User-reported position · informational\n{text}\nNOT VALIDATED · No order is placed."
 
 
 def feed_notice(title, detail):
@@ -232,6 +267,8 @@ def decide(n, now, cfg, sent_recent, sent_low_by_market):
         and now >= n["market_opens"] + 900
     ):
         return "EXPIRED_NOT_SENT", "market closed before delivery"
+    if n["kind"] == "PAPER_BUY" and n["expires_at"] is None:
+        return "EXPIRED_NOT_SENT", "paper buy has no verified expiry"
     if n["expires_at"] is not None and now > n["expires_at"] - EXPIRY_MARGIN_S:
         return "EXPIRED_NOT_SENT", f"signal expired {now - n['expires_at']:+.1f} s before delivery"
     if now - n["created_at"] > MAX_AGE_S.get(n["kind"], DEFAULT_MAX_AGE_S):
@@ -291,12 +328,14 @@ def load_credentials(path=CRED_FILE):
     return cfg if cfg.get("TELEGRAM_BOT_TOKEN") and cfg.get("TELEGRAM_CHAT_ID") else None
 
 
-def sender_pass(ob, cfg, cred, now, send=telegram_send):
+def sender_pass(ob, cfg, cred, now, send=telegram_send, *, clock=None):
     """One delivery pass over QUEUED notices (highest priority first). Returns list of (id, status)."""
     done = []
     rows = ob.db.execute("SELECT id, created_at, kind, priority, ticker, expires_at, market_opens, text FROM notices "
                          "WHERE status='QUEUED' ORDER BY priority DESC, id LIMIT 50").fetchall()
     for id_, created, kind, prio, ticker, exp, opens, text in rows:
+        if clock is not None:
+            now = clock()
         n = {"id": id_, "created_at": created, "kind": kind, "priority": prio, "ticker": ticker, "expires_at": exp,
              "market_opens": opens}
         sent_recent = ob.db.execute("SELECT COUNT(*) FROM notices WHERE sent_at>=?", (now - 60,)).fetchone()[0]
@@ -318,6 +357,14 @@ def sender_pass(ob, cfg, cred, now, send=telegram_send):
         if ob.db.execute("UPDATE notices SET status='SENDING', claimed_at=? WHERE id=? AND status='QUEUED'",
                          (now, id_)).rowcount != 1:
             continue
+        if clock is not None:
+            status, reason = decide(n, clock(), cfg, sent_recent, low)
+            if status != "SEND":
+                status = "QUIET_WINDOW_NOT_SENT" if status == "DEFER" else status
+                ob.db.execute("UPDATE notices SET status=?, error=? WHERE id=? AND status='SENDING'",
+                              (status, reason or "opening-alert quiet window began after claim", id_))
+                done.append((id_, status))
+                continue
         try:
             mid = send(cred, text)
             t_sent = now_ts()
@@ -376,7 +423,7 @@ def run_sender(poll_s=0.5):
         cfg = load_config()
         try:
             watchdog(ob, now, HOME / "scalp_latest.json", state)
-            for id_, st in sender_pass(ob, cfg, cred, now):
+            for id_, st in sender_pass(ob, cfg, cred, now, clock=now_ts):
                 if st == "FAILED":
                     last_error = ob.db.execute("SELECT error FROM notices WHERE id=?", (id_,)).fetchone()[0]
         except sqlite3.Error as exc:

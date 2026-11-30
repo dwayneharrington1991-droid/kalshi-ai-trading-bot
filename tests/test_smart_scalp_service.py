@@ -19,7 +19,7 @@ def quote(ub, ua, size=100):
 
 def engine(tmp_path):
     e = ss.Engine(ss.Ledger(tmp_path / "l.sqlite3"))
-    e.new_market({"ticker": "KXBTC15M-TEST", "opens": OPEN, "closes": OPEN + 900, "strike": 100000.0})
+    e.new_market({"ticker": "KXBTC15M-TEST", "opens": OPEN, "closes": OPEN + 900, "strike": 100000.0}, OPEN)
     return e
 
 
@@ -131,3 +131,35 @@ def test_performance_counts_missed_fills_and_losses(tmp_path):
     b = ss.performance(e.ledger)["books"]["S1_DV_EDGE"]
     assert (b["signals"], b["missed"], b["closed"], b["win_rate"], b["fill_rate"]) == (2, 1, 1, 0.0, 0.5)
     assert b["net"] == pytest.approx(-0.07) and b["dips"] == 1 and b["dip_recovered"] == 0
+
+
+def test_mid_market_start_has_no_opening_anchor_and_s1_never_fires(tmp_path):
+    e = ss.Engine(ss.Ledger(tmp_path / "l.sqlite3"))
+    e.new_market({"ticker": "KXBTC15M-MID", "opens": OPEN - 240, "closes": OPEN + 660, "strike": 100000.0}, OPEN)
+    t = 240.0
+    while t <= 600:
+        e.add_row(OPEN + t - 240, quote(0.48, 0.50), 100000 + (t % 20) * 3 + (300 if t > 400 else 0), OPEN + t - 240.5)
+        v = e.step(OPEN + t - 240)
+        t += 2
+    assert v["fair_up"] is None and v["status"] == "INSUFFICIENT DATA"
+    assert not [r for r in kinds(e, "PAPER_SIGNAL") if r[0] == "S1_DV_EDGE"]
+    m = json.loads(e.ledger.db.execute("SELECT detail FROM events WHERE kind='MARKET'").fetchone()[0])
+    assert m["opening_anchor"].startswith("UNAVAILABLE")
+
+
+def test_data_defect_events_exclude_book_ticker_from_performance(tmp_path):
+    e = engine(tmp_path)
+    e.ledger.add(OPEN, "PAPER_EXIT", "S1_DV_EDGE", "BAD", net=-0.1)
+    e.ledger.add(OPEN, "PAPER_EXIT", "S1_DV_EDGE", "GOOD", net=0.05)
+    e.ledger.add(OPEN, "DATA_DEFECT", "system", "BAD", books=["S1_DV_EDGE"], reason="test")
+    p = ss.performance(e.ledger)
+    assert p["books"]["S1_DV_EDGE"]["closed"] == 1 and p["books"]["S1_DV_EDGE"]["net"] == pytest.approx(0.05)
+    assert p["excluded_for_data_defects"] == ["S1_DV_EDGE BAD"]
+
+
+def test_exit_records_decision_bid_and_net(tmp_path):
+    e = engine(tmp_path)
+    ref = lambda t: 100000 + (t % 20) * 3 + (150 if t >= 200 else 0)
+    feed(e, 0, 300, lambda t: 0.48 if t < 240 else 0.70, ref)
+    d = [json.loads(r[4]) for r in kinds(e, "PAPER_EXIT")]
+    assert d and all("decision_bid" in x and "decision_net" in x and "decided_t" in x for x in d)

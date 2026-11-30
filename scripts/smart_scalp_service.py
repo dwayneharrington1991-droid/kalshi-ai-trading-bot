@@ -183,11 +183,14 @@ class Engine:
         self.errors = []
 
     # ---------------------------------------------------------------- feed
-    def new_market(self, m):
+    def new_market(self, m, ts=None):
+        ts = now_ts() if ts is None else ts
         self.market, self.rows, self.times = m, [], []
         self.pending_entries = []
-        self.ledger.add(now_ts(), "MARKET", "system", m["ticker"], strike=m["strike"], opens=iso(m["opens"]),
-                        closes=iso(m["closes"]))
+        seen = ts - m["opens"]
+        self.ledger.add(ts, "MARKET", "system", m["ticker"], strike=m["strike"], opens=iso(m["opens"]),
+                        closes=iso(m["closes"]), first_seen_s_after_open=round(seen, 1),
+                        opening_anchor="available" if seen <= sc.BASIS_MAX_T_S else "UNAVAILABLE (started mid-market)")
 
     def add_row(self, ts, quote, ref, ref_ts):
         t = ts - self.market["opens"]
@@ -329,7 +332,8 @@ class Engine:
         reason = None
         if pos.pending_exit is not None:
             if t >= pos.pending_exit[0] + sc.LATENCY_S and executable:
-                self.close(pos, ts, bid, net, pos.pending_exit[1], fm)
+                self.close(pos, ts, bid, net, pos.pending_exit[1], fm, decided_t=pos.pending_exit[0],
+                           decision_bid=pos.pending_exit[2], decision_net=pos.pending_exit[3])
                 return {"id": pos.id, "action": "EXITED", "reason": pos.pending_exit[1]}
             return {"id": pos.id, "action": "EXIT NOW", "reason": pos.pending_exit[1]}
         if t - self.times[-1] > STALE_S or f is None:
@@ -351,7 +355,7 @@ class Engine:
                                               None, None, None, int(self.market["closes"] - ts))
                 self.preview(ts, text, dedupe=(pos.id, "EXIT"))
                 return {"id": pos.id, "action": "EXIT NOW", "reason": reason, "bid": bid, "net_est": net}
-            pos.pending_exit = (t, reason)
+            pos.pending_exit = (t, reason, bid, net)        # decision-time bid/net kept for diagnosis
             return {"id": pos.id, "action": "EXIT NOW", "reason": reason}
         why = "setup intact" + ("" if f is None or f.get("fair") is None else
                                 f" (fair {round(f['fair'] * 100)}¢ vs bid {round(bid * 100) if bid else '—'}¢)")
@@ -364,10 +368,10 @@ class Engine:
                          dedupe=(pos.id, "HOLD", int(t // 60)))
         return {"id": pos.id, "action": "HOLD", "reason": why, "bid": bid, "net_est": net}
 
-    def close(self, pos, ts, bid, net, reason, fm):
+    def close(self, pos, ts, bid, net, reason, fm, **diag):
         self.ledger.add(ts, "PAPER_EXIT", pos.book, pos.ticker, pos.side, pos.qty, bid, sc.fee(bid, pos.qty, fm), net,
                         entry=pos.entry, hold_s=ts - pos.opened_ts, reason=reason, best=pos.best, worst=pos.worst,
-                        version=STRATEGY_VERSION)
+                        version=STRATEGY_VERSION, **diag)
         key = (pos.book, pos.ticker)
         self.session[key] = self.session.get(key, 0.0) + net
         self.positions.pop(pos.id, None)
@@ -451,12 +455,16 @@ def sc_score(book, f):
 
 def performance(ledger):
     with ledger.lock:
-        rows = ledger.db.execute("SELECT kind, book, net, detail FROM events WHERE kind IN "
+        rows = ledger.db.execute("SELECT kind, book, net, detail, ticker FROM events WHERE kind IN "
                                  "('PAPER_SIGNAL','PAPER_FILL','PAPER_MISSED','PAPER_EXIT','PAPER_SETTLED',"
                                  "'MANUAL_SELL_CONFIRMED')").fetchall()
+        excluded = set()
+        for tk, detail in ledger.db.execute("SELECT ticker, detail FROM events WHERE kind='DATA_DEFECT'"):
+            excluded |= {(b, tk) for b in json.loads(detail or "{}").get("books", [])}
         f5 = ledger.db.execute("SELECT forecast, outcome, p_up_kalshi FROM final5 WHERE outcome IN ('UP','DOWN')").fetchall()
     out = {}
-    for kind, book, net, detail in rows:
+    rows = [r for r in rows if (r[1], r[4]) not in excluded]
+    for kind, book, net, detail, _ in rows:
         b = out.setdefault(book, {"signals": 0, "filled": 0, "missed": 0, "closed": 0, "wins": 0, "net": 0.0,
                                   "win_sum": 0.0, "loss_sum": 0.0, "hold_sum": 0.0, "dips": 0, "dip_recovered": 0,
                                   "peak": 0.0, "max_dd": 0.0, "cum": 0.0})
@@ -495,7 +503,7 @@ def performance(ledger):
               "brier_kalshi": (sum((p - (o == "UP")) ** 2 for _, o, p in f5 if p is not None) /
                                max(1, sum(1 for *_, p in f5 if p is not None))) if f5 else None}
     out_f5["accuracy"] = out_f5["correct"] / out_f5["calls"] if out_f5["calls"] else None
-    return {"books": out, "final5": out_f5}
+    return {"books": out, "final5": out_f5, "excluded_for_data_defects": sorted(f"{b} {t}" for b, t in excluded)}
 
 
 def score_final5(ledger):
@@ -587,7 +595,7 @@ def main():
                     m = discover(h, ts)
                     if m and (engine.market is None or m["ticker"] != engine.market["ticker"]):
                         with engine.lock:
-                            engine.new_market(m)
+                            engine.new_market(m, ts)
                     next_disc = ts + (5 if m is None else 60)
                 else:
                     next_disc = ts + 60

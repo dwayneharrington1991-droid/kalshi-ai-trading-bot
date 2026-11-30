@@ -153,6 +153,7 @@ DECISION_STEP_S = 15.0
 FIRST_DECISION_S = 15.0
 LAST_DECISION_S = 840.0
 PATH_STEP_S = 10.0
+BASIS_MAX_T_S = 30.0       # opening anchor must be observed within 30 s of the open
 PATH_MAX_S = 240.0
 SIDES = {"UP": ("ua", "uas", "ub", "ubs"), "DOWN": ("da", "das", "db", "dbs")}
 TARGETS = (0.01, 0.03, 0.05, 0.10, 0.15, 0.20)     # $ per contract, NET of entry and exit fees
@@ -257,8 +258,10 @@ def settle_net(outcome, side, entry, fm, qty=1):
 def basis_and_sigma(rows, times, d):
     """Causal context at decision d: basis (strike - Coinbase reference at the open, the official index anchor),
     $/sqrt(s) volatility from 10-s reference changes over the previous 300 s (observed refs only)."""
-    first = next((r for r in rows[:30] if r["t"] <= d and r["ref"] is not None and r["strike"] is not None
-                  and r["ref_age"] is not None and r["ref_age"] <= 5), None)      # causal: observed by d
+    # The anchor must be observed by the decision AND near the open (<= 30 s): a feed that starts mid-market has no
+    # valid anchor for that market (strike - reference minutes later is not the official index offset).
+    first = next((r for r in rows[:30] if r["t"] <= min(d, BASIS_MAX_T_S) and r["ref"] is not None
+                  and r["strike"] is not None and r["ref_age"] is not None and r["ref_age"] <= 5), None)
     basis = None if first is None else first["strike"] - first["ref"]
     i = last_at_or_before(times, d)
     pts, last = [], None

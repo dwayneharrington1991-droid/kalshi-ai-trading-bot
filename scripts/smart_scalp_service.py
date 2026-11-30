@@ -95,6 +95,7 @@ TIME_WARN_S = 30.0           # time warning this long before the registered maxi
 # reads that service's state file). The bot never buys or sells; it only reports.
 ACCOUNT_STATE = "account_state.json"
 ACCOUNT_SERVICE_DOWN_S = 15.0  # the account syncer rewrites its state every ~0.5 s
+SETTLE_NOTICE_MAX_S = 1800.0  # paper settlement summaries only within 30 min of the market close
 REAL_DEFAULTS = {"target": 0.05, "risk_limit": 0.10}   # $ per contract, net of fees; scalp/account.json overrides
 TP_TARGET, TP_STOP, TP_GRID_S = 0.05, 0.10, 15.0
 TP_MODEL_SHA = "89b70a769112219d1b3094533de1145422900ab2567ba40fa72aefdb2bee8b0e"
@@ -872,7 +873,9 @@ class Engine:
                                 reason=("held to settlement (policy)" if pos.exit_policy[0] == "settle"
                                         else "no executable exit before close; settled"))
                 self.positions.pop(pos.id, None)
-                if pos.book in SIGNAL_BOOKS:
+                # a settlement found long after its market closed (restart, late outcome) is recorded silently:
+                # announcing hours-old paper results would only spam the stream (seen 2026-11-30 22:03Z)
+                if pos.book in SIGNAL_BOOKS and ts - pos.opened_ts <= 900 + SETTLE_NOTICE_MAX_S:
                     self.notify(ts, "PAPER_CLOSED", f"CLOSED|{pos.id}", notify.paper_closed(
                         pos.to_dict(), 1.0 if won else 0.0, net, "settled at the official outcome",
                         ts - pos.opened_ts), book=pos.book, position_id=pos.id, ticker=pos.ticker)

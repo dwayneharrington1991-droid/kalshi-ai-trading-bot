@@ -358,3 +358,17 @@ def test_messages_are_short():
     assert hold.startswith("🧾 HOLD DOWN (experimental)")
     stale = sn.real_position(dict(v, state="DATA STALE", level="stale", net_est=None, bid=None, reason="no fresh Kalshi quote"))
     assert "value UNKNOWN" in stale and "est —" in stale
+
+
+def test_old_market_settlement_is_recorded_without_a_notice(tmp_path):
+    e = engine(tmp_path)
+    e.outbox = sn.Outbox(tmp_path / "n.sqlite3")
+    book = next(iter(ss.SIGNAL_BOOKS))
+    old = ss.Position(1, book, "KXBTC15M-OLD", "UP", 0.40, 1.0, 100, OPEN - 4 * 3600, ("settle", None, None, 900))
+    fresh = ss.Position(2, book, "KXBTC15M-RECENT", "UP", 0.40, 1.0, 100, OPEN - 600, ("settle", None, None, 900))
+    e.positions = {1: old, 2: fresh}
+    e.settle_leftovers(OPEN + 60, {"KXBTC15M-OLD": "UP", "KXBTC15M-RECENT": "DOWN"})
+    assert e.positions == {}
+    assert e.ledger.db.execute("SELECT COUNT(*) FROM events WHERE kind='PAPER_SETTLED'").fetchone()[0] == 2
+    got = e.outbox.db.execute("SELECT position_id FROM notices WHERE kind='PAPER_CLOSED'").fetchall()
+    assert got == [(2,)]

@@ -248,10 +248,10 @@ class Engine:
         self.times.append(row["t"])
 
     # ---------------------------------------------------------------- decisions
-    def features(self, t, side):
+    def features(self, t, side, *, basis_sigma=None):
         if not self.rows or not self.usable_quote(t):
             return None
-        return sc.decision_features(self.market, self.rows, self.times, t, side)
+        return sc.decision_features(self.market, self.rows, self.times, t, side, basis_sigma=basis_sigma)
 
     def usable_quote(self, t, not_before=0):
         quote_t = self.rows[-1]["quote_t"]
@@ -288,7 +288,8 @@ class Engine:
         out["quote"] = {k: last.get(k) for k in sc.QUOTE_COLS}
         out["quote"]["depth5"] = last.get("depth")
         out["btc"] = last["ref"]
-        feats = {s: self.features(t, s) for s in sc.SIDES}
+        basis_sigma = sc.basis_and_sigma(self.rows, self.times, t) if self.usable_quote(t) else None
+        feats = {side: self.features(t, side, basis_sigma=basis_sigma) for side in sc.SIDES}
         out["fair_up"] = feats["UP"]["fair"] if feats["UP"] else None
         # 1) pending entries: fill on the first quote >= decision + latency, at ask <= limit with size
         still = []

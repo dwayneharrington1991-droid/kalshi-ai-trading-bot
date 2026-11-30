@@ -300,13 +300,13 @@ def mid(r, side):
     return None if a is None or b is None else (a + b) / 2
 
 
-def decision_features(m, rows, times, d, side):
+def decision_features(m, rows, times, d, side, *, basis_sigma=None):
     i = last_at_or_before(times, d)
     if i < 0:
         return None
     r = rows[i]
     sgn = 1 if side == "UP" else -1
-    basis, sigma = basis_and_sigma(rows, times, d)
+    basis, sigma = basis_and_sigma(rows, times, d) if basis_sigma is None else basis_sigma
     tau = 900 - d
     ask, bid = r[SIDES[side][0]], r[SIDES[side][2]]
     f = {"elapsed": d, "ask": ask, "bid": bid, "spread": None if ask is None or bid is None else ask - bid,

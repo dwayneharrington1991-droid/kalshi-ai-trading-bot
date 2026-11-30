@@ -45,6 +45,22 @@ def test_insufficient_data_until_volatility_is_known_then_no_trade(tmp_path):
     assert views[-1]["fair_up"] is not None
 
 
+def test_step_computes_causal_basis_and_volatility_once_for_both_sides(tmp_path, monkeypatch):
+    e = engine(tmp_path)
+    feed(e, 0, 198, lambda t: .48, lambda t: 100000 + (t % 20) * 3)
+    original = ss.sc.basis_and_sigma
+    calls = []
+
+    def tracked(rows, times, decision):
+        calls.append(decision)
+        return original(rows, times, decision)
+
+    monkeypatch.setattr(ss.sc, "basis_and_sigma", tracked)
+    view = feed(e, 200, 200, lambda t: .48, lambda t: 100000)[0]
+    assert calls == [200.0]
+    assert view["fair_up"] is not None
+
+
 def test_dv_edge_signal_fills_causally_and_exits_at_target(tmp_path, monkeypatch):
     monkeypatch.setitem(ss.STRATEGIES, "S1_DV_EDGE", dict(ss.STRATEGIES["S1_DV_EDGE"], param=0.05,
                                                          exit=("grid", 0.05, 0.10, 120)))

@@ -68,6 +68,7 @@ STRATEGIES = {
 }
 SIGNAL_BOOKS = [b for b in STRATEGIES if b != "S0_CONTROL"]
 # exit policies of positions opened by earlier builds (their fills did not record the policy)
+LEGACY_VERSION = "provisional-2026-11-29"   # events written before versions were recorded on every kind
 LEGACY_POLICIES = {"provisional-2026-11-29": {"S1_DV_EDGE": ("grid", 0.05, 0.10, 120),
                                               "S2_MOMENTUM_LAG": ("grid", 0.05, 0.10, 60),
                                               "S3_CHEAP_REVERSAL": ("grid", 0.10, 0.10, 120),
@@ -208,7 +209,8 @@ class Engine:
         ts = now_ts() if ts is None else ts
         for book, side, decided, limit, qty in self.pending_entries:
             self.ledger.add(ts, "PAPER_MISSED", book, self.market["ticker"] if self.market else None, side, qty,
-                            None, decided_t=decided, limit=limit, reason="market closed before a fill")
+                            None, decided_t=decided, limit=limit, reason="market closed before a fill",
+                            version=STRATEGY_VERSION)
         self.market, self.rows, self.times = m, [], []
         self.pending_entries = []
         seen = ts - m["opens"]
@@ -281,7 +283,8 @@ class Engine:
                                                      for p in self.positions.values())
             elif t > decided + sc.LATENCY_S + sc.FILL_WINDOW_S or (a is not None and a > limit + 1e-9):
                 self.ledger.add(ts, "PAPER_MISSED", book, m["ticker"], side, qty, a, decided_t=decided,
-                                limit=limit, reason="ask above limit" if a is not None and a > limit else "no fill")
+                                limit=limit, reason="ask above limit" if a is not None and a > limit else "no fill",
+                                version=STRATEGY_VERSION)
             else:
                 still.append((book, side, decided, limit, qty))
         self.pending_entries = still
@@ -301,7 +304,7 @@ class Engine:
                 if b_ is not None and bs_ is not None and bs_ >= 1 and t > t0:
                     w[5] = best = max(best, sc.exit_net(b_, ask_, fm))
             if tk != m["ticker"] or t - t0 >= SPIKE_WINDOW_S or t >= 899:
-                self.ledger.add(ts, "SIGNAL_OUTCOME", book_, tk, side_, 1, ask_, signal_id=sid,
+                self.ledger.add(ts, "SIGNAL_OUTCOME", book_, tk, side_, 1, ask_, signal_id=sid, version=STRATEGY_VERSION,
                                 spike=bool(best >= SPIKE_NET - 1e-9),
                                 best_net=None if best == -math.inf else round(best, 4),
                                 window_s=round(min(t - t0, SPIKE_WINDOW_S), 1) if tk == m["ticker"] else None)
@@ -440,7 +443,7 @@ class Engine:
     def close(self, pos, ts, bid, net, reason, fm, **diag):
         self.ledger.add(ts, "PAPER_EXIT", pos.book, pos.ticker, pos.side, pos.qty, bid, sc.fee(bid, pos.qty, fm), net,
                         entry=pos.entry, hold_s=ts - pos.opened_ts, reason=reason, best=pos.best, worst=pos.worst,
-                        version=STRATEGY_VERSION, position_id=pos.id,
+                        version=getattr(pos, "version", STRATEGY_VERSION), position_id=pos.id,
                         concurrent_at_entry=getattr(pos, "concurrent", False), **diag)
         key = (pos.book, pos.ticker)
         self.session[key] = self.session.get(key, 0.0) + net
@@ -478,6 +481,7 @@ class Engine:
                 opened_t = (d.get("decided_t") or 0.0) + (d.get("fill_delay") or 0.0)
             self.positions[pid] = Position(pid, "manual" if manual else book, ticker, side, price, qty, opened_t, t_,
                                            policy, manual=manual)
+            self.positions[pid].version = d.get("version", LEGACY_VERSION)
             restored.append(pid)
         with self.ledger.lock:
             for book, ticker, net in self.ledger.db.execute(
@@ -505,11 +509,13 @@ class Engine:
             t_sig = json.loads(detail or "{}").get("t")
             if sid not in scored:
                 self.ledger.add(ts, "SIGNAL_OUTCOME", book, ticker, side, 1, price, signal_id=sid, spike=None,
-                                reason="UNSCORED: 120 s window interrupted by a restart")
+                                reason="UNSCORED: 120 s window interrupted by a restart",
+                                version=json.loads(detail or "{}").get("version", LEGACY_VERSION))
                 interrupted_spike += 1
             if t_sig is not None and (book, ticker, round(t_sig, 3)) not in resolved:
                 self.ledger.add(ts, "PAPER_MISSED", book, ticker, side, 1, None, decided_t=t_sig,
-                                reason="restart before a fill (pending entry void)")
+                                reason="restart before a fill (pending entry void)",
+                                version=json.loads(detail or "{}").get("version", LEGACY_VERSION))
                 interrupted_fill += 1
         self.ledger.add(ts, "RESTART", "system", restored_positions=restored, unscored_signals=interrupted_spike,
                         voided_pending_entries=interrupted_fill,
@@ -523,6 +529,7 @@ class Engine:
                 net = pos.qty * ((1.0 if won else 0.0) - pos.entry) - sc.fee(pos.entry, pos.qty)
                 self.ledger.add(ts, "PAPER_SETTLED", pos.book, pos.ticker, pos.side, pos.qty, 1.0 if won else 0.0, 0.0,
                                 net, entry=pos.entry, position_id=pos.id, hold_s=ts - pos.opened_ts,
+                                version=getattr(pos, "version", STRATEGY_VERSION),
                                 reason=("held to settlement (policy)" if pos.exit_policy[0] == "settle"
                                         else "no executable exit before close; settled"))
                 self.positions.pop(pos.id, None)
@@ -619,6 +626,8 @@ def performance(ledger):
     out = {}
     rows = [r for r in rows if (r[1], r[4]) not in excluded]
     for kind, book, net, detail, _ in rows:
+        ver = json.loads(detail or "{}").get("version", LEGACY_VERSION) if book != "manual" else STRATEGY_VERSION
+        book = book if ver == STRATEGY_VERSION else f"{book} [old {ver}]"
         b = out.setdefault(book, {"signals": 0, "spike_scored": 0, "spikes": 0, "filled": 0, "missed": 0,
                                   "closed": 0, "wins": 0, "net": 0.0,
                                   "win_sum": 0.0, "loss_sum": 0.0, "hold_sum": 0.0, "dips": 0, "dip_recovered": 0,
@@ -688,7 +697,7 @@ def performance(ledger):
         b["spike_accuracy"] = b["spikes"] / b["spike_scored"] if b.get("spike_scored") else None
         for k in ("win_sum", "loss_sum", "hold_sum", "cum", "peak", "_streak"):
             b.pop(k, None)
-    rule = [v for k, v in out.items() if k != "S0_CONTROL"]
+    rule = [v for k, v in out.items() if k != "S0_CONTROL" and "[old " not in k and k != "manual"]
     tot_c = sum(v["closed"] for v in rule)
     overall = {"completed": tot_c, "net": round(sum(v["net"] for v in rule), 4),
                "win_rate": (sum(v["wins"] for v in rule) / tot_c) if tot_c else None}

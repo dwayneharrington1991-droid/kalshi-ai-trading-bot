@@ -1,0 +1,58 @@
+# Smart Scalp — status checkpoint
+
+Branch `fix/opening-selection-learning` (pushed). Updated 2026-11-30 (UTC). Paper / shadow only; manual trading only.
+
+## What is running (Oracle)
+
+| component | state | version |
+|---|---|---|
+| Production 8768 (predictions, scoreboard, Telegram) | unchanged, HEALTHY | build `363a4af`, model `b50b9dc30f6d664c`, threshold 0.55 |
+| Telegram opening + minute-6 alerts | unchanged, delivering (SENT) | alert service untouched |
+| `kalshi-smart-scalp` (paper, port 8770, localhost) | active | see "Installed scalp commit" below |
+| Tailscale serve (tailnet only, no Funnel) | `/` -> 8768, `/scalp` -> 8770 | added `/scalp` 2026-11-30 00:05Z |
+| FRONTIER1-P (late-market accuracy, prospective) | daily 00:40Z, resumable extractor | spec sha 25ac3608… unchanged |
+| FLIP1 | daily 00:20Z | unchanged |
+
+Dashboards (tailnet only; the iPad/phone must have the Tailscale app connected to this tailnet):
+- original: https://kalshi-8768.tail9749be.ts.net/
+- Smart Scalp: https://kalshi-8768.tail9749be.ts.net/scalp
+
+## Research results (exact, not estimates)
+
+- SCALP1 (registered 2026-11-29 23:17Z, amendments A/B before any result): 1321 markets; dev 792 / TEST 529.
+  Development selection frozen (`research_artifacts/scalp1/selection_dev.json`, sha256 19cd3361…).
+  One-time TEST: **no strategy supported** — every scalp selection net negative after costs (S0 -3.5c, S1 -5.2c,
+  S2 -1.2c, S3 -4.8c, S4 -2.8c per trade). TEST markets are spent and never reused.
+- SCALP1 describe (model-free): 30-90c contracts reach +5c net within 120 s ~51-57% of the time, but +5c before
+  -10c only 33-43% (breakeven ~67%); <10c contracts rarely move +5c; after a -5c dip, mid-priced contracts get
+  back to breakeven within the window 70-83% of the time.
+- SCALP2 (development markets only, 528 train / 264 validation): fees (~2.7-3.3c per round trip) are the largest
+  cost; spreads ~0.6c; fills are adversely selected (2 s latency fills you mostly when price moves against you;
+  opportunities fill 35-42% vs 61-67% otherwise; filled opportunities net +6.5-7.1c). Target-hit model AUC
+  0.65-0.73, top-decile hit rate ~2x base, but top-decile net -3.5 to -4.5c: **no tradeable candidate**.
+- Final-5 (minute 10, FRONTIER1 holdout 504 markets): Kalshi mid 84.4% accuracy at 94% coverage, Brier 0.129;
+  a dev-fitted blend of Kalshi + fair value + engine did not beat Kalshi (Brier 0.1312 vs 0.1290). The outlook uses
+  the Kalshi mid and always says NO TRADE (no edge).
+
+## Rejected strategies (do not reuse SCALP1 TEST for tuning)
+
+S0_ALL, S1_DV_EDGE, S2_MOMENTUM_LAG, S3_CHEAP_REVERSAL, S4_ENGINE_EDGE — scalp and hold-to-settle selections.
+They continue unchanged in the paper service as the registered prospective run.
+
+## Install / rollback
+
+- Install paper service from a CI-green commit: `bash ~/dual-ai-alerts/ops/install_smart_scalp.sh <40-char sha>`
+  (refuses unless disk >= 10 GB, memory >= 1 GB, 8768 HEALTHY; backs up the previous code dir to
+  `scalp_code.prev-<ts>`; ledger kept).
+- Rollback: `sudo systemctl stop kalshi-smart-scalp; mv ~/dual-ai-alerts/scalp_code ~/dual-ai-alerts/scalp_code.bad-<ts>;
+  mv ~/dual-ai-alerts/scalp_code.prev-<ts> ~/dual-ai-alerts/scalp_code; sudo systemctl start kalshi-smart-scalp`.
+- Disable entirely: `sudo systemctl disable --now kalshi-smart-scalp` and `tailscale serve --set-path /scalp off`.
+- 8768 deploys: guarded `deploy/windows/Deploy-Preview8768.ps1`; `13a043b` (storage fix + panels) was rolled back by
+  the postflight CPU gate on a sample-timing artifact (same-build variance shown); not retried; gate unchanged.
+
+## Next priorities
+
+1. Prospective paper results of the frozen books (needs hundreds of markets before any conclusion).
+2. Fill model / entry timing: the measured loss mechanism is adverse selection at 2 s latency plus fees; candidate
+   directions are resting (maker) limit entries in research only, larger targets, fewer trades.
+3. 8768: decide how to handle the CPU-gate sampling artifact (owner decision; gate not modified).

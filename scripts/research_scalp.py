@@ -162,7 +162,7 @@ STOPS = (0.05, 0.10, 0.20)
 
 def fresh(r):
     qa = r["quote_age"]
-    return qa is not None and -0.5 <= qa <= MAX_QUOTE_AGE_S
+    return num(qa, 0, MAX_QUOTE_AGE_S) is not None
 
 
 def last_at_or_before(times, t):
@@ -255,13 +255,18 @@ def settle_net(outcome, side, entry, fm, qty=1):
     return qty * ((1.0 if won else 0.0) - entry) - fee(entry, qty, fm)
 
 
+def observed_ref(r, delay=0):
+    age = num(r["ref_age"], 0, 5)
+    return num(r["ref"], 1) if age is not None and age + delay <= 5 else None
+
+
 def basis_and_sigma(rows, times, d):
     """Causal context at decision d: basis (strike - Coinbase reference at the open, the official index anchor),
     $/sqrt(s) volatility from 10-s reference changes over the previous 300 s (observed refs only)."""
     # The anchor must be observed by the decision AND near the open (<= 30 s): a feed that starts mid-market has no
     # valid anchor for that market (strike - reference minutes later is not the official index offset).
-    first = next((r for r in rows[:30] if r["t"] <= min(d, BASIS_MAX_T_S) and r["ref"] is not None
-                  and r["strike"] is not None and r["ref_age"] is not None and r["ref_age"] <= 5), None)
+    first = next((r for r in rows[:30] if r["t"] <= min(d, BASIS_MAX_T_S)
+                  and observed_ref(r) is not None and r["strike"] is not None), None)
     basis = None if first is None else first["strike"] - first["ref"]
     i = last_at_or_before(times, d)
     pts, last = [], None
@@ -269,11 +274,12 @@ def basis_and_sigma(rows, times, d):
         r = rows[j]
         if times[j] < d - 300:
             break
-        if r["ref"] is None or r["ref_age"] is None or r["ref_age"] > 5:
+        ref = observed_ref(r)
+        if ref is None:
             continue
         if last is None or last[0] - times[j] >= PATH_STEP_S:
-            pts.append((times[j], r["ref"]))
-            last = (times[j], r["ref"])
+            last = (times[j], ref)
+            pts.append(last)
     diffs = [(a[1] - b[1]) ** 2 / (a[0] - b[0]) for a, b in zip(pts, pts[1:]) if 0 < a[0] - b[0] <= 20]
     sigma = math.sqrt(sum(diffs) / len(diffs)) if len(diffs) >= 10 else None
     return basis, sigma
@@ -282,11 +288,11 @@ def basis_and_sigma(rows, times, d):
 def ref_change(rows, times, d, lookback):
     i = last_at_or_before(times, d)
     j = last_at_or_before(times, d - lookback)
-    if i < 0 or j < 0 or rows[i]["ref"] is None or rows[j]["ref"] is None or d - times[j] > lookback + 5:
+    if i < 0 or j < 0:
         return None
-    if rows[i]["ref_age"] is None or rows[i]["ref_age"] > 5:
-        return None
-    return rows[i]["ref"] - rows[j]["ref"]
+    current = observed_ref(rows[i], d - times[i])
+    previous = observed_ref(rows[j], d - lookback - times[j])
+    return current - previous if current is not None and previous is not None else None
 
 
 def mid(r, side):
@@ -296,6 +302,8 @@ def mid(r, side):
 
 def decision_features(m, rows, times, d, side):
     i = last_at_or_before(times, d)
+    if i < 0:
+        return None
     r = rows[i]
     sgn = 1 if side == "UP" else -1
     basis, sigma = basis_and_sigma(rows, times, d)
@@ -303,8 +311,9 @@ def decision_features(m, rows, times, d, side):
     ask, bid = r[SIDES[side][0]], r[SIDES[side][2]]
     f = {"elapsed": d, "ask": ask, "bid": bid, "spread": None if ask is None or bid is None else ask - bid,
          "quote_age": r["quote_age"], "sigma": sigma}
-    if basis is not None and r["ref"] is not None and r["strike"] is not None and sigma and tau > 60:
-        z = (r["ref"] + basis - r["strike"]) / math.sqrt(sigma ** 2 * (tau - 60 + 20) + 9.0)
+    reference = observed_ref(r, d - times[i])
+    if basis is not None and reference is not None and r["strike"] is not None and sigma and tau > 60:
+        z = (reference + basis - r["strike"]) / math.sqrt(sigma ** 2 * (tau - 60 + 20) + 9.0)
         fair_up = 0.5 * (1 + math.erf(z / math.sqrt(2)))
         f["fair"] = fair_up if side == "UP" else 1 - fair_up
         f["z"] = sgn * z

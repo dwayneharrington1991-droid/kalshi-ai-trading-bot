@@ -62,15 +62,19 @@ def position_alert(market, side, entry, qty, bid, bid_size, action, reason, targ
 
 
 def final5_alert(market, forecast, probability, distance_usd, up_bid, up_ask, down_bid, down_ask, agreement,
-                 data_age_s, validation, net_edge=None):
+                 data_age_s, validation, net_edge=None, *, remaining_s=300):
     trade = "NO TRADE" if net_edge is None or net_edge <= 0 or not validated(validation) else \
         f"EDGE {money(net_edge)} per contract after fees"
+    estimate = "calibrated" if validated(validation) else "unvalidated"
+    distance = "—" if distance_usd is None else f"{distance_usd:+,.0f} USD"
+    age = "—" if data_age_s is None else f"{data_age_s:.1f} s"
+    remaining_s = max(0, int(remaining_s))
     return "\n".join([
         "BTC FINAL 5-MINUTE OUTLOOK", f"MARKET: {market}",
-        f"Official settlement forecast: {forecast}" + ("" if probability is None else f" ({probability:.0%} calibrated)"),
-        f"Strike distance: {'+' if distance_usd >= 0 else '-'}${abs(distance_usd):,.0f}", "Remaining: 5m 00s",
+        f"Official settlement forecast: {forecast}" + ("" if probability is None else f" ({probability:.0%} {estimate})"),
+        f"Strike distance: {distance}", f"Remaining: {remaining_s // 60}m {remaining_s % 60:02d}s",
         f"Kalshi UP {cents(up_bid)}/{cents(up_ask)} · DOWN {cents(down_bid)}/{cents(down_ask)} (bid/ask)",
-        f"Models: {agreement}", f"Data age: {data_age_s:.1f} s",
+        f"Models: {agreement}", f"Data age: {age}",
         f"Validation: {validation.get('label', 'NOT VALIDATED') if isinstance(validation, dict) else 'NOT VALIDATED'}",
         f"Trade: {trade}", "This outlook is not a buy recommendation.",
     ])

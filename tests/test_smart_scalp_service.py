@@ -173,19 +173,126 @@ def test_exit_records_decision_bid_and_net(tmp_path, monkeypatch):
 
 def test_performance_reports_target_hit_rate_and_entry_bands(tmp_path):
     e = engine(tmp_path)
-    e.ledger.add(OPEN, "PAPER_EXIT", "S2_MOMENTUM_LAG", "M", net=0.05, entry=0.20, reason="target reached")
-    e.ledger.add(OPEN, "PAPER_EXIT", "S2_MOMENTUM_LAG", "M", net=-0.10, entry=0.55, reason="risk limit")
+    e.ledger.add(OPEN, "PAPER_EXIT", "S2_MOMENTUM_LAG", "M", net=0.05, entry=0.20, reason="target reached", target_net=.05)
+    e.ledger.add(OPEN, "PAPER_EXIT", "S2_MOMENTUM_LAG", "M", net=-0.10, entry=0.55, reason="risk limit", target_net=.05)
     b = ss.performance(e.ledger)["books"]["S2_MOMENTUM_LAG"]          # a book whose policy has a target
     assert b["target_hit_rate"] == 0.5 and b["exit_reasons"] == {"target reached": 1, "risk limit": 1}
     assert b["by_entry_band"]["10-30c"] == {"closed": 1, "wins": 1, "net": 0.05}
     assert b["by_entry_band"]["50-70c"]["wins"] == 0
 
 
+def test_performance_uses_each_books_policy_and_chronological_drawdown(tmp_path):
+    e = engine(tmp_path)
+    for book in ("S2_MOMENTUM_LAG", "S2_MOMENTUM_LAG_SETTLE"):
+        target = .05 if book == "S2_MOMENTUM_LAG" else None
+        e.ledger.add(OPEN + 4, "PAPER_EXIT", book, net=.04, reason="target reached", target_net=target)
+        e.ledger.add(OPEN + 3, "PAPER_EXIT", book, net=-.04, target_net=target)
+        e.ledger.add(OPEN + 1, "PAPER_EXIT", book, net=.05, target_net=target)
+        e.ledger.add(OPEN + 2, "PAPER_EXIT", book, net=-.04, target_net=target)
+    books = ss.performance(e.ledger)["books"]
+    assert books["S2_MOMENTUM_LAG"]["target_hit_rate"] == .25
+    assert books["S2_MOMENTUM_LAG_SETTLE"]["target_hit_rate"] is None
+    assert books["S2_MOMENTUM_LAG"]["max_dd"] == pytest.approx(-.08)
+
+
+def test_target_hit_rate_uses_executed_net_and_excludes_missing_policies(tmp_path):
+    e = engine(tmp_path)
+    book = "S2_MOMENTUM_LAG"
+    e.ledger.add(OPEN + 1, "PAPER_EXIT", book, net=.03, reason="target reached", target_net=.05)
+    e.ledger.add(OPEN + 2, "PAPER_EXIT", book, net=.20, reason="target reached")
+    perf = ss.performance(e.ledger)["books"][book]
+    assert perf["target_hit_rate"] == 0.0
+    assert perf["target_hit_sample"] == 1
+
+
+def test_no_spike_is_counted_after_its_deadline(tmp_path):
+    e = engine(tmp_path)
+    e.spike_watch.append(["S1_DV_EDGE", e.market["ticker"], "UP", .50, 100, -ss.math.inf, 1])
+    feed(e, 222, 222, lambda t: .80, lambda t: 100100)
+    out = json.loads(kinds(e, "SIGNAL_OUTCOME")[0][4])
+    assert out["spike"] is False and out["best_net"] is None
+
+
+def test_market_orders_do_not_reuse_pre_latency_or_insufficient_depth_quotes(tmp_path):
+    e = engine(tmp_path)
+    pending = ("S1_DV_EDGE", "UP", 100, .55, 1)
+    e.pending_entries.append(pending)
+    e.add_row(OPEN + 100, quote(.48, .50), 100000, OPEN + 99)
+    e.step(OPEN + 102)
+    assert not kinds(e, "PAPER_FILL")
+    assert pending in e.pending_entries
+    e.add_row(OPEN + 103, quote(.48, .50, size=.5), 100000, OPEN + 102)
+    e.step(OPEN + 103)
+    assert not kinds(e, "PAPER_FILL") and kinds(e, "PAPER_MISSED")
+    assert pending not in e.pending_entries
+
+
+def test_pending_exit_cannot_use_pre_latency_quote_or_trade_at_close(tmp_path):
+    e = engine(tmp_path)
+    pos = ss.Position(90, "S1_DV_EDGE", e.market["ticker"], "UP", .50, 1,
+                      110, OPEN + 110, ("grid", .05, .10, 240))
+    pos.pending_exit = (118, "target reached", .80, .26)
+    e.positions[pos.id] = pos
+    e.add_row(OPEN + 118, quote(.80, .82), 100100, OPEN + 117)
+    e.step(OPEN + 120)
+    assert pos.id in e.positions and not kinds(e, "PAPER_EXIT")
+    e.step(OPEN + 900)
+    assert pos.id in e.positions and not kinds(e, "PAPER_EXIT")
+
+
+def test_restart_restores_current_market_cooldown_and_realized_loss(tmp_path):
+    e = engine(tmp_path)
+    ticker, book = e.market["ticker"], "S2_MOMENTUM_LAG"
+    e.ledger.add(OPEN + 530, "PAPER_SIGNAL", book, ticker, "UP", 1, .52, t=530)
+    e.ledger.add(OPEN + 532, "PAPER_FILL", book, ticker, "UP", 1, .52, .02, decided_t=530, fill_delay=2)
+    e.ledger.add(OPEN + 546, "PAPER_EXIT", book, ticker, "UP", 1, .15, .01, -.40)
+    restarted = ss.Engine(e.ledger)
+    assert restarted.restore(OPEN + 550) == []
+    restarted.new_market(e.market, OPEN + 550)
+    assert restarted.last_entry[(book, ticker)] == 530
+    assert restarted.session[(book, ticker)] == pytest.approx(-.40)
+
+
+def test_final5_cannot_reconstruct_near_settlement_or_duplicate_after_restart(tmp_path):
+    e = engine(tmp_path)
+    feed(e, 870, 872, lambda t: .95, lambda t: 100100)
+    assert not e.ledger.db.execute("SELECT * FROM final5").fetchall()
+    e = engine(tmp_path)
+    feed(e, 600, 600, lambda t: .80, lambda t: 100100)
+    e2 = ss.Engine(e.ledger)
+    e2.new_market(e.market, OPEN + 601)
+    feed(e2, 602, 602, lambda t: .10, lambda t: 99900)
+    assert e2.ledger.db.execute("SELECT forecast FROM final5").fetchall() == [("UP",)]
+    assert not e2.previews
+
+
+def test_final5_audit_excludes_legacy_late_rows_and_never_implies_perfect_brier(tmp_path):
+    e = engine(tmp_path)
+    e.ledger.db.executemany(
+        "INSERT INTO final5(ticker,ts,p_up_kalshi,forecast,outcome,detail) VALUES(?,?,?,?,?,?)",
+        [("late", OPEN + 870, .97, "UP", "UP", '{"t": 870}'),
+         ("fallback", OPEN + 600, None, "UP", "UP", '{"t": 600}'),
+         ("invalid", OPEN + 600, 1.1, "UP", "UP", '{"t": 600}')],
+    )
+    result = ss.performance(e.ledger)["final5"]
+    assert result["scored_markets"] == 2 and result["excluded_timing"] == 1
+    assert result["calls"] == 0 and result["brier_sample"] == 0 and result["brier_kalshi"] is None
+
+
+def test_parse_book_rejects_crossed_and_malformed_levels():
+    book = {"orderbook_fp": {"yes_dollars": [[.45, 5], [.77, 0], "malformed", ["NaN", 50]],
+                             "no_dollars": [[.51, 5], [.90, "Infinity"]]}}
+    row = ss.parse_book(book)
+    assert row["ub"] == .45 and row["ua"] == .49
+    crossed = ss.parse_book({"orderbook": {"yes": [[60, 3]], "no": [[70, 3]]}})
+    assert all(crossed[key] is None for key in ss.sc.QUOTE_COLS)
+
+
 def test_final5_down_call_shows_probability_of_down(tmp_path):
     e = engine(tmp_path)
     feed(e, 590, 610, lambda t: 0.10, lambda t: 99800 + (t % 20) * 3)
     txt = next(p["text"] for p in e.previews if "FINAL 5-MINUTE" in p["text"])
-    assert "Official settlement forecast: DOWN (89% calibrated)" in txt     # 1 - mid(0.10, 0.12)
+    assert "Official settlement forecast: DOWN (89% unvalidated)" in txt  # 1 - mid(0.10, 0.12)
 
 
 def test_frozen_books_match_the_development_selection():

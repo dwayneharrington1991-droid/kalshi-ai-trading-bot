@@ -84,7 +84,7 @@ class Market:
         self._fcache = {}
 
     def features_at(self, t, side):
-        key = (round(t), side)
+        key = (t, side)
         if key not in self._fcache:
             self._fcache[key] = sc.decision_features(self.m, self.rows, self.times, t, side)
         return self._fcache[key]

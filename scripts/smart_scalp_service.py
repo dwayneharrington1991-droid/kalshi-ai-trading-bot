@@ -14,6 +14,7 @@ States: SYSTEM INACTIVE (feeds failing), INSUFFICIENT DATA (no strike/basis/vola
 NO TRADE (data fine, no rule fires), BUY UP NOW / BUY DOWN NOW (paper signal), WAIT (cooldown / position cap).
 """
 import http.client
+import hashlib
 import json
 import math
 import os
@@ -26,6 +27,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
+from uuid import UUID
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import research_scalp as sc  # noqa: E402
@@ -88,7 +90,6 @@ TP_LABEL_VERSION = "executed-net-within-horizon-v2"
 
 def load_tp_model(path=TP_MODEL_PATH):
     """Frozen SCALP2 logistic target-hit models (TRAIN-only fit). Returns (models, sha256) or (None, None)."""
-    import hashlib
     try:
         raw = Path(path).read_bytes()
         digest = hashlib.sha256(raw).hexdigest()
@@ -337,8 +338,10 @@ class Engine:
                 for h in TP_HORIZONS:
                     mdl = self.tp_model["models"][h]
                     ps[h] = round(tp_predict(mdl, [d.get(name) for name in mdl["features"]]), 5)
+                feature_names = self.tp_model["models"][TP_HORIZONS[0]]["features"]
                 pid = self.ledger.add(ts, "TARGET_PREDICTION", "SCALP2P", m["ticker"], side, 1, f["ask"],
                                       grid_t=k * TP_GRID_S, t=t, p=ps, model_sha256=self.tp_sha,
+                                      missing_features=[name for name in feature_names if sc.num(d.get(name)) is None],
                                       label_version=TP_LABEL_VERSION,
                                       execution_version=EXECUTION_VERSION)
                 self.tp_watch.append({"id": pid, "ticker": m["ticker"], "side": side, "ask": f["ask"], "t": t,
@@ -558,6 +561,7 @@ class Engine:
                         + f"\n[PAPER {book}: would say BUY {side} NOW at {round(f['ask'] * 100)}¢]")
                     status = f"BUY {side} NOW"
                     out["signal_book"] = book
+                    out["signal_expires_at"] = iso(ts + SIGNAL_EXPIRY_S)
             out["books"][book] = bstate
             if book in SIGNAL_BOOKS and bstate == "WAIT" and status == "NO TRADE":
                 status = "WAIT"
@@ -809,7 +813,32 @@ class Engine:
                         text=text)
 
     # ---------------------------------------------------------------- manual positions
+    def manual_confirmation(self, kind, data):
+        token = data.get("confirmation_id")
+        if token is None:
+            return {}, None
+        if not isinstance(token, str) or len(token) != 36:
+            raise ValueError("confirmation_id must be a UUID")
+        try:
+            token = str(UUID(token))
+        except ValueError:
+            raise ValueError("confirmation_id must be a UUID") from None
+        payload = {key: value for key, value in data.items() if key != "confirmation_id"}
+        fingerprint = hashlib.sha256(json.dumps(payload, sort_keys=True, allow_nan=False).encode()).hexdigest()
+        with self.ledger.lock:
+            row = self.ledger.db.execute(
+                "SELECT id,net,detail FROM events WHERE kind=? AND "
+                "CASE WHEN json_valid(detail) THEN json_extract(detail,'$.confirmation_id') END=? ORDER BY id LIMIT 1",
+                (kind, token),
+            ).fetchone()
+        if row is not None and json.loads(row[2]).get("confirmation_fingerprint") != fingerprint:
+            raise ValueError("confirmation_id already used for a different fill")
+        return {"confirmation_id": token, "confirmation_fingerprint": fingerprint}, row
+
     def manual_buy(self, data, ts):
+        confirmation, recorded = self.manual_confirmation("MANUAL_BUY_CONFIRMED", data)
+        if recorded is not None:
+            return recorded[0]
         side = data.get("side")
         price, qty = data.get("price"), data.get("qty")
         if side not in ("UP", "DOWN") or type(price) not in (int, float) or not 0 < price < 1 \
@@ -846,13 +875,16 @@ class Engine:
         pid = self.ledger.add(ts, "MANUAL_BUY_CONFIRMED", "manual", ticker, side, qty, price, sc.fee(price, qty),
                               note="recorded from your confirmation; no order was placed by this system",
                               risk_limit=stop, target=target, opened_t=filled_at - self.market["opens"],
-                              filled_at=iso(filled_at), recorded_at=iso(ts))
+                              filled_at=iso(filled_at), recorded_at=iso(ts), **confirmation)
         t = filled_at - self.market["opens"]
         self.positions[pid] = Position(pid, "manual", ticker, side, float(price), float(qty), t, filled_at,
                                        ("grid", target, stop, 900), manual=True)
         return pid
 
     def manual_sell(self, data, ts):
+        confirmation, recorded = self.manual_confirmation("MANUAL_SELL_CONFIRMED", data)
+        if recorded is not None:
+            return recorded[1]
         pid, price = data.get("id"), data.get("price")
         pos = self.positions.get(pid)
         if (pos is None or not pos.manual or ts < pos.opened_ts
@@ -861,7 +893,7 @@ class Engine:
         net = sc.exit_net(price, pos.entry, 1.0, pos.qty)
         self.ledger.add(ts, "MANUAL_SELL_CONFIRMED", "manual", pos.ticker, pos.side, pos.qty, price,
                         sc.fee(price, pos.qty), net, entry=pos.entry, actual_filled=True, position_id=pid,
-                        hold_s=ts - pos.opened_ts)
+                        hold_s=ts - pos.opened_ts, **confirmation)
         self.positions.pop(pid, None)
         return net
 
@@ -1131,6 +1163,8 @@ def serve(engine, ledger):
                 if not 0 < n <= 4096:
                     raise ValueError("bad size")
                 data = json.loads(self.rfile.read(n))
+                if not isinstance(data, dict):
+                    raise ValueError("manual confirmation must be a JSON object")
                 with engine.lock:
                     if path.endswith("/api/manual/buy"):
                         res = {"recorded": True, "id": engine.manual_buy(data, now_ts()), "order_placed": False}

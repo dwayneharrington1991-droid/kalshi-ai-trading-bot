@@ -46,14 +46,45 @@ button{background:#1a2c40;cursor:pointer;max-width:none}#msg{font-size:13px;colo
 const base=location.pathname.replace(/\/$/,'');const $=id=>document.getElementById(id);
 const c=p=>p==null?'—':Math.round(p*100)+'¢';const m=x=>x==null?'—':(x>=0?'+':'-')+'$'+Math.abs(x).toFixed(2);
 async function post(path,body){const r=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
-$('buy').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.target);try{const j=await post('/api/manual/buy',{side:f.get('side'),price:+f.get('price')/100,qty:+f.get('qty'),risk_limit:+f.get('risk')/100,filled_at:f.get('filled_at')||null});$('msg').textContent='Recorded position #'+j.id+' (no order placed).';load()}catch(err){$('msg').textContent='Not recorded: '+err.message}};
-async function sell(id){const p=prompt('Your actual SELL fill price in cents?');if(p==null)return;try{const j=await post('/api/manual/sell',{id:id,price:+p/100});$('msg').textContent='Closed #'+id+' net after fees '+m(j.net_after_fees);load()}catch(err){$('msg').textContent='Not recorded: '+err.message}}
+let activeConfirmation=false, retryConfirmation=null, displayedTicker=null;
+async function confirmFill(path,body,format){
+  if(activeConfirmation)return;
+  activeConfirmation=true;
+  try{
+    const key=JSON.stringify([path,body]);
+    if(retryConfirmation?.key!==key)retryConfirmation={key,id:crypto.randomUUID()};
+    const result=await post(path,{...body,confirmation_id:retryConfirmation.id});
+    retryConfirmation=null;
+    $('msg').textContent=format(result);
+    load();
+  }catch(err){
+    $('msg').textContent='Confirmation could not be verified. Retry with the same details. '+err.message;
+  }finally{activeConfirmation=false}
+}
+$('buy').onsubmit=e=>{
+  e.preventDefault();
+  if(!displayedTicker){$('msg').textContent='Wait for a current market before confirming a fill.';return}
+  const f=new FormData(e.target);
+  confirmFill('/api/manual/buy',{ticker:displayedTicker,side:f.get('side'),price:+f.get('price')/100,
+    qty:+f.get('qty'),risk_limit:+f.get('risk')/100,filled_at:f.get('filled_at')||null},
+    j=>'Recorded position #'+j.id+' (no order placed).');
+};
+function sell(id){
+  if(activeConfirmation)return;
+  const price=prompt('Your actual SELL fill price in cents?');
+  if(price==null||!price.trim())return;
+  confirmFill('/api/manual/sell',{id,price:Number(price)/100},
+    j=>'Closed #'+id+' net after modeled fees '+m(j.net_after_fees));
+}
 window.sell=sell;
-async function load(){let s;try{s=await (await fetch(base+'/api/status',{cache:'no-store'})).json()}catch(e){$('action').textContent='SYSTEM INACTIVE';$('action').className='dead';return}
+async function load(){let s;try{s=await (await fetch(base+'/api/status',{cache:'no-store'})).json()}catch(e){s={status:'SYSTEM INACTIVE'}}
 const snapshotAge=(Date.now()-Date.parse(s.generated_at))/1000;
-const st=!Number.isFinite(snapshotAge)||snapshotAge>15?'SYSTEM INACTIVE':s.status;
+let st=!Number.isFinite(snapshotAge)||snapshotAge>15?'SYSTEM INACTIVE':(s.status||'SYSTEM INACTIVE');
 const k=st==='SYSTEM INACTIVE'?{}:(s.market||{});
 const age=(Date.now()-Date.parse(k.quote_received_at))/1000;
+displayedTicker=k.ticker||null;
+const expires=Date.parse(k.signal_expires_at);
+if(st.startsWith('BUY')&&(!Number.isFinite(expires)||Date.now()>=expires))st='WAIT';
 $('action').textContent=st;$('action').className=st.includes('UP')?'up':st.includes('DOWN')?'down':st.includes('INACTIVE')?'dead':'wait';
 $('why').textContent=st==='NO TRADE'?'Monitoring is live; no rule fires right now.':st==='INSUFFICIENT DATA'?'Waiting for strike, volatility or fresh quotes.':st==='WAIT'?'Cooldown or position cap.':st.includes('BUY')?'Paper signal only — not validated for real money.':'Waiting for fresh feed data.';
 $('market').textContent=k.ticker||'—';const q=k.quote||{};$('upq').textContent=c(q.ub)+' / '+c(q.ua);$('dnq').textContent=c(q.db)+' / '+c(q.da);

@@ -122,6 +122,21 @@ def test_manual_buy_validation(tmp_path):
         e.manual_buy({"side": "UP", "price": .5, "qty": 1}, OPEN + 900)
 
 
+def test_manual_confirmation_retries_are_idempotent_across_restart(tmp_path):
+    e = engine(tmp_path)
+    buy = {"side": "DOWN", "qty": 1, "price": .5, "confirmation_id": "9cce549f-07c6-4d17-8284-2c0cf78d9df8"}
+    pid = e.manual_buy(buy, OPEN + 30)
+    restored = ss.Engine(e.ledger)
+    restored.restore(OPEN + 31)
+    assert restored.manual_buy(buy, OPEN + 31) == pid
+    with pytest.raises(ValueError, match="different fill"):
+        restored.manual_buy({**buy, "qty": 2}, OPEN + 31)
+    sell = {"id":pid, "price":.6, "confirmation_id":"8d3e2f41-0296-4833-a45a-340cb7917a2a"}
+    net = restored.manual_sell(sell, OPEN + 32)
+    assert restored.manual_sell(sell, OPEN + 33) == net
+    assert len(kinds(e, "MANUAL_BUY_CONFIRMED")) == len(kinds(e, "MANUAL_SELL_CONFIRMED")) == 1
+
+
 def test_loopback_api_preserves_executable_quotes_and_only_records_manual_fills(tmp_path, monkeypatch):
     e = engine(tmp_path)
     e.state["market"] = feed(e, 0, 110, lambda t: .48, lambda t: 100000 + t % 20)[-1]

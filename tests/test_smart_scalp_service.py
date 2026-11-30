@@ -173,3 +173,10 @@ def test_performance_reports_target_hit_rate_and_entry_bands(tmp_path):
     assert b["target_hit_rate"] == 0.5 and b["exit_reasons"] == {"target reached": 1, "risk limit": 1}
     assert b["by_entry_band"]["10-30c"] == {"closed": 1, "wins": 1, "net": 0.05}
     assert b["by_entry_band"]["50-70c"]["wins"] == 0
+
+
+def test_final5_down_call_shows_probability_of_down(tmp_path):
+    e = engine(tmp_path)
+    feed(e, 590, 610, lambda t: 0.10, lambda t: 99800 + (t % 20) * 3)
+    txt = next(p["text"] for p in e.previews if "FINAL 5-MINUTE" in p["text"])
+    assert "Official settlement forecast: DOWN (89% calibrated)" in txt     # 1 - mid(0.10, 0.12)

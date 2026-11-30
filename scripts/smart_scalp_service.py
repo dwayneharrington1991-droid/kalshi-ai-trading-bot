@@ -401,7 +401,8 @@ class Engine:
                                    (m["ticker"], ts, p_k, p_f, forecast, ub, ua, dist, json.dumps({"t": t})))
             self.ledger.db.commit()
         self.final5_done.add(m["ticker"])
-        self.preview(ts, preview.final5_alert(m["ticker"], forecast, p if forecast != "WAIT" else None,
+        p_dir = None if forecast == "WAIT" else (p if forecast == "UP" else 1 - p)   # probability of the call
+        self.preview(ts, preview.final5_alert(m["ticker"], forecast, p_dir,
                                               dist or 0.0, ub, ua, last["db"], last["da"], agree,
                                               last["ref_age"] or 0.0,
                                               {"label": "retrospective holdout only (FRONTIER1 minute 10); "

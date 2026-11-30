@@ -69,10 +69,14 @@ def test_scalp_refresh_recovers_and_clears_stale_quotes(path, expected):
           a=load(); requestPending({ok:true,json:async()=>({...good,market:{
             ...good.market,quote_received_at:new Date(Date.now()-11000).toISOString()}})}); await a;
           const afterStale=byId.upq.textContent;
-          console.log(JSON.stringify({live,quote,failure,afterFailure,afterStale,requestPaths,id:confirmationId()}));
+          a=load(); requestPending({ok:true,json:async()=>({...good,market:{
+            ...good.market,signal_expires_at:new Date(Date.now()-1000).toISOString()}})}); await a;
+          const expired=[byId.action.textContent,byId.why.textContent];
+          console.log(JSON.stringify({live,quote,failure,afterFailure,afterStale,expired,requestPaths,id:confirmationId()}));
         })().catch(e=>{console.error(e);process.exitCode=1});
     """)
-    assert result["requestPaths"] == [expected] * 3
+    assert result["requestPaths"] == [expected] * 4
     assert (result["live"], result["quote"]) == ("BUY UP NOW", "42¢ / 43¢")
     assert (result["failure"], result["afterFailure"], result["afterStale"]) == ("SYSTEM INACTIVE", "— / —", "— / —")
+    assert result["expired"] == ["WAIT", "Paper signal expired. Waiting for a new signal."]
     assert result["id"] == "09090909-0909-4909-8909-090909090909"

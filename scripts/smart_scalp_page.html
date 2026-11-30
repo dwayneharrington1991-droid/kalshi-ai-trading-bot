@@ -109,9 +109,10 @@ if(st.startsWith('BUY')&&(!Number.isFinite(age)||age>10||age< -2))st='SYSTEM INA
 const k=st==='SYSTEM INACTIVE'||age>10||age< -2?{}:observed;
 displayedTicker=k.ticker||null;
 const expires=Date.parse(k.signal_expires_at);
-if(st.startsWith('BUY')&&(!Number.isFinite(expires)||Date.now()>=expires))st='WAIT';
+const signalExpired=st.startsWith('BUY')&&(!Number.isFinite(expires)||Date.now()>=expires);
+if(signalExpired)st='WAIT';
 $('action').textContent=st;$('action').className=st.includes('UP')?'up':st.includes('DOWN')?'down':st.includes('INACTIVE')?'dead':'wait';
-$('why').textContent=st==='NO TRADE'?'Monitoring is live; no rule fires right now.':st==='INSUFFICIENT DATA'?'Waiting for strike, volatility or fresh quotes.':st==='WAIT'?'Cooldown or position cap.':st.includes('BUY')?'Paper signal only — not validated for real money.':'Waiting for fresh feed data.';
+$('why').textContent=signalExpired?'Paper signal expired. Waiting for a new signal.':st==='NO TRADE'?'Monitoring is live; no rule fires right now.':st==='INSUFFICIENT DATA'?'Waiting for strike, volatility or fresh quotes.':st==='WAIT'?'Cooldown or position cap.':st.includes('BUY')?'Paper signal only — not validated for real money.':'Waiting for fresh feed data.';
 $('market').textContent=k.ticker||'—';const q=k.quote||{};$('upq').textContent=c(q.ub)+' / '+c(q.ua);$('dnq').textContent=c(q.db)+' / '+c(q.da);
 $('left').textContent=k.seconds_left==null?'—':Math.floor(k.seconds_left/60)+'m '+String(k.seconds_left%60).padStart(2,'0')+'s';
 $('dist').textContent=k.btc==null?'—':(k.btc-k.strike>=0?'+':'-')+'$'+Math.abs(k.btc-k.strike).toFixed(0);$('fair').textContent=c(k.fair_up);

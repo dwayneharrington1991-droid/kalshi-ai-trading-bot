@@ -30,6 +30,9 @@ Dashboards (tailnet only; the iPad/phone must have the Tailscale app connected t
   cost; spreads ~0.6c; fills are adversely selected (2 s latency fills you mostly when price moves against you;
   opportunities fill 35-42% vs 61-67% otherwise; filled opportunities net +6.5-7.1c). Target-hit model AUC
   0.65-0.73, top-decile hit rate ~2x base, but top-decile net -3.5 to -4.5c: **no tradeable candidate**.
+- SCALP2-D adaptive HOLD/EXIT (train-fitted continuation model, validation 264 markets, same entries): fixed
+  +5/-10/240 s policy -3.81c/trade vs adaptive -3.77c (difference +0.04c, CI -0.09..+0.17c): exits are not the
+  problem; on dips below -3c the model chose HOLD 62% of the time (4076/6526).
 - Final-5 (minute 10, FRONTIER1 holdout 504 markets): Kalshi mid 84.4% accuracy at 94% coverage, Brier 0.129;
   a dev-fitted blend of Kalshi + fair value + engine did not beat Kalshi (Brier 0.1312 vs 0.1290). The outlook uses
   the Kalshi mid and always says NO TRADE (no edge).

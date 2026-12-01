@@ -74,8 +74,15 @@ STRATEGIES = {
                                  "label": "10-30c side turning; hold to settlement"},
     "S0_CONTROL": {"rule": "S0_CONTROL", "param": None, "exit": ("trail", 0.05, None, 240),
                    "label": "non-AI control: one entry per minute, sides alternating; trailing exit"},
+    # SCALP3-PT (research_artifacts/scalp3/prereg_s1_profit_take.json, registered 2026-11-30T04:35Z): research arms
+    # only. They never notify, never show a BUY preview and are kept out of the overall paper P&L.
+    "S1_PT3": {"rule": "S1_DV_EDGE", "param": 0.12, "exit": ("grid", 0.03, 0.20, 120),
+               "label": "SCALP3-PT arm (research only): S1 entry; first executable +3c net / -20c / 120 s"},
+    "S0_PT3": {"rule": "S0_CONTROL", "param": None, "exit": ("grid", 0.03, 0.20, 120),
+               "label": "SCALP3-PT Kalshi-only comparator: control entries; +3c / -20c / 120 s"},
 }
-SIGNAL_BOOKS = [b for b in STRATEGIES if b != "S0_CONTROL"]
+RESEARCH_BOOKS = ("S1_PT3", "S0_PT3")
+SIGNAL_BOOKS = [b for b in STRATEGIES if b != "S0_CONTROL" and b not in RESEARCH_BOOKS]
 # exit policies of positions opened by earlier builds (their fills did not record the policy)
 LEGACY_VERSION = "provisional-2026-11-29"   # events written before versions were recorded on every kind
 LEGACY_POLICIES = {"provisional-2026-11-29": {"S1_DV_EDGE": ("grid", 0.05, 0.10, 120),
@@ -302,7 +309,7 @@ class Engine:
         if self.outbox is not None:
             try:
                 self.outbox.invalidate_position(pos.ticker, pos.id)
-            except sqlite3.Error as exc:
+            except Exception as exc:  # noqa: BLE001 - like notify(): never raises into the paper loop
                 self.errors = (self.errors + [f"position notice cleanup unavailable: {type(exc).__name__}"])[-5:]
 
     # ---------------------------------------------------------------- feed
@@ -466,10 +473,10 @@ class Engine:
     def fires(self, name, f, t):
         if f is None or f.get("ask") is None:
             return False
-        p = STRATEGIES[name]["param"]
+        book, p = name, STRATEGIES[name]["param"]
         name = STRATEGIES[name]["rule"]
-        if name == "S0_CONTROL":
-            return int(t // 60) != int(self.last_entry.get((name, self.market["ticker"]), -999) // 60)
+        if name == "S0_CONTROL":   # cadence per book, so every control-rule book takes its own one entry per minute
+            return int(t // 60) != int(self.last_entry.get((book, self.market["ticker"]), -999) // 60)
         if name == "S1_DV_EDGE":
             return f["edge"] is not None and f["edge"] >= p
         if name == "S2_MOMENTUM_LAG":
@@ -580,7 +587,7 @@ class Engine:
                     continue
                 if self.fires(book, f, t):
                     # the non-AI control alternates sides by minute (unbiased baseline), others take the stronger side
-                    s = ((1.0 if (side == "UP") == (int(t // 60) % 2 == 0) else 0.0) if book == "S0_CONTROL"
+                    s = ((1.0 if (side == "UP") == (int(t // 60) % 2 == 0) else 0.0) if STRATEGIES[book]["rule"] == "S0_CONTROL"
                          else sc_score(STRATEGIES[book]["rule"], f))
                     cands.append((s, side, f))
             bstate = "NO TRADE" if cands == [] else "SIGNAL"
@@ -1399,7 +1406,7 @@ def performance(ledger):
         b["spike_accuracy"] = b["spikes"] / b["spike_scored"] if b.get("spike_scored") else None
         for k in ("win_sum", "loss_sum", "hold_sum", "cum", "peak", "_streak"):
             b.pop(k, None)
-    rule = [v for k, v in out.items() if k != "S0_CONTROL" and "[old " not in k and k != "manual"]
+    rule = [v for k, v in out.items() if k in SIGNAL_BOOKS]
     tot_c = sum(v["closed"] for v in rule)
     overall = {"completed": tot_c, "net": round(sum(v["net"] for v in rule), 4),
                "win_rate": (sum(v["wins"] for v in rule) / tot_c) if tot_c else None, "max_dd": round(ov["dd"], 4)}

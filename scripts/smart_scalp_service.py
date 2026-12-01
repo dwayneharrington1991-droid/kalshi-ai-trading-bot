@@ -36,6 +36,7 @@ import research_scalp as sc  # noqa: E402
 import scalp_alert_preview as preview  # noqa: E402
 from scalp_live import LiveScalp  # noqa: E402
 import scalp_notify as notify  # noqa: E402
+from scalp_account import market_close_ts  # noqa: E402
 
 HOME = Path(os.environ.get("SCALP_HOME", str(Path.home() / "dual-ai-alerts" / "scalp")))
 ALERTS = Path.home() / "dual-ai-alerts" / "sent.sqlite3"
@@ -224,6 +225,7 @@ class Ledger:
             " side TEXT, qty REAL, price REAL, fee REAL, net REAL, detail TEXT);"
             "CREATE TABLE IF NOT EXISTS final5(ticker TEXT PRIMARY KEY, ts REAL, p_up_kalshi REAL, p_up_fair REAL,"
             " forecast TEXT, up_bid REAL, up_ask REAL, distance REAL, outcome TEXT, detail TEXT);"
+            "CREATE TABLE IF NOT EXISTS final5_outcome_conflicts(ticker TEXT PRIMARY KEY);"
             "CREATE TRIGGER IF NOT EXISTS events_append_only BEFORE UPDATE ON events BEGIN"
             " SELECT RAISE(ABORT, 'append-only'); END;")
         self.lock = threading.Lock()
@@ -946,7 +948,9 @@ class Engine:
                                    "distance,detail) VALUES(?,?,?,?,?,?,?,?,?)",
                                    (m["ticker"], ts, p_k, p_f, forecast, ub, ua, dist,
                                     json.dumps({"t": t, "execution_version": EXECUTION_VERSION,
-                                                "unavailable_at_cutoff": unavailable})))
+                                                "unavailable_at_cutoff": unavailable,
+                                                "opens_at": m["opens"],
+                                                "quote_received_at": (m["opens"] + last["quote_t"]) if last else None})))
             self.ledger.db.commit()
         self.final5_done.add(m["ticker"])
         if not inserted.rowcount:
@@ -1307,8 +1311,9 @@ def performance(ledger):
         excluded = set()
         for tk, detail in ledger.db.execute("SELECT ticker, detail FROM events WHERE kind='DATA_DEFECT'"):
             excluded |= {(b, tk) for b in json.loads(detail or "{}").get("books", [])}
-        f5 = ledger.db.execute("SELECT forecast, outcome, p_up_kalshi, detail FROM final5 "
-                               "WHERE outcome IN ('UP','DOWN')").fetchall()
+        f5 = ledger.db.execute("SELECT ticker, ts, forecast, outcome, p_up_kalshi, p_up_fair, up_bid, up_ask, "
+                               "detail FROM final5").fetchall()
+        conflicts = {ticker for (ticker,) in ledger.db.execute("SELECT ticker FROM final5_outcome_conflicts")}
         fills = {i: (side, json.loads(d or "{}")) for i, side, d in
                  ledger.db.execute("SELECT id, side, detail FROM events WHERE kind='PAPER_FILL'")}
     out = {}
@@ -1404,21 +1409,7 @@ def performance(ledger):
             b["net_per_trade_vs_control"] = b["net_per_trade"] - ctl["net_per_trade"]
         if name in SIGNAL_BOOKS and b.get("spike_accuracy") is not None and ctl.get("spike_accuracy") is not None:
             b["spike_accuracy_vs_control"] = b["spike_accuracy"] - ctl["spike_accuracy"]
-    eligible = []
-    for forecast, outcome, mid, detail in f5:
-        try:
-            t = json.loads(detail).get("t")
-        except (ValueError, TypeError, AttributeError):
-            continue
-        if sc.num(t, FINAL5_AT_S, FINAL5_AT_S + FINAL5_GRACE_S) is not None:
-            eligible.append((forecast, outcome, sc.num(mid, 0, 1)))
-    # Historical model-only fallbacks have no contemporaneous Kalshi benchmark.
-    calls = [(fc, o) for fc, o, p in eligible if p is not None and fc in ("UP", "DOWN")]
-    scores = [(p - (o == "UP")) ** 2 for _, o, p in eligible if p is not None]
-    out_f5 = {"scored_markets": len(eligible), "excluded_timing": len(f5) - len(eligible), "calls": len(calls),
-              "correct": sum(fc == o for fc, o in calls), "wait": len(eligible) - len(calls),
-              "brier_kalshi": sum(scores) / len(scores) if scores else None, "brier_sample": len(scores)}
-    out_f5["accuracy"] = out_f5["correct"] / out_f5["calls"] if out_f5["calls"] else None
+    out_f5 = final5_metrics(f5, conflicts=conflicts)
     theoretical = {name: {key: result.get(key, 0) for key in
                           ("signals", "spike_scored", "spikes", "spike_unscored")}
                    for name, result in out.items() if name != "manual"}
@@ -1445,15 +1436,122 @@ def opening_alerts():
         a.close()
 
 
+def final5_metrics(rows, *, conflicts=(), official=None):
+    """Separate timing proof, official outcome evidence and matched probability comparisons."""
+    result = dict(scored_markets=0, calls=0, correct=0, wait=0, unresolved=0, legacy_unverified=0,
+                  excluded_timing=0, invalid_forecast=0, outcome_conflicts=0, brier_sample=0)
+    mid_losses, paired = [], []
+    for ticker, ts, forecast, cached, mid, fair, bid, ask, detail in rows:
+        try:
+            evidence = json.loads(detail)
+            elapsed = sc.num(evidence.get("t"), 600, 900)
+        except (ValueError, TypeError, AttributeError):
+            elapsed = None
+        if elapsed is None:
+            result["excluded_timing"] += 1
+            continue
+        unavailable = evidence.get("unavailable_at_cutoff") is True
+        if not unavailable and elapsed > FINAL5_AT_S + FINAL5_GRACE_S:
+            result["excluded_timing"] += 1
+            continue
+        opened = sc.num(evidence.get("opens_at"), 0)
+        now = sc.num(ts, 0)
+        close = market_close_ts(ticker)
+        if opened is None or close is None:
+            result["legacy_unverified"] += 1
+            continue
+        if now is None or abs(opened + 900 - close) > .001 or abs(now - opened - elapsed) > .001:
+            result["excluded_timing"] += 1
+            continue
+        received = sc.num(evidence.get("quote_received_at"), opened + FINAL5_AT_S, now)
+        if not unavailable and (elapsed > FINAL5_AT_S + FINAL5_GRACE_S or received is None):
+            result["excluded_timing"] += 1
+            continue
+        if unavailable and (elapsed <= FINAL5_AT_S + FINAL5_GRACE_S or received is not None or mid is not None):
+            result["excluded_timing"] += 1
+            continue
+        p = sc.num(mid, 0, 1)
+        lo, hi = sc.num(bid, 0, 1), sc.num(ask, 0, 1)
+        if mid is not None and (p is None or lo is None or hi is None or not 0 <= hi - lo <= FINAL5_MAX_SPREAD
+                                or abs(p - (lo + hi) / 2) > 1e-9):
+            result["invalid_forecast"] += 1
+            continue
+        expected = "WAIT" if p is None else "UP" if p >= .55 else "DOWN" if p <= .45 else "WAIT"
+        if forecast != expected:
+            result["invalid_forecast"] += 1
+            continue
+        outcome = cached if official is None else official.get(ticker)
+        if ticker in conflicts or (cached in ("UP", "DOWN") and outcome in ("UP", "DOWN") and cached != outcome):
+            result["outcome_conflicts"] += 1
+            continue
+        if outcome not in ("UP", "DOWN"):
+            result["unresolved"] += 1
+            continue
+        result["scored_markets"] += 1
+        result["wait"] += forecast == "WAIT"
+        result["calls"] += forecast != "WAIT"
+        result["correct"] += forecast != "WAIT" and forecast == outcome
+        if p is not None:
+            y = int(outcome == "UP")
+            mid_losses.append((p - y) ** 2)
+            p_fair = sc.num(fair, 0, 1)
+            if p_fair is not None:
+                paired.append((p, p_fair, y))
+    def avg(xs):
+        return sum(xs) / len(xs) if xs else None
+    result["accuracy"] = result["correct"] / result["calls"] if result["calls"] else None
+    result["brier_sample"] = len(mid_losses)
+    result["brier_kalshi"] = avg(mid_losses)
+    result["paired"] = {"n": len(paired),
+                        "brier_mid": avg([(p - y) ** 2 for p, _, y in paired]),
+                        "brier_fair": avg([(p - y) ** 2 for _, p, y in paired]),
+                        "mid_accuracy": avg([int((p >= .5) == y) for p, _, y in paired]),
+                        "fair_accuracy": avg([int((p >= .5) == y) for _, p, y in paired])}
+    return result
+
+
+def official_outcomes(db, now):
+    """Load completed, unconflicted settlements from the local official-result mirror."""
+    def seconds(value):
+        try:
+            dt = datetime.fromisoformat(value)
+            return dt.timestamp() if dt.utcoffset() is not None else None
+        except (TypeError, ValueError, OverflowError):
+            return None
+
+    conflicts = set()
+    fields = {name for _, name, *_ in db.execute("PRAGMA table_info(official_outcome_conflicts)")}
+    if "seen_at" in fields:
+        for ticker, stamp in db.execute("SELECT ticker,seen_at FROM official_outcome_conflicts"):
+            observed = seconds(stamp)
+            if observed is None or observed <= now:
+                conflicts.add(ticker)
+    elif "ticker" in fields:
+        conflicts.update(t for (t,) in db.execute("SELECT ticker FROM official_outcome_conflicts"))
+    outcomes = {}
+    for ticker, opened, outcome, seen in db.execute("SELECT ticker,opens_at,outcome,seen_at FROM outcomes7"):
+        close, start, observed = market_close_ts(ticker), seconds(opened), seconds(seen)
+        if (ticker in conflicts or close is None or start is None or observed is None or outcome not in ("UP", "DOWN")
+                or abs(start + 900 - close) >= .001 or not close <= observed <= now):
+            continue
+        if ticker in outcomes and outcomes[ticker] != outcome:
+            conflicts.add(ticker)
+            outcomes.pop(ticker)
+        else:
+            outcomes[ticker] = outcome
+    return outcomes, conflicts
+
+
 def score_final5(ledger):
     if not ALERTS.exists():
         return {}
     a = sqlite3.connect(f"file:{ALERTS}?mode=ro", uri=True, timeout=5)
     try:
-        outcomes = {t: o for t, o in a.execute("SELECT ticker, outcome FROM outcomes7") if o in ("UP", "DOWN")}
+        outcomes, conflicts = official_outcomes(a, now_ts())
     finally:
         a.close()
     with ledger.lock:
+        ledger.db.executemany("INSERT OR IGNORE INTO final5_outcome_conflicts VALUES(?)", ((t,) for t in conflicts))
         pending = [t for (t,) in ledger.db.execute("SELECT ticker FROM final5 WHERE outcome IS NULL")]
         for t in pending:
             if t in outcomes:

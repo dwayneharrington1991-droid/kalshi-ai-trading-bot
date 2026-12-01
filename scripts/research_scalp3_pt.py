@@ -60,6 +60,18 @@ def net(exit_record, entry, side, multiplier, earliest, signal_delay, outcome):
     return sc.exit_net(bid, entry, multiplier)
 
 
+def arm_metrics(totals, signals, wins, missed_exits):
+    """Use the same chronological markets for per-signal risk and conditional fill results."""
+    per_signal, ci = stats.boot_ci(list(zip(totals, signals)))
+    balance = peak = drawdown = 0
+    for total in totals:
+        balance += total
+        peak = max(peak, balance)
+        drawdown = max(drawdown, peak - balance)
+    return {"net_per_signal": per_signal, "net_per_signal_ci95": ci, "wins": wins,
+            "missed_exits": missed_exits, "market_close_max_drawdown": drawdown}
+
+
 def evaluate(export):
     markets = cohort(export)
     if len(markets) < MIN_MARKETS:
@@ -67,7 +79,8 @@ def evaluate(export):
                 "required": MIN_MARKETS}
     sections = {}
     for run in (PRIMARY, *(str(delay) for delay in DELAYS)):
-        totals, pairs, fills, misses, unresolved = [], 0, 0, 0, 0
+        totals, sizes, regimes = [], [], {}
+        pairs = fills = misses = unresolved = pt_wins = s1_wins = pt_missed = s1_missed = 0
         for market in markets:
             # Each row uses the same confirmed simulated entry for both exit arms.
             rows = market["scenarios"][run]
@@ -110,8 +123,17 @@ def evaluate(export):
                 pt_sum += pt
                 s1_sum += s1
                 count += 1
+                pt_wins += pt > 0
+                s1_wins += s1 > 0
+                pt_missed += pair["pt_exit"].get("settled") is True
+                s1_missed += pair["s1_exit"].get("settled") is True
             totals.append((pt_sum, s1_sum, count))
-        section = {"signals": pairs, "fills": fills, "missed": misses, "unresolved": unresolved}
+            sizes.append(len(rows))
+            regime = market.get("predeclared_regime")
+            if isinstance(regime, str) and regime:
+                regimes.setdefault(regime, []).append((pt_sum, s1_sum, count))
+        section = {"signals": pairs, "fills": fills, "missed": misses, "unresolved": unresolved,
+                   "fill_probability": fills / pairs if pairs else None}
         if unresolved or not any(n for _, _, n in totals):
             section.update(status="INCOMPLETE_EXECUTION_EVIDENCE")
         else:
@@ -119,7 +141,17 @@ def evaluate(export):
             s1, _ = stats.boot_ci([(b, n) for _, b, n in totals])
             delta, delta_ci = stats.boot_ci([(a - b, n) for a, b, n in totals])
             section.update(status="EVALUATED", pt_net_per_trade=pt, pt_ci95=ci,
-                           s1_net_per_trade=s1, paired_difference=delta, paired_ci95=delta_ci)
+                           s1_net_per_trade=s1, paired_difference=delta, paired_ci95=delta_ci,
+                           pt=arm_metrics([a for a, _, _ in totals], sizes, pt_wins, pt_missed),
+                           s1=arm_metrics([b for _, b, _ in totals], sizes, s1_wins, s1_missed))
+            for arm, wins, missed in (("pt", pt_wins, pt_missed), ("s1", s1_wins, s1_missed)):
+                section[arm]["win_rate"] = wins / fills
+                section[arm]["missed_exit_probability"] = missed / fills
+            section["predeclared_regimes"] = {
+                regime: {"markets": len(rows), "closed_pairs": sum(n for _, _, n in rows),
+                         "paired_difference": stats.boot_ci([(a - b, n) for a, b, n in rows])[0]}
+                for regime, rows in regimes.items()
+            }
         sections[run] = section
     registered = sections[PRIMARY]
     supported = registered["status"] == "EVALUATED" and registered["pt_ci95"][0] > 0 and registered["paired_difference"] > 0

@@ -503,6 +503,17 @@ class Store:
     def latest_fill_ts(self):
         return self.db.execute("SELECT MAX(exchange_ts) FROM fills").fetchone()[0]
 
+    def has_event(self, key, ticker, family, identifier):
+        if self.db.execute("SELECT 1 FROM events WHERE event_key=?", (key,)).fetchone():
+            return True
+        legacy = {"BUY": ("BUY", "BUY_ADD"), "SELL": ("SELL", "SELL_CLOSE"),
+                  "SETTLED": ("SETTLED", "SETTLED")}[family]
+        tail = "|" + identifier
+        return self.db.execute(
+            "SELECT 1 FROM events WHERE ticker=? AND kind IN (?,?) AND substr(event_key,-?)=? LIMIT 1",
+            (ticker, *legacy, len(tail), tail),
+        ).fetchone() is not None
+
     def record_event(self, key, now, kind, ticker, cycle_id, fill_ts, notified, detail):
         cur = self.db.execute("INSERT OR IGNORE INTO events(event_key,ts,kind,ticker,cycle_id,fill_ts,notified,"
                               "detail) VALUES(?,?,?,?,?,?,?,?)", (key, now, kind, ticker, cycle_id, fill_ts,
@@ -670,7 +681,9 @@ class Syncer:
         self.pending_notices = False
         for c in self.cycles:
             for ev in c["events"]:
-                key = f"{c['cycle_id']}|{ev['kind']}|{ev['fill_id'] or 'settle'}"
+                family = ev["kind"].split("_", 1)[0]
+                identifier = ev["fill_id"] or "settle"
+                key = f"FACT|{c['ticker']}|{family}|{identifier}"
                 seen = received.get(ev["fill_id"], now)
                 fresh = -5 <= now - ev["ts"] <= NOTIFY_MAX_FILL_AGE_S and seen >= ev["ts"] - 5
                 ticker = c["ticker"]
@@ -684,24 +697,37 @@ class Syncer:
                 if fresh and not positions_match:
                     self.pending_notices = True
                     continue
-                if self.store.record_event(key, now, ev["kind"], c["ticker"], c["cycle_id"], ev["ts"], fresh,
-                                           {"qty": ev["qty"], "price": ev["price"], "received_at": seen}):
-                    if self.outbox is not None:
-                        try:
-                            self.outbox.invalidate_position(c["ticker"], c["cycle_id"])
-                        except sqlite3.Error as exc:
-                            self._err(f"outbox invalidation {type(exc).__name__}")
-                    if fresh:
-                        self._queue("REAL_FILL" if ev["kind"] in ("BUY", "BUY_ADD", "SELL") else "REAL_CLOSED",
-                                    "REAL|" + key, fill_message(ev["kind"], c, ev, seen), ticker=c["ticker"])
+                if self.store.has_event(key, ticker, family, identifier):
+                    continue
+                if self.outbox is not None:
+                    try:
+                        self.outbox.invalidate_position(ticker, c["cycle_id"])
+                    except sqlite3.Error as exc:
+                        self._err(f"outbox invalidation {type(exc).__name__}")
+                queued = False
+                if fresh and self.outbox is not None:
+                    queued = self._queue(
+                        "REAL_FILL" if ev["kind"] in ("BUY", "BUY_ADD", "SELL") else "REAL_CLOSED",
+                        "REAL|" + key, fill_message(ev["kind"], c, ev, seen), ticker=ticker,
+                        expires_at=ev["ts"] + NOTIFY_MAX_FILL_AGE_S,
+                    )
+                    if not queued:
+                        self.pending_notices = True
+                        continue
+                self.store.record_event(key, now, ev["kind"], ticker, c["cycle_id"], ev["ts"], queued,
+                                        {"qty": ev["qty"], "price": ev["price"], "received_at": seen})
 
-    def _queue(self, kind, key, text, ticker=None):
+    def _queue(self, kind, key, text, ticker=None, expires_at=None):
         if self.outbox is None:
-            return
+            return False
         try:
-            self.outbox.queue(self.clock(), kind, key, text, ticker=ticker, book="account")
+            # A duplicate outbox key means the earlier enqueue already succeeded.
+            self.outbox.queue(self.clock(), kind, key, text, ticker=ticker, book="account",
+                              expires_at=expires_at)
+            return True
         except sqlite3.Error as exc:
             self._err(f"outbox {type(exc).__name__}")
+            return False
 
     def reconcile(self, c):
         """Authoritative position_fp vs the replayed fills (only once the snapshot post-dates the latest fill)."""

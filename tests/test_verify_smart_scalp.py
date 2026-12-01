@@ -130,3 +130,11 @@ curl() {
     )
     assert (result.returncode == 0) is success
     assert ("INSTALL_OK" in result.stdout) is success
+
+
+def test_verifier_blocks_secret_like_account_state_without_printing_it(verifier, tmp_path):
+    path = tmp_path / "state/scalp/account_state.json"
+    path.write_text(json.dumps({"health": "CONNECTED", "reason": "KALSHI-ACCESS fixture-sensitive-value"}))
+    reply = verifier()
+    assert reply.returncode != 0 and "credential material in account state" in reply.stderr
+    assert "fixture-sensitive-value" not in reply.stdout + reply.stderr

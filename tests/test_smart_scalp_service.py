@@ -423,7 +423,7 @@ def test_final5_audit_excludes_legacy_late_rows_and_never_implies_perfect_brier(
          ("invalid", OPEN + 600, 1.1, "UP", "UP", '{"t": 600}')],
     )
     result = ss.performance(e.ledger)["final5"]
-    assert result["scored_markets"] == 2 and result["excluded_timing"] == 1
+    assert result["scored_markets"] == 0 and result["legacy_unverified"] == 2 and result["excluded_timing"] == 1
     assert result["calls"] == 0 and result["brier_sample"] == 0 and result["brier_kalshi"] is None
 
 
@@ -735,3 +735,103 @@ def test_buy_preview_expires_five_seconds_after_the_signal(tmp_path, monkeypatch
     txt = next(p["text"] for p in e.previews if "ACTION: BUY" in p["text"])
     exp = ss.datetime.fromtimestamp(sig[0] + ss.SIGNAL_EXPIRY_S, ss.timezone.utc).strftime("%H:%M:%S UTC")
     assert f"Signal expiry: {exp}" in txt and ss.SIGNAL_EXPIRY_S == 5.0
+
+
+def test_final5_counts_only_verified_direction_and_real_wait_on_same_mid_cohort():
+    ticker = "KXBTC15M-26NOV301530-30"
+    up = "KXBTC15M-26NOV301545-45"
+    conflict = "KXBTC15M-26NOV301600-00"
+    stale = "KXBTC15M-26NOV301615-15"
+    bad = "KXBTC15M-26NOV301630-30"
+
+    def row(tk, direction, cached, mid, fair, *, quote_t=601):
+        start = ss.market_close_ts(tk) - 900
+        bid = None if mid is None else mid - .01
+        ask = None if mid is None else mid + .01
+        return (tk, start + 602, direction, cached, mid, fair, bid, ask,
+                json.dumps(dict(t=602, opens_at=start, quote_received_at=start + quote_t)))
+
+    evidence = [
+        row(ticker, "WAIT", "UP", None, None),
+        row(up, "UP", "UP", .65, .45),
+        row(conflict, "UP", "UP", .63, .58),
+        row(stale, "UP", "UP", .63, .57, quote_t=599),
+        row(bad, "DOWN", "DOWN", .65, .44),
+    ]
+    metrics = ss.final5_metrics(evidence, official={
+        ticker: "UP", up: "UP", conflict: "DOWN", stale: "UP", bad: "DOWN",
+    })
+    assert (metrics["scored_markets"], metrics["calls"], metrics["correct"], metrics["wait"]) == (2, 1, 1, 1)
+    assert metrics["invalid_forecast"] == metrics["excluded_timing"] == metrics["outcome_conflicts"] == 1
+    assert metrics["paired"]["n"] == 1
+    assert metrics["paired"]["brier_mid"] == pytest.approx(.35**2)
+    assert metrics["paired"]["brier_fair"] == pytest.approx(.55**2)
+    assert metrics["paired"]["mid_accuracy"] == 1 and metrics["paired"]["fair_accuracy"] == 0
+
+
+def test_final5_official_mirror_rejects_premature_wrong_contract_and_conflicting_outcomes(tmp_path, monkeypatch):
+    import sqlite3
+    from datetime import datetime, timezone
+
+    e = engine(tmp_path)
+    source = tmp_path / "official.sqlite3"
+    valid = "KXBTC15M-26NOV301530-30"
+    conflict = "KXBTC15M-26NOV301545-45"
+    premature = "KXBTC15M-26NOV301600-00"
+    wrong_open = "KXBTC15M-26NOV301615-15"
+    stamp = lambda t: datetime.fromtimestamp(t, timezone.utc).isoformat()
+    with sqlite3.connect(source) as db:
+        db.executescript("CREATE TABLE outcomes7(ticker,opens_at,outcome,seen_at);"
+                         "CREATE TABLE official_outcome_conflicts(ticker);")
+        for ticker in (valid, conflict, premature, wrong_open):
+            close = ss.market_close_ts(ticker)
+            db.execute("INSERT INTO outcomes7 VALUES(?,?,?,?)",
+                       (ticker, stamp(close - (840 if ticker == wrong_open else 900)), "UP",
+                        stamp(close - 1 if ticker == premature else close + 1)))
+        db.execute("INSERT INTO official_outcome_conflicts VALUES(?)", (conflict,))
+    e.ledger.db.execute("INSERT INTO final5(ticker,outcome) VALUES(?,?)", (conflict, "UP"))
+    e.ledger.db.commit()
+    monkeypatch.setattr(ss, "ALERTS", source)
+    monkeypatch.setattr(ss, "now_ts", lambda: ss.market_close_ts(wrong_open) + 10)
+    assert ss.score_final5(e.ledger) == {valid: "UP"}
+    assert e.ledger.db.execute("SELECT outcome FROM final5 WHERE ticker=?", (conflict,)).fetchone() == ("UP",)
+    assert e.ledger.db.execute("SELECT ticker FROM final5_outcome_conflicts").fetchone() == (conflict,)
+
+
+def test_independent_final5_audit_is_read_only_and_excludes_outcomes_after_cutoff(tmp_path):
+    import sqlite3
+    from datetime import datetime, timezone
+    from audit_scalp_final5 import audit
+
+    e = engine(tmp_path)
+    ticker = "KXBTC15M-26NOV301530-30"
+    close = ss.market_close_ts(ticker)
+    start = close - 900
+    e.ledger.db.execute("INSERT INTO final5(ticker,ts,forecast,p_up_kalshi,up_bid,up_ask,detail) VALUES(?,?,?,?,?,?,?)",
+                        (ticker, start + 601, "UP", .65, .64, .66,
+                         json.dumps(dict(t=601, opens_at=start, quote_received_at=start + 600))))
+    e.ledger.db.commit()
+    source = tmp_path / "official.sqlite3"
+    with sqlite3.connect(source) as db:
+        db.execute("CREATE TABLE outcomes7(ticker,opens_at,outcome,seen_at)")
+        db.execute("INSERT INTO outcomes7 VALUES(?,?,?,?)",
+                   (ticker, datetime.fromtimestamp(start, timezone.utc).isoformat(), "UP",
+                    datetime.fromtimestamp(close + 10, timezone.utc).isoformat()))
+    ledger = tmp_path / "l.sqlite3"
+    assert audit(ledger, source, close)["unresolved"] == 1
+    assert audit(ledger, source, close + 11)["correct"] == 1
+    assert e.ledger.db.execute("SELECT outcome FROM final5").fetchone() == (None,)
+
+
+def test_official_audit_does_not_apply_conflict_learned_after_cutoff():
+    import sqlite3
+
+    ticker = "KXBTC15M-26NOV301530-30"
+    close = ss.market_close_ts(ticker)
+    with sqlite3.connect(":memory:") as db:
+        db.executescript("CREATE TABLE outcomes7(ticker,opens_at,outcome,seen_at);"
+                         "CREATE TABLE official_outcome_conflicts(ticker,seen_at);")
+        db.execute("INSERT INTO outcomes7 VALUES(?,?,?,?)", (ticker, ss.iso(close - 900), "UP", ss.iso(close + 5)))
+        db.execute("INSERT INTO official_outcome_conflicts VALUES(?,?)", (ticker, ss.iso(close + 30)))
+        assert ss.official_outcomes(db, close + 10) == ({ticker: "UP"}, set())
+        assert ss.official_outcomes(db, close + 31) == ({}, {ticker})

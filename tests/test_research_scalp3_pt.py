@@ -57,3 +57,15 @@ def test_delay_replay_cannot_remove_a_signal_from_the_frozen_cohort():
     evidence["markets"][0]["scenarios"]["5"] = []
     with pytest.raises(ValueError, match="same signal cohort"):
         study.evaluate(evidence)
+
+
+def test_sensitivity_reports_after_fee_signal_risk_and_fill_probability():
+    evidence = export(300)
+    market = evidence["markets"][0]
+    market["predeclared_regime"] = "low-vol"
+    market["scenarios"]["5"][0] = {"signal_id": "example", "missed": True}
+    report = study.evaluate(evidence)["scenarios"]["5"]
+    assert report["fill_probability"] == pytest.approx(299 / 300)
+    assert report["pt"]["net_per_signal"] == pytest.approx(report["pt_net_per_trade"] * 299 / 300)
+    assert report["pt"]["win_rate"] == 1 and report["pt"]["missed_exit_probability"] == 0
+    assert report["predeclared_regimes"]["low-vol"]["markets"] == 1

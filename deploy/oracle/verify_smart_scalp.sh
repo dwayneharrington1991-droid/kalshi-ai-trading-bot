@@ -57,7 +57,7 @@ try:
     print("== scalp notices by kind/status (24 h):", n.execute("SELECT kind, status, COUNT(*), ROUND(AVG(latency_s),2), "
           "ROUND(MAX(latency_s),2) FROM notices WHERE created_at > strftime('%s','now')-86400 GROUP BY kind, status").fetchall())
     dup = n.execute("SELECT COUNT(*) - COUNT(DISTINCT dedup_key) FROM notices").fetchone()[0]
-    late = n.execute("SELECT COUNT(*) FROM notices WHERE kind='PAPER_BUY' AND status='SENT' AND sent_at > expires_at").fetchone()[0]
+    late = n.execute("SELECT COUNT(*) FROM notices WHERE kind IN ('PAPER_BUY','LIVE_BUY','LIVE_SELL') AND status='SENT' AND sent_at > expires_at").fetchone()[0]
     print("== duplicate dedup keys (must be 0):", dup, "· BUY delivered after expiry (must be 0):", late)
     if dup or late:
         raise SystemExit("Scalp notice dedup/expiry invariant violated")
@@ -65,16 +65,17 @@ except sqlite3.Error as exc:
     print("== notify outbox:", exc)
 try:
     acct = json.load(open("/home/opc/dual-ai-alerts/scalp/account_state.json"))
-    print("== read-only account sync:", acct.get("health"), "·", acct.get("status"), "·", acct.get("reason"),
-          "· open", len(acct.get("open") or []), "· policy:", acct.get("policy"))
-    if "KALSHI-ACCESS" in json.dumps(acct) or "PRIVATE KEY" in json.dumps(acct):
+    payload = json.dumps(acct).upper()
+    if "KALSHI-ACCESS" in payload or "PRIVATE KEY" in payload:
         raise SystemExit("credential material in account state")
-except (OSError, ValueError) as exc:
-    print("== read-only account sync: state missing", exc)
+    print("== read-only account sync:", acct.get("health"), "· open", len(acct.get("open") or []))
+except (OSError, ValueError):
+    print("== read-only account sync: state missing or malformed")
 try:
-    print("== scalp telegram status:", open("/home/opc/dual-ai-alerts/scalp/scalp_telegram_status.json").read()[:400])
-except OSError as exc:
-    print("== scalp telegram status: missing", exc)
+    tg = json.load(open("/home/opc/dual-ai-alerts/scalp/scalp_telegram_status.json"))
+    print("== scalp telegram enabled:", tg.get("enabled") is True, "· credentials present:", tg.get("credentials") is True)
+except (OSError, ValueError, AttributeError):
+    print("== scalp telegram status: missing or malformed")
 EOF
 $P - <<'EOF'
 import json, sqlite3

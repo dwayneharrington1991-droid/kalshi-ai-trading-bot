@@ -641,3 +641,76 @@ def test_429_on_second_page_never_commits_the_first_page_as_complete(tmp_path):
 def test_private_transport_refuses_a_different_host():
     with pytest.raises(sa.AccountError, match="API host"):
         sa.ReadOnlyTransport(KEY, lambda _: pytest.fail("unexpected signer call"), host="test.invalid")
+
+
+def test_replay_recovers_a_notice_when_outbox_temporarily_unavailable(tmp_path, monkeypatch):
+    import sqlite3
+    clock = Clock(T0)
+    sy, _, ob = syncer(tmp_path, account_routes([fill("a", "no", 1, .55, .02, T0)],
+                                                [{"ticker": TK, "position_fp": "-1"}]), clock)
+    enqueue = ob.queue
+
+    def unavailable(*args, **kwargs):
+        raise sqlite3.OperationalError("fixture locked")
+
+    monkeypatch.setattr(ob, "queue", unavailable)
+    sy.tick()
+    assert sy.store.db.execute("SELECT COUNT(*) FROM events").fetchone() == (0,)
+    monkeypatch.setattr(ob, "queue", enqueue)
+    clock.t += 6
+    sy.tick()
+    sy.rebuild(clock.t)
+    assert len(notices(ob)) == 1
+    assert sy.store.db.execute("SELECT notified FROM events").fetchone() == (1,)
+    assert ob.db.execute("SELECT expires_at FROM notices").fetchone() == (T0 + sa.NOTIFY_MAX_FILL_AGE_S,)
+
+
+def test_authenticated_fixture_to_dashboard_exit_and_final_pnl(tmp_path):
+    clock = Clock(OPEN + 300)
+    broker_fills = [fill("a", "no", 2, .78, .04, clock.t)]
+    positions = [{"ticker": TK, "position_fp": "-2"}]
+    sync, _, outbox = syncer(tmp_path, account_routes(broker_fills, lambda: positions), clock)
+    sync.tick()
+    clock.t += 6
+    sync.tick()
+    engine = engine_at(tmp_path, 306, ub=.45)
+    engine.outbox = outbox
+    sa.write_state(sync.state(clock.t), tmp_path / ss.ACCOUNT_STATE)
+    [shown] = view(engine, tmp_path, clock.t)["positions"]
+    assert shown["side"] == "DOWN" and shown["qty"] == 2 and shown["state"] == "EXIT WATCH"
+    assert shown["net_est"] == pytest.approx(2 * (shown["bid"] - .22) - .04 - ss.sc.fee(shown["bid"], 2))
+
+    clock.t += 10
+    broker_fills.append(fill("b", "yes", 1, .60, .02, clock.t))
+    positions[0]["position_fp"] = "-1"
+    sync.tick()
+    assert sync.state(clock.t)["open"][0]["qty"] == 1
+    clock.t += 10
+    broker_fills.append(fill("c", "yes", 1, .58, .02, clock.t))
+    positions.clear()
+    sync.tick()
+    sa.write_state(sync.state(clock.t), tmp_path / ss.ACCOUNT_STATE)
+    snapshot = view(engine, tmp_path, clock.t)
+    assert snapshot["positions"] == []
+    [closed] = snapshot["closed"]
+    assert closed["realized"] == pytest.approx(.30)
+    assert engine.positions == {}
+    assert [kind for kind, _, _ in notices(outbox)].count("REAL_CLOSED") == 1
+
+
+def test_backfill_that_changes_cycle_id_does_not_reannounce_the_same_fill(tmp_path):
+    clock = Clock(T0)
+    fills = [fill("later", "yes", 1, .40, .02, T0)]
+    positions = [{"ticker": TK, "position_fp": "1"}]
+    sync, _, outbox = syncer(tmp_path, account_routes(fills, lambda: positions), clock)
+    sync.tick()
+    # An older fill appears after the first complete poll. The previously announced
+    # fill now belongs to a different cycle and is classified as BUY_ADD.
+    fills.append(fill("earlier", "yes", 1, .50, .02, T0 - 10))
+    positions[0]["position_fp"] = "2"
+    clock.t += 6
+    sync.tick()
+    [position] = sync.state(clock.t)["open"]
+    assert position["avg_entry"] == .45
+    assert len(notices(outbox)) == 2
+    assert sum("BOUGHT UP — 40¢" in text for _, _, text in notices(outbox)) == 1

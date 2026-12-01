@@ -1151,7 +1151,13 @@ class Engine:
             kind = ("REAL_RISK" if "risk" in v["reason"] else "REAL_TIME") if v.get("level") == "risk" else "REAL_EXIT"
             self.notify(ts, kind, f"REXIT|{cid}|{v['reason'].split(';')[0]}|{qty:g}",
                         notify.real_position(v), **kw)
-        elif state in ("RISK LIMIT APPROACHING", "CHECK POSITION"):
+        elif state == "CHECK POSITION":
+            # A reconciliation problem in a market that has already closed is a historical-import issue, not a live
+            # risk: dashboard only. Only a still-open market's disagreement reaches Telegram (2026-12-01 flood fix).
+            closes = v.get("market_closes_at") or market_close_ts(v["ticker"])
+            if closes is not None and ts < closes:
+                self.notify(ts, "REAL_RISK", f"RRISK|{cid}|{state}|{qty:g}", notify.real_position(v), **kw)
+        elif state == "RISK LIMIT APPROACHING":
             self.notify(ts, "REAL_RISK", f"RRISK|{cid}|{state}|{qty:g}", notify.real_position(v), **kw)
         elif state == "TIME RUNNING OUT":
             self.notify(ts, "REAL_TIME", f"RTIME|{cid}", notify.real_position(v), **kw)

@@ -29,6 +29,7 @@ def fill(fid, outcome, count, yes_price, fee, ts, ticker=TK, **extra):
     yes = Decimal(str(yes_price))
     return {"fill_id": fid, "trade_id": fid, "order_id": "o-" + fid, "ticker": ticker, "market_ticker": ticker,
             "outcome_side": outcome, "book_side": "bid" if outcome == "yes" else "ask",
+            "side": outcome, "action": "buy",          # a buy of `outcome` (live schema: action names buy/sell)
             "count_fp": f"{count:.2f}", "yes_price_dollars": f"{yes:.4f}", "no_price_dollars": f"{1 - yes:.4f}",
             "fee_cost": f"{fee:.4f}", "is_taker": True, "ts": int(ts), "exchange_index": 0, **extra}
 
@@ -187,7 +188,7 @@ def test_ambiguous_records_are_quarantined_not_guessed(tmp_path):
     st = sa.Store(tmp_path / "a.sqlite3")
     bad = [dict(fill("q1", "yes", 1, 0.4, 0.01, T0), fee_cost=1),                     # integer fee: units unverified
            dict(fill("q2", "yes", 1, 0.4, 0.01, T0), book_side="ask"),               # conflicting direction
-           dict(fill("q3", "yes", 1, 0.4, 0.01, T0), side="yes", action="sell"),     # legacy disagrees
+           dict(fill("q3", "yes", 1, 0.4, 0.01, T0), side="no"),                     # legacy contract disagrees
            dict(fill("q4", "yes", 1, 0.4, 0.01, T0), no_price_dollars="0.7000")]     # prices do not sum to $1
     assert not any(st.add_fill(r, T0) for r in bad)
     assert st.db.execute("SELECT COUNT(*) FROM quarantine").fetchone()[0] == 4
@@ -195,7 +196,8 @@ def test_ambiguous_records_are_quarantined_not_guessed(tmp_path):
 
 
 def test_legacy_consistent_fields_and_non_btc_markets():
-    f = sa.normalize_fill(dict(fill("l1", "no", 1, 0.3, 0.01, T0), side="yes", action="sell"))
+    legacy_only = {k: v for k, v in fill("l1", "no", 1, 0.3, 0.01, T0).items() if k not in ("outcome_side", "book_side")}
+    f = sa.normalize_fill(dict(legacy_only, side="no", action="sell"))       # side = contract the fill added
     assert f["outcome"] == "no"
     assert not sa.Store.__new__(sa.Store) is None
     st = sa.Store(Path(__import__("tempfile").mkdtemp()) / "a.sqlite3")
@@ -376,10 +378,17 @@ def engine_at(tmp_path, t, ub=0.40, size=100):
     return e
 
 
+_MTIME = [1_700_000_000_000_000_000]
+
+
 def account_file(tmp_path, ts, open_, health_ts=None):
-    (tmp_path / "account_state.json").write_text(json.dumps({
+    path = tmp_path / "account_state.json"
+    path.write_text(json.dumps({
         "updated_at": ts if health_ts is None else health_ts, "health": "CONNECTED", "status": "READ_ONLY_VERIFIED",
         "last_ok": {"fills": ts}, "open": open_, "closed": []}))
+    _MTIME[0] += 1_000_000_000                # each rewrite gets a distinct mtime (coarse Windows clocks repeat it)
+    import os
+    os.utime(path, ns=(_MTIME[0], _MTIME[0]))
 
 
 def cyc(side="UP", qty=5.0, avg=0.40, fees=0.09, opened=None, recon="RECONCILED"):
@@ -746,3 +755,74 @@ def test_losing_sale_is_never_called_profit():
     ev = {"ts": T0, "price": 0.44, "qty": 5, "realized": -0.30, "qty_after": 0}
     text = sa.fill_message("SELL_CLOSE", c, ev, T0)
     assert "NET -$0.30 (LOSS, after fees)" in text and "PROFIT" not in text
+
+
+def live_fill(fid, action, contract, count, yes_price, fee, ts, ticker=TK):
+    """Field shape of live Kalshi fills: side/outcome_side = contract the fill added, book_side mirrors it, action
+    describes the order. Values are synthetic."""
+    yes = Decimal(str(yes_price))
+    return {"fill_id": fid, "trade_id": fid, "order_id": "o-" + fid, "ticker": ticker, "market_ticker": ticker,
+            "action": action, "side": contract, "outcome_side": contract,
+            "book_side": "bid" if contract == "yes" else "ask", "count_fp": f"{count:.2f}",
+            "yes_price_dollars": f"{yes:.4f}", "no_price_dollars": f"{1 - yes:.4f}", "fee_cost": f"{fee:.6f}",
+            "is_taker": True, "ts": int(ts), "exchange_index": 0, "subaccount_number": 0}
+
+
+def test_live_fill_semantics_reproduce_settlement_style_holdings_and_costs():
+    """Synthetic sequence with the live field semantics: side/outcome_side = contract added, action describes the
+    order. Expected yes/no counts and costs are computed by hand, as Kalshi's settlement record reports them."""
+    raws = [live_fill("f1", "buy", "yes", 10, 0.30, 0.15, T0), live_fill("f2", "buy", "yes", 5, 0.10, 0.04, T0 + 60),
+            live_fill("f3", "sell", "no", 15, 0.40, 0.25, T0 + 120), live_fill("f4", "buy", "no", 40, 0.90, 0.25, T0 + 180)]
+    fs = [sa.normalize_fill(r) for r in raws]
+    yes = sum(f["count"] for f in fs if f["outcome"] == "yes")
+    no = sum(f["count"] for f in fs if f["outcome"] == "no")
+    assert (yes, no) == (Decimal("15"), Decimal("55"))
+    assert sum(f["count"] * f["yes_price"] for f in fs if f["outcome"] == "yes") == Decimal("3.5")     # 10*.30+5*.10
+    assert sum(f["count"] * f["no_price"] for f in fs if f["outcome"] == "no") == Decimal("13.0")      # 15*.60+40*.10
+    c = sa.build_positions([dict(f, received_at=f["exchange_ts"] + 1) for f in fs])
+    assert sum(x["qty"] * (1 if x["side"] == "UP" else -1) for x in c if x["status"] == "OPEN") == Decimal("-40")
+
+
+def test_sell_that_closes_a_position_nets_to_flat():
+    """'sell yes' after buying NO closes the NO position (it adds YES at the YES price, netted against NO)."""
+    fs = [sa.normalize_fill(live_fill("a", "buy", "no", 2, 0.30, 0.01, T0)),
+          sa.normalize_fill(live_fill("b", "sell", "yes", 2, 0.05, 0.002, T0 + 100))]
+    c = sa.build_positions([dict(f, received_at=f["exchange_ts"] + 1) for f in fs])[0]
+    assert c["side"] == "DOWN" and c["status"] == "CLOSED"
+    assert c["realized"] == Decimal("2") * (Decimal("0.95") - Decimal("0.70")) - Decimal("0.01") - Decimal("0.002")
+
+
+def test_fill_with_conflicting_contract_fields_is_quarantined():
+    raw = live_fill("x", "sell", "yes", 1, 0.5, 0.01, T0)
+    for bad in (dict(raw, side="no"), dict(raw, book_side="ask"), dict(raw, outcome_side=None, side=None, book_side=None)):
+        with pytest.raises(sa.AccountError):
+            sa.normalize_fill(bad)
+
+
+def test_fills_quarantined_by_the_old_rule_are_resolved_without_alerts(tmp_path):
+    import hashlib
+    st = sa.Store(tmp_path / "a.sqlite3")
+    st.add_fill(live_fill("a", "buy", "no", 2, 0.30, 0.01, T0), T0 + 1)
+    old = live_fill("b", "sell", "yes", 2, 0.05, 0.002, T0 + 100)
+    blob = json.dumps(old, sort_keys=True, default=str)
+    st.db.execute("INSERT INTO quarantine VALUES(?,?,?,?)", (hashlib.sha256(blob.encode()).hexdigest(),
+                                                             "canonical and legacy fill direction disagree", T0 + 101, blob))
+    assert TK in st.quarantined_tickers()
+    st2 = sa.Store(tmp_path / "a.sqlite3")          # restart runs the one-time re-check
+    assert TK not in st2.quarantined_tickers()
+    assert st2.db.execute("SELECT COUNT(*) FROM quarantine").fetchone()[0] == 1       # original row kept
+    assert sa.build_positions(st2.fills())[0]["status"] == "CLOSED"
+
+
+def test_check_position_for_a_closed_market_never_reaches_telegram(tmp_path):
+    e = engine_at(tmp_path, 300)
+    e.outbox = sn.Outbox(tmp_path / "n.sqlite3")
+    old = cyc(recon="MISMATCH (a fill record for this market was quarantined)")
+    old_closed = dict(old, ticker="KXBTC15M-26NOV291530-30", cycle_id="old", market_closes_at=OPEN - 86400)
+    live = dict(old, cycle_id="live", market_closes_at=OPEN + 900)
+    for c in (old_closed, live):
+        v = e.assess_real(c, OPEN + 300, {"target": 0.05, "risk_limit": 0.10}, "CONNECTED")
+        assert v["state"] == "CHECK POSITION"            # still shown on the dashboard
+        e.real_notify(v, OPEN + 300)
+    keys = [k for (k,) in e.outbox.db.execute("SELECT dedup_key FROM notices WHERE kind='REAL_RISK'")]
+    assert len(keys) == 1 and "|live|" in keys[0]

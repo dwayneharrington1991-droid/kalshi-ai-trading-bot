@@ -256,21 +256,18 @@ def normalize_fill(raw):
     ticker = raw.get("ticker") or raw.get("market_ticker")
     if not fid or not ticker:
         raise AccountError("fill id or ticker missing")
-    outcome, book = raw.get("outcome_side"), raw.get("book_side")
-    if outcome is None and book is not None:
-        outcome = {"bid": "yes", "ask": "no"}.get(book)
-    if outcome is None:                                  # legacy-only payload
-        side, action = raw.get("side"), raw.get("action")
-        if side in ("yes", "no") and action == "buy":
-            outcome = side
-        elif side in ("yes", "no") and action == "sell":
-            outcome = "no" if side == "yes" else "yes"
-    if outcome not in ("yes", "no") or (book is not None and book != ("bid" if outcome == "yes" else "ask")):
+    # Live Kalshi fills, verified 2026-12-01 against Kalshi settlement records (yes_count_fp/no_count_fp and
+    # yes/no_total_cost_dollars): outcome_side (= side) is the CONTRACT THE FILL ADDED, at that contract's price, and
+    # book_side mirrors it (yes -> bid, no -> ask). `action` describes the order ("sell yes" here adds YES at the YES
+    # price while closing NO) and does NOT change the direction. Kalshi nets YES against NO in position_fp.
+    contract, book, legacy = raw.get("outcome_side"), raw.get("book_side"), raw.get("side")
+    if contract is None:
+        contract = legacy if legacy is not None else {"bid": "yes", "ask": "no"}.get(book)
+    if contract not in ("yes", "no") or (book is not None and book != ("bid" if contract == "yes" else "ask")):
         raise AccountError("fill direction missing or conflicting")
-    side, action = raw.get("side"), raw.get("action")
-    if side in ("yes", "no") and action in ("buy", "sell"):
-        if (side if action == "buy" else ("no" if side == "yes" else "yes")) != outcome:
-            raise AccountError("canonical and legacy fill direction disagree")
+    if legacy is not None and legacy != contract:
+        raise AccountError("canonical and legacy fill contract disagree")
+    outcome = contract
     count = dec(raw.get("count_fp", raw.get("count")), "count")
     if raw.get("yes_price_dollars") is not None:
         yes = dec(raw["yes_price_dollars"], "yes price")
@@ -398,6 +395,7 @@ SCHEMA = """CREATE TABLE IF NOT EXISTS fills(fill_id TEXT PRIMARY KEY, ticker TE
 CREATE TABLE IF NOT EXISTS settlements(ticker TEXT PRIMARY KEY, market_result TEXT, revenue_cents INTEGER,
   fee TEXT, settled_ts REAL, received_at REAL NOT NULL, raw TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS quarantine(raw_sha TEXT PRIMARY KEY, reason TEXT, received_at REAL, raw TEXT);
+CREATE TABLE IF NOT EXISTS quarantine_resolved(raw_sha TEXT PRIMARY KEY, resolved_at REAL NOT NULL, note TEXT);
 CREATE TABLE IF NOT EXISTS account_binding (id INTEGER PRIMARY KEY CHECK(id=1), binding TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, event_key TEXT NOT NULL UNIQUE, ts REAL NOT NULL,
   kind TEXT NOT NULL, ticker TEXT, cycle_id TEXT, fill_ts REAL, notified INTEGER NOT NULL, detail TEXT);"""
@@ -410,6 +408,29 @@ class Store:
         self.db = sqlite3.connect(self.path, timeout=2.0, isolation_level=None, check_same_thread=False)
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.executescript(SCHEMA)
+        self.resolve_direction_quarantine(time.time())
+
+    # sales quarantined by the pre-2026-12-01 direction rule (sell fills read as disagreeing); the original rows stay
+    RESOLVABLE = ("canonical and legacy fill direction disagree",)
+
+    def resolve_direction_quarantine(self, now):
+        """Re-check fills quarantined only by the old direction rule. Each one that now normalizes cleanly and is
+        not a contradictory copy is added as a fill and marked resolved; the quarantine row itself is kept."""
+        rows = self.db.execute(
+            "SELECT raw_sha, raw FROM quarantine WHERE reason IN (%s) AND raw_sha NOT IN "
+            "(SELECT raw_sha FROM quarantine_resolved)" % ",".join("?" * len(self.RESOLVABLE)),
+            self.RESOLVABLE).fetchall()
+        for sha, blob in rows:
+            try:
+                raw = json.loads(blob)
+                normalize_fill(raw)
+            except (AccountError, ValueError, TypeError):
+                continue
+            before = self.db.execute("SELECT COUNT(*) FROM quarantine").fetchone()[0]
+            self.add_fill(raw, now, source="requeue")
+            if self.db.execute("SELECT COUNT(*) FROM quarantine").fetchone()[0] == before:
+                self.db.execute("INSERT OR IGNORE INTO quarantine_resolved VALUES(?,?,?)",
+                                (sha, now, "re-read with the corrected buy/sell direction rule"))
 
     def bind(self, key_id, subaccount):
         binding = hashlib.sha256(f"{key_id}:{subaccount}".encode()).hexdigest()
@@ -454,8 +475,10 @@ class Store:
     def quarantined_tickers(self):
         rows = self.db.execute("""
             SELECT COALESCE(json_extract(raw, '$.ticker'), json_extract(raw, '$.market_ticker')) FROM quarantine
+               WHERE raw_sha NOT IN (SELECT raw_sha FROM quarantine_resolved)
             UNION SELECT f.ticker FROM fills f JOIN quarantine q
                ON f.fill_id = COALESCE(json_extract(q.raw, '$.fill_id'), json_extract(q.raw, '$.trade_id'))
+               WHERE q.raw_sha NOT IN (SELECT raw_sha FROM quarantine_resolved)
         """)
         return {ticker for (ticker,) in rows if isinstance(ticker, str)}
 

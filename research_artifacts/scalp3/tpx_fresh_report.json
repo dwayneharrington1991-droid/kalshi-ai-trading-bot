@@ -1,0 +1,2434 @@
+{
+ "study": "SCALP3-TPX fresh exploratory check (not the SCALP3-PT confirmatory test)",
+ "fresh_start": "2026-11-30T04:35:00+00:00",
+ "markets": 57,
+ "signals": 334,
+ "first_open": "2026-11-30T04:45:00+00:00",
+ "last_open": "2026-12-01T01:45:00+00:00",
+ "results": {
+  "[\"grid\", 0.03, 0.2, 120.0]": {
+   "2.0": {
+    "policy": [
+     "grid",
+     0.03,
+     0.2,
+     120.0
+    ],
+    "delay_s": 2.0,
+    "signals": 334,
+    "markets": 57,
+    "filled": 156,
+    "missed_entry_rate": 0.5329,
+    "net_per_signal": -0.0226,
+    "net_per_trade": -0.0484,
+    "total_net": -7.54,
+    "win_rate": 0.513,
+    "target_triggers": 87,
+    "exit_miss_rate": 0.218,
+    "settled_no_bid": 2,
+    "max_drawdown": -7.54,
+    "net_per_signal_ci95_markets": [
+     -0.0322,
+     -0.0131
+    ],
+    "regimes_net_per_signal": {
+     "minute": {
+      "5-10m": {
+       "signals": 121,
+       "net_per_signal": -0.0194
+      },
+      "10-15m": {
+       "signals": 142,
+       "net_per_signal": -0.0321
+      },
+      "0-5m": {
+       "signals": 71,
+       "net_per_signal": -0.0089
+      }
+     },
+     "side": {
+      "DOWN": {
+       "signals": 148,
+       "net_per_signal": -0.0173
+      },
+      "UP": {
+       "signals": 186,
+       "net_per_signal": -0.0268
+      }
+     },
+     "entry_band": {
+      "30-70c": {
+       "signals": 174,
+       "net_per_signal": -0.0271
+      },
+      "<30c": {
+       "signals": 113,
+       "net_per_signal": -0.0084
+      },
+      ">70c": {
+       "signals": 47,
+       "net_per_signal": -0.04
+      }
+     },
+     "volatility": {
+      "low": {
+       "signals": 152,
+       "net_per_signal": -0.0288
+      },
+      "high": {
+       "signals": 85,
+       "net_per_signal": -0.0156
+      },
+      "mid": {
+       "signals": 97,
+       "net_per_signal": -0.0189
+      }
+     }
+    }
+   },
+   "3.0": {
+    "policy": [
+     "grid",
+     0.03,
+     0.2,
+     120.0
+    ],
+    "delay_s": 3.0,
+    "signals": 334,
+    "markets": 57,
+    "filled": 140,
+    "missed_entry_rate": 0.5808,
+    "net_per_signal": -0.0247,
+    "net_per_trade": -0.0589,
+    "total_net": -8.24,
+    "win_rate": 0.493,
+    "target_triggers": 75,
+    "exit_miss_rate": 0.293,
+    "settled_no_bid": 2,
+    "max_drawdown": -8.34,
+    "net_per_signal_ci95_markets": [
+     -0.0346,
+     -0.014
+    ],
+    "regimes_net_per_signal": {
+     "minute": {
+      "5-10m": {
+       "signals": 121,
+       "net_per_signal": -0.022
+      },
+      "10-15m": {
+       "signals": 142,
+       "net_per_signal": -0.0348
+      },
+      "0-5m": {
+       "signals": 71,
+       "net_per_signal": -0.0088
+      }
+     },
+     "side": {
+      "DOWN": {
+       "signals": 148,
+       "net_per_signal": -0.0232
+      },
+      "UP": {
+       "signals": 186,
+       "net_per_signal": -0.0258
+      }
+     },
+     "entry_band": {
+      "30-70c": {
+       "signals": 174,
+       "net_per_signal": -0.0263
+      },
+      "<30c": {
+       "signals": 113,
+       "net_per_signal": -0.0147
+      },
+      ">70c": {
+       "signals": 47,
+       "net_per_signal": -0.0427
+      }
+     },
+     "volatility": {
+      "low": {
+       "signals": 152,
+       "net_per_signal": -0.0296
+      },
+      "high": {
+       "signals": 85,
+       "net_per_signal": -0.0171
+      },
+      "mid": {
+       "signals": 97,
+       "net_per_signal": -0.0237
+      }
+     }
+    }
+   },
+   "5.0": {
+    "policy": [
+     "grid",
+     0.03,
+     0.2,
+     120.0
+    ],
+    "delay_s": 5.0,
+    "signals": 334,
+    "markets": 57,
+    "filled": 141,
+    "missed_entry_rate": 0.5778,
+    "net_per_signal": -0.021,
+    "net_per_trade": -0.0499,
+    "total_net": -7.03,
+    "win_rate": 0.496,
+    "target_triggers": 76,
+    "exit_miss_rate": 0.316,
+    "settled_no_bid": 2,
+    "max_drawdown": -7.92,
+    "net_per_signal_ci95_markets": [
+     -0.033,
+     -0.0092
+    ],
+    "regimes_net_per_signal": {
+     "minute": {
+      "5-10m": {
+       "signals": 121,
+       "net_per_signal": -0.0168
+      },
+      "10-15m": {
+       "signals": 142,
+       "net_per_signal": -0.0306
+      },
+      "0-5m": {
+       "signals": 71,
+       "net_per_signal": -0.0092
+      }
+     },
+     "side": {
+      "DOWN": {
+       "signals": 148,
+       "net_per_signal": -0.021
+      },
+      "UP": {
+       "signals": 186,
+       "net_per_signal": -0.0211
+      }
+     },
+     "entry_band": {
+      "30-70c": {
+       "signals": 174,
+       "net_per_signal": -0.0226
+      },
+      "<30c": {
+       "signals": 113,
+       "net_per_signal": -0.0141
+      },
+      ">70c": {
+       "signals": 47,
+       "net_per_signal": -0.032
+      }
+     },
+     "volatility": {
+      "low": {
+       "signals": 152,
+       "net_per_signal": -0.03
+      },
+      "high": {
+       "signals": 85,
+       "net_per_signal": -0.0124
+      },
+      "mid": {
+       "signals": 97,
+       "net_per_signal": -0.0146
+      }
+     }
+    }
+   },
+   "10.0": {
+    "policy": [
+     "grid",
+     0.03,
+     0.2,
+     120.0
+    ],
+    "delay_s": 10.0,
+    "signals": 334,
+    "markets": 57,
+    "filled": 165,
+    "missed_entry_rate": 0.506,
+    "net_per_signal": -0.0199,
+    "net_per_trade": -0.0402,
+    "total_net": -6.63,
+    "win_rate": 0.448,
+    "target_triggers": 91,
+    "exit_miss_rate": 0.374,
+    "settled_no_bid": 4,
+    "max_drawdown": -6.63,
+    "net_per_signal_ci95_markets": [
+     -0.0307,
+     -0.0085
+    ],
+    "regimes_net_per_signal": {
+     "minute": {
+      "5-10m": {
+       "signals": 121,
+       "net_per_signal": -0.0241
+      },
+      "10-15m": {
+       "signals": 142,
+       "net_per_signal": -0.0255
+      },
+      "0-5m": {
+       "signals": 71,
+       "net_per_signal": -0.0012
+      }
+     },
+     "side": {
+      "DOWN": {
+       "signals": 148,
+       "net_per_signal": -0.0179
+      },
+      "UP": {
+       "signals": 186,
+       "net_per_signal": -0.0214
+      }
+     },
+     "entry_band": {
+      "30-70c": {
+       "signals": 174,
+       "net_per_signal": -0.0236
+      },
+      "<30c": {
+       "signals": 113,
+       "net_per_signal": -0.0062
+      },
+      ">70c": {
+       "signals": 47,
+       "net_per_signal": -0.039
+      }
+     },
+     "volatility": {
+      "low": {
+       "signals": 152,
+       "net_per_signal": -0.0282
+      },
+      "high": {
+       "signals": 85,
+       "net_per_signal": -0.0139
+      },
+      "mid": {
+       "signals": 97,
+       "net_per_signal": -0.012
+      }
+     }
+    }
+   },
+   "15.0": {
+    "policy": [
+     "grid",
+     0.03,
+     0.2,
+     120.0
+    ],
+    "delay_s": 15.0,
+    "signals": 334,
+    "markets": 57,
+    "filled": 161,
+    "missed_entry_rate": 0.518,
+    "net_per_signal": -0.0174,
+    "net_per_trade": -0.0362,
+    "total_net": -5.83,
+    "win_rate": 0.416,
+    "target_triggers": 88,
+    "exit_miss_rate": 0.455,
+    "settled_no_bid": 7,
+    "max_drawdown": -6.26,
+    "net_per_signal_ci95_markets": [
+     -0.0302,
+     -0.0029
+    ],
+    "regimes_net_per_signal": {
+     "minute": {
+      "5-10m": {
+       "signals": 121,
+       "net_per_signal": -0.0203
+      },
+      "10-15m": {
+       "signals": 142,
+       "net_per_signal": -0.0218
+      },
+      "0-5m": {
+       "signals": 71,
+       "net_per_signal": -0.0039
+      }
+     },
+     "side": {
+      "DOWN": {
+       "signals": 148,
+       "net_per_signal": -0.0111
+      },
+      "UP": {
+       "signals": 186,
+       "net_per_signal": -0.0225
+      }
+     },
+     "entry_band": {
+      "30-70c": {
+       "signals": 174,
+       "net_per_signal": -0.0205
+      },
+      "<30c": {
+       "signals": 113,
+       "net_per_signal": -0.0058
+      },
+      ">70c": {
+       "signals": 47,
+       "net_per_signal": -0.0341
+      }
+     },
+     "volatility": {
+      "low": {
+       "signals": 152,
+       "net_per_signal": -0.0205
+      },
+      "high": {
+       "signals": 85,
+       "net_per_signal": -0.0244
+      },
+      "mid": {
+       "signals": 97,
+       "net_per_signal": -0.0065
+      }
+     }
+    }
+   }
+  },
+  "[\"thesis\", null, 0.2, 240.0]": {
+   "2.0": {
+    "policy": [
+     "thesis",
+     null,
+     0.2,
+     240.0
+    ],
+    "delay_s": 2.0,
+    "signals": 334,
+    "markets": 57,
+    "filled": 156,
+    "missed_entry_rate": 0.5329,
+    "net_per_signal": -0.0233,
+    "net_per_trade": -0.0498,
+    "total_net": -7.78,
+    "win_rate": 0.282,
+    "target_triggers": 0,
+    "exit_miss_rate": null,
+    "settled_no_bid": 6,
+    "max_drawdown": -9.95,
+    "net_per_signal_ci95_markets": [
+     -0.05,
+     0.0103
+    ],
+    "regimes_net_per_signal": {
+     "minute": {
+      "5-10m": {
+       "signals": 121,
+       "net_per_signal": -0.0215
+      },
+      "10-15m": {
+       "signals": 142,
+       "net_per_signal": -0.0353
+      },
+      "0-5m": {
+       "signals": 71,
+       "net_per_signal": -0.0024
+      }
+     },
+     "side": {
+      "DOWN": {
+       "signals": 148,
+       "net_per_signal": -0.0063
+      },
+      "UP": {
+       "signals": 186,
+       "net_per_signal": -0.0368
+      }
+     },
+     "entry_band": {
+      "30-70c": {
+       "signals": 174,
+       "net_per_signal": -0.0263
+      },
+      "<30c": {
+       "signals": 113,
+       "net_per_signal": -0.0153
+      },
+      ">70c": {
+       "signals": 47,
+       "net_per_signal": -0.0312
+      }
+     },
+     "volatility": {
+      "low": {
+       "signals": 152,
+       "net_per_signal": -0.0345
+      },
+      "high": {
+       "signals": 85,
+       "net_per_signal": -0.0217
+      },
+      "mid": {
+       "signals": 97,
+       "net_per_signal": -0.0071
+      }
+     }
+    }
+   },
+   "3.0": {
+    "policy": [
+     "thesis",
+     null,
+     0.2,
+     240.0
+    ],
+    "delay_s": 3.0,
+    "signals": 334,
+    "markets": 57,
+    "filled": 140,
+    "missed_entry_rate": 0.5808,
+    "net_per_signal": -0.0272,
+    "net_per_trade": -0.065,
+    "total_net": -9.1,
+    "win_rate": 0.257,
+    "target_triggers": 0,
+    "exit_miss_rate": null,
+    "settled_no_bid": 6,
+    "max_drawdown": -10.88,
+    "net_per_signal_ci95_markets": [
+     -0.0506,
+     0.001
+    ],
+    "regimes_net_per_signal": {
+     "minute": {
+      "5-10m": {
+       "signals": 121,
+       "net_per_signal": -0.0245
+      },
+      "10-15m": {
+       "signals": 142,
+       "net_per_signal": -0.042
+      },
+      "0-5m": {
+       "signals": 71,
+       "net_per_signal": -0.0023
+      }
+     },
+     "side": {
+      "DOWN": {
+       "signals": 148,
+       "net_per_signal": -0.0164
+      },
+      "UP": {
+       "signals": 186,
+       "net_per_signal": -0.0359
+      }
+     },
+     "entry_band": {
+      "30-70c": {
+       "signals": 174,
+       "net_per_signal": -0.0346
+      },
+      "<30c": {
+       "signals": 113,
+       "net_per_signal": -0.0153
+      },
+      ">70c": {
+       "signals": 47,
+       "net_per_signal": -0.0288
+      }
+     },
+     "volatility": {
+      "low": {
+       "signals": 152,
+       "net_per_signal": -0.0334
+      },
+      "high": {
+       "signals": 85,
+       "net_per_signal": -0.0242
+      },
+      "mid": {
+       "signals": 97,
+       "net_per_signal": -0.0202
+      }
+     }
+    }
+   },
+   "5.0": {
+    "policy": [
+     "thesis",
+     null,
+     0.2,
+     240.0
+    ],
+    "delay_s": 5.0,
+    "signals": 334,
+    "markets": 57,
+    "filled": 141,
+    "missed_entry_rate": 0.5778,
+    "net_per_signal": -0.0186,
+    "net_per_trade": -0.0441,
+    "total_net": -6.22,
+    "win_rate": 0.291,
+    "target_triggers": 0,
+    "exit_miss_rate": null,
+    "settled_no_bid": 3,
+    "max_drawdown": -9.4,
+    "net_per_signal_ci95_markets": [
+     -0.0465,
+     0.0148
+    ],
+    "regimes_net_per_signal": {
+     "minute": {
+      "5-10m": {
+       "signals": 121,
+       "net_per_signal": -0.0092
+      },
+      "10-15m": {
+       "signals": 142,
+       "net_per_signal": -0.0355
+      },
+      "0-5m": {
+       "signals": 71,
+       "net_per_signal": -0.0009
+      }
+     },
+     "side": {
+      "DOWN": {
+       "signals": 148,
+       "net_per_signal": -0.0067
+      },
+      "UP": {
+       "signals": 186,
+       "net_per_signal": -0.0281
+      }
+     },
+     "entry_band": {
+      "30-70c": {
+       "signals": 174,
+       "net_per_signal": -0.0232
+      },
+      "<30c": {
+       "signals": 113,
+       "net_per_signal": -0.0121
+      },
+      ">70c": {
+       "signals": 47,
+       "net_per_signal": -0.0173
+      }
+     },
+     "volatility": {
+      "low": {
+       "signals": 152,
+       "net_per_signal": -0.0353
+      },
+      "high": {
+       "signals": 85,
+       "net_per_signal": -0.0137
+      },
+      "mid": {
+       "signals": 97,
+       "net_per_signal": 0.0032
+      }
+     }
+    }
+   },
+   "10.0": {
+    "policy": [
+     "thesis",
+     null,
+     0.2,
+     240.0
+    ],
+    "delay_s": 10.0,
+    "signals": 334,
+    "markets": 57,
+    "filled": 165,
+    "missed_entry_rate": 0.506,
+    "net_per_signal": -0.0173,
+    "net_per_trade": -0.0351,
+    "total_net": -5.79,
+    "win_rate": 0.315,
+    "target_triggers": 0,
+    "exit_miss_rate": null,
+    "settled_no_bid": 9,
+    "max_drawdown": -7.74,
+    "net_per_signal_ci95_markets": [
+     -0.0494,
+     0.017
+    ],
+    "regimes_net_per_signal": {
+     "minute": {
+      "5-10m": {
+       "signals": 121,
+       "net_per_signal": -0.0278
+      },
+      "10-15m": {
+       "signals": 142,
+       "net_per_signal": -0.0163
+      },
+      "0-5m": {
+       "signals": 71,
+       "net_per_signal": -0.0016
+      }
+     },
+     "side": {
+      "DOWN": {
+       "signals": 148,
+       "net_per_signal": -0.0042
+      },
+      "UP": {
+       "signals": 186,
+       "net_per_signal": -0.0278
+      }
+     },
+     "entry_band": {
+      "30-70c": {
+       "signals": 174,
+       "net_per_signal": -0.023
+      },
+      "<30c": {
+       "signals": 113,
+       "net_per_signal": -0.0152
+      },
+      ">70c": {
+       "signals": 47,
+       "net_per_signal": -0.0018
+      }
+     },
+     "volatility": {
+      "low": {
+       "signals": 152,
+       "net_per_signal": -0.0199
+      },
+      "high": {
+       "signals": 85,
+       "net_per_signal": -0.0391
+      },
+      "mid": {
+       "signals": 97,
+       "net_per_signal": 0.0058
+      }
+     }
+    }
+   },
+   "15.0": {
+    "policy": [
+     "thesis",
+     null,
+     0.2,
+     240.0
+    ],
+    "delay_s": 15.0,
+    "signals": 334,
+    "markets": 57,
+    "filled": 161,
+    "missed_entry_rate": 0.518,
+    "net_per_signal": -0.0077,
+    "net_per_trade": -0.0159,
+    "total_net": -2.56,
+    "win_rate": 0.329,
+    "target_triggers": 0,
+    "exit_miss_rate": null,
+    "settled_no_bid": 13,
+    "max_drawdown": -6.37,
+    "net_per_signal_ci95_markets": [
+     -0.0392,
+     0.0261
+    ],
+    "regimes_net_per_signal": {
+     "minute": {
+      "5-10m": {
+       "signals": 121,
+       "net_per_signal": -0.011
+      },
+      "10-15m": {
+       "signals": 142,
+       "net_per_signal": -0.008
+      },
+      "0-5m": {
+       "signals": 71,
+       "net_per_signal": -0.0014
+      }
+     },
+     "side": {
+      "DOWN": {
+       "signals": 148,
+       "net_per_signal": 0.0138
+      },
+      "UP": {
+       "signals": 186,
+       "net_per_signal": -0.0248
+      }
+     },
+     "entry_band": {
+      "30-70c": {
+       "signals": 174,
+       "net_per_signal": -0.0112
+      },
+      "<30c": {
+       "signals": 113,
+       "net_per_signal": -0.0083
+      },
+      ">70c": {
+       "signals": 47,
+       "net_per_signal": 0.0069
+      }
+     },
+     "volatility": {
+      "low": {
+       "signals": 152,
+       "net_per_signal": -0.013
+      },
+      "high": {
+       "signals": 85,
+       "net_per_signal": -0.041
+      },
+      "mid": {
+       "signals": 97,
+       "net_per_signal": 0.03
+      }
+     }
+    }
+   }
+  },
+  "[\"settle\", null, null, null]": {
+   "2.0": {
+    "policy": [
+     "settle",
+     null,
+     null,
+     null
+    ],
+    "delay_s": 2.0,
+    "signals": 334,
+    "markets": 57,
+    "filled": 156,
+    "missed_entry_rate": 0.5329,
+    "net_per_signal": 0.0023,
+    "net_per_trade": 0.0049,
+    "total_net": 0.76,
+    "win_rate": 0.404,
+    "target_triggers": 0,
+    "exit_miss_rate": null,
+    "settled_no_bid": 0,
+    "max_drawdown": -9.73,
+    "net_per_signal_ci95_markets": [
+     -0.0671,
+     0.0793
+    ],
+    "regimes_net_per_signal": {
+     "minute": {
+      "5-10m": {
+       "signals": 121,
+       "net_per_signal": -0.0126
+      },
+      "10-15m": {
+       "signals": 142,
+       "net_per_signal": 0.0103
+      },
+      "0-5m": {
+       "signals": 71,
+       "net_per_signal": 0.0116
+      }
+     },
+     "side": {
+      "DOWN": {
+       "signals": 148,
+       "net_per_signal": 0.0288
+      },
+      "UP": {
+       "signals": 186,
+       "net_per_signal": -0.0189
+      }
+     },
+     "entry_band": {
+      "30-70c": {
+       "signals": 174,
+       "net_per_signal": -0.0055
+      },
+      "<30c": {
+       "signals": 113,
+       "net_per_signal": 0.0014
+      },
+      ">70c": {
+       "signals": 47,
+       "net_per_signal": 0.033
+      }
+     },
+     "volatility": {
+      "low": {
+       "signals": 152,
+       "net_per_signal": 0.0162
+      },
+      "high": {
+       "signals": 85,
+       "net_per_signal": -0.0395
+      },
+      "mid": {
+       "signals": 97,
+       "net_per_signal": 0.017
+      }
+     }
+    }
+   },
+   "3.0": {
+    "policy": [
+     "settle",
+     null,
+     null,
+     null
+    ],
+    "delay_s": 3.0,
+    "signals": 334,
+    "markets": 57,
+    "filled": 140,
+    "missed_entry_rate": 0.5808,
+    "net_per_signal": -0.0077,
+    "net_per_trade": -0.0184,
+    "total_net": -2.58,
+    "win_rate": 0.379,
+    "target_triggers": 0,
+    "exit_miss_rate": null,
+    "settled_no_bid": 0,
+    "max_drawdown": -8.63,
+    "net_per_signal_ci95_markets": [
+     -0.0658,
+     0.0589
+    ],
+    "regimes_net_per_signal": {
+     "minute": {
+      "5-10m": {
+       "signals": 121,
+       "net_per_signal": -0.0209
+      },
+      "10-15m": {
+       "signals": 142,
+       "net_per_signal": -0.0044
+      },
+      "0-5m": {
+       "signals": 71,
+       "net_per_signal": 0.0081
+      }
+     },
+     "side": {
+      "DOWN": {
+       "signals": 148,
+       "net_per_signal": 0.008
+      },
+      "UP": {
+       "signals": 186,
+       "net_per_signal": -0.0202
+      }
+     },
+     "entry_band": {
+      "30-70c": {
+       "signals": 174,
+       "net_per_signal": -0.0157
+      },
+      "<30c": {
+       "signals": 113,
+       "net_per_signal": -0.0106
+      },
+      ">70c": {
+       "signals": 47,
+       "net_per_signal": 0.0287
+      }
+     },
+     "volatility": {
+      "low": {
+       "signals": 152,
+       "net_per_signal": 0.0081
+      },
+      "high": {
+       "signals": 85,
+       "net_per_signal": -0.0475
+      },
+      "mid": {
+       "signals": 97,
+       "net_per_signal": 0.0025
+      }
+     }
+    }
+   },
+   "5.0": {
+    "policy": [
+     "settle",
+     null,
+     null,
+     null
+    ],
+    "delay_s": 5.0,
+    "signals": 334,
+    "markets": 57,
+    "filled": 141,
+    "missed_entry_rate": 0.5778,
+    "net_per_signal": -0.005,
+    "net_per_trade": -0.0119,
+    "total_net": -1.68,
+    "win_rate": 0.376,
+    "target_triggers": 0,
+    "exit_miss_rate": null,
+    "settled_no_bid": 0,
+    "max_drawdown": -9.32,
+    "net_per_signal_ci95_markets": [
+     -0.062,
+     0.0612
+    ],
+    "regimes_net_per_signal": {
+     "minute": {
+      "5-10m": {
+       "signals": 121,
+       "net_per_signal": -0.0162
+      },
+      "10-15m": {
+       "signals": 142,
+       "net_per_signal": -0.0111
+      },
+      "0-5m": {
+       "signals": 71,
+       "net_per_signal": 0.0261
+      }
+     },
+     "side": {
+      "DOWN": {
+       "signals": 148,
+       "net_per_signal": 0.0234
+      },
+      "UP": {
+       "signals": 186,
+       "net_per_signal": -0.0276
+      }
+     },
+     "entry_band": {
+      "30-70c": {
+       "signals": 174,
+       "net_per_signal": -0.0184
+      },
+      "<30c": {
+       "signals": 113,
+       "net_per_signal": -0.0011
+      },
+      ">70c": {
+       "signals": 47,
+       "net_per_signal": 0.0353
+      }
+     },
+     "volatility": {
+      "low": {
+       "signals": 152,
+       "net_per_signal": -0.0005
+      },
+      "high": {
+       "signals": 85,
+       "net_per_signal": -0.0239
+      },
+      "mid": {
+       "signals": 97,
+       "net_per_signal": 0.0044
+      }
+     }
+    }
+   },
+   "10.0": {
+    "policy": [
+     "settle",
+     null,
+     null,
+     null
+    ],
+    "delay_s": 10.0,
+    "signals": 334,
+    "markets": 57,
+    "filled": 165,
+    "missed_entry_rate": 0.506,
+    "net_per_signal": -0.0064,
+    "net_per_trade": -0.013,
+    "total_net": -2.14,
+    "win_rate": 0.364,
+    "target_triggers": 0,
+    "exit_miss_rate": null,
+    "settled_no_bid": 0,
+    "max_drawdown": -9.83,
+    "net_per_signal_ci95_markets": [
+     -0.0739,
+     0.0679
+    ],
+    "regimes_net_per_signal": {
+     "minute": {
+      "5-10m": {
+       "signals": 121,
+       "net_per_signal": -0.0285
+      },
+      "10-15m": {
+       "signals": 142,
+       "net_per_signal": 0.0127
+      },
+      "0-5m": {
+       "signals": 71,
+       "net_per_signal": -0.007
+      }
+     },
+     "side": {
+      "DOWN": {
+       "signals": 148,
+       "net_per_signal": 0.0107
+      },
+      "UP": {
+       "signals": 186,
+       "net_per_signal": -0.02
+      }
+     },
+     "entry_band": {
+      "30-70c": {
+       "signals": 174,
+       "net_per_signal": -0.0222
+      },
+      "<30c": {
+       "signals": 113,
+       "net_per_signal": -0.0062
+      },
+      ">70c": {
+       "signals": 47,
+       "net_per_signal": 0.0517
+      }
+     },
+     "volatility": {
+      "low": {
+       "signals": 152,
+       "net_per_signal": 0.0195
+      },
+      "high": {
+       "signals": 85,
+       "net_per_signal": -0.0682
+      },
+      "mid": {
+       "signals": 97,
+       "net_per_signal": 0.0072
+      }
+     }
+    }
+   },
+   "15.0": {
+    "policy": [
+     "settle",
+     null,
+     null,
+     null
+    ],
+    "delay_s": 15.0,
+    "signals": 334,
+    "markets": 57,
+    "filled": 161,
+    "missed_entry_rate": 0.518,
+    "net_per_signal": 0.0071,
+    "net_per_trade": 0.0147,
+    "total_net": 2.37,
+    "win_rate": 0.385,
+    "target_triggers": 0,
+    "exit_miss_rate": null,
+    "settled_no_bid": 0,
+    "max_drawdown": -9.59,
+    "net_per_signal_ci95_markets": [
+     -0.058,
+     0.0806
+    ],
+    "regimes_net_per_signal": {
+     "minute": {
+      "5-10m": {
+       "signals": 121,
+       "net_per_signal": -0.0056
+      },
+      "10-15m": {
+       "signals": 142,
+       "net_per_signal": 0.0175
+      },
+      "0-5m": {
+       "signals": 71,
+       "net_per_signal": 0.0079
+      }
+     },
+     "side": {
+      "DOWN": {
+       "signals": 148,
+       "net_per_signal": 0.0285
+      },
+      "UP": {
+       "signals": 186,
+       "net_per_signal": -0.01
+      }
+     },
+     "entry_band": {
+      "30-70c": {
+       "signals": 174,
+       "net_per_signal": -0.0021
+      },
+      "<30c": {
+       "signals": 113,
+       "net_per_signal": -0.0012
+      },
+      ">70c": {
+       "signals": 47,
+       "net_per_signal": 0.0611
+      }
+     },
+     "volatility": {
+      "low": {
+       "signals": 152,
+       "net_per_signal": 0.0222
+      },
+      "high": {
+       "signals": 85,
+       "net_per_signal": -0.0584
+      },
+      "mid": {
+       "signals": 97,
+       "net_per_signal": 0.0408
+      }
+     }
+    }
+   }
+  },
+  "[\"grid\", 0.01, 0.2, 120.0]": {
+   "2.0": {
+    "policy": [
+     "grid",
+     0.01,
+     0.2,
+     120.0
+    ],
+    "delay_s": 2.0,
+    "signals": 334,
+    "markets": 57,
+    "filled": 156,
+    "missed_entry_rate": 0.5329,
+    "net_per_signal": -0.0244,
+    "net_per_trade": -0.0522,
+    "total_net": -8.14,
+    "win_rate": 0.5,
+    "target_triggers": 94,
+    "exit_miss_rate": 0.213,
+    "settled_no_bid": 2,
+    "max_drawdown": -8.15,
+    "net_per_signal_ci95_markets": [
+     -0.0339,
+     -0.0157
+    ],
+    "regimes_net_per_signal": {
+     "minute": {
+      "5-10m": {
+       "signals": 121,
+       "net_per_signal": -0.0255
+      },
+      "10-15m": {
+       "signals": 142,
+       "net_per_signal": -0.0311
+      },
+      "0-5m": {
+       "signals": 71,
+       "net_per_signal": -0.0092
+      }
+     },
+     "side": {
+      "DOWN": {
+       "signals": 148,
+       "net_per_signal": -0.02
+      },
+      "UP": {
+       "signals": 186,
+       "net_per_signal": -0.0279
+      }
+     },
+     "entry_band": {
+      "30-70c": {
+       "signals": 174,
+       "net_per_signal": -0.0276
+      },
+      "<30c": {
+       "signals": 113,
+       "net_per_signal": -0.0104
+      },
+      ">70c": {
+       "signals": 47,
+       "net_per_signal": -0.0462
+      }
+     },
+     "volatility": {
+      "low": {
+       "signals": 152,
+       "net_per_signal": -0.0314
+      },
+      "high": {
+       "signals": 85,
+       "net_per_signal": -0.0177
+      },
+      "mid": {
+       "signals": 97,
+       "net_per_signal": -0.0193
+      }
+     }
+    }
+   },
+   "3.0": {
+    "policy": [
+     "grid",
+     0.01,
+     0.2,
+     120.0
+    ],
+    "delay_s": 3.0,
+    "signals": 334,
+    "markets": 57,
+    "filled": 140,
+    "missed_entry_rate": 0.5808,
+    "net_per_signal": -0.0225,
+    "net_per_trade": -0.0536,
+    "total_net": -7.51,
+    "win_rate": 0.493,
+    "target_triggers": 82,
+    "exit_miss_rate": 0.22,
+    "settled_no_bid": 2,
+    "max_drawdown": -7.59,
+    "net_per_signal_ci95_markets": [
+     -0.0317,
+     -0.0134
+    ],
+    "regimes_net_per_signal": {
+     "minute": {
+      "5-10m": {
+       "signals": 121,
+       "net_per_signal": -0.0239
+      },
+      "10-15m": {
+       "signals": 142,
+       "net_per_signal": -0.0272
+      },
+      "0-5m": {
+       "signals": 71,
+       "net_per_signal": -0.0107
+      }
+     },
+     "side": {
+      "DOWN": {
+       "signals": 148,
+       "net_per_signal": -0.0184
+      },
+      "UP": {
+       "signals": 186,
+       "net_per_signal": -0.0257
+      }
+     },
+     "entry_band": {
+      "30-70c": {
+       "signals": 174,
+       "net_per_signal": -0.0234
+      },
+      "<30c": {
+       "signals": 113,
+       "net_per_signal": -0.0126
+      },
+      ">70c": {
+       "signals": 47,
+       "net_per_signal": -0.0425
+      }
+     },
+     "volatility": {
+      "low": {
+       "signals": 152,
+       "net_per_signal": -0.0263
+      },
+      "high": {
+       "signals": 85,
+       "net_per_signal": -0.0174
+      },
+      "mid": {
+       "signals": 97,
+       "net_per_signal": -0.021
+      }
+     }
+    }
+   },
+   "5.0": {
+    "policy": [
+     "grid",
+     0.01,
+     0.2,
+     120.0
+    ],
+    "delay_s": 5.0,
+    "signals": 334,
+    "markets": 57,
+    "filled": 141,
+    "missed_entry_rate": 0.5778,
+    "net_per_signal": -0.0174,
+    "net_per_trade": -0.0412,
+    "total_net": -5.81,
+    "win_rate": 0.482,
+    "target_triggers": 84,
+    "exit_miss_rate": 0.238,
+    "settled_no_bid": 2,
+    "max_drawdown": -6.57,
+    "net_per_signal_ci95_markets": [
+     -0.0278,
+     -0.0067
+    ],
+    "regimes_net_per_signal": {
+     "minute": {
+      "5-10m": {
+       "signals": 121,
+       "net_per_signal": -0.0137
+      },
+      "10-15m": {
+       "signals": 142,
+       "net_per_signal": -0.0234
+      },
+      "0-5m": {
+       "signals": 71,
+       "net_per_signal": -0.0118
+      }
+     },
+     "side": {
+      "DOWN": {
+       "signals": 148,
+       "net_per_signal": -0.0113
+      },
+      "UP": {
+       "signals": 186,
+       "net_per_signal": -0.0222
+      }
+     },
+     "entry_band": {
+      "30-70c": {
+       "signals": 174,
+       "net_per_signal": -0.0173
+      },
+      "<30c": {
+       "signals": 113,
+       "net_per_signal": -0.0129
+      },
+      ">70c": {
+       "signals": 47,
+       "net_per_signal": -0.0286
+      }
+     },
+     "volatility": {
+      "low": {
+       "signals": 152,
+       "net_per_signal": -0.023
+      },
+      "high": {
+       "signals": 85,
+       "net_per_signal": -0.0126
+      },
+      "mid": {
+       "signals": 97,
+       "net_per_signal": -0.0128
+      }
+     }
+    }
+   },
+   "10.0": {
+    "policy": [
+     "grid",
+     0.01,
+     0.2,
+     120.0
+    ],
+    "delay_s": 10.0,
+    "signals": 334,
+    "markets": 57,
+    "filled": 165,
+    "missed_entry_rate": 0.506,
+    "net_per_signal": -0.0189,
+    "net_per_trade": -0.0384,
+    "total_net": -6.33,
+    "win_rate": 0.448,
+    "target_triggers": 98,
+    "exit_miss_rate": 0.306,
+    "settled_no_bid": 4,
+    "max_drawdown": -6.33,
+    "net_per_signal_ci95_markets": [
+     -0.0297,
+     -0.0079
+    ],
+    "regimes_net_per_signal": {
+     "minute": {
+      "5-10m": {
+       "signals": 121,
+       "net_per_signal": -0.024
+      },
+      "10-15m": {
+       "signals": 142,
+       "net_per_signal": -0.0231
+      },
+      "0-5m": {
+       "signals": 71,
+       "net_per_signal": -0.0021
+      }
+     },
+     "side": {
+      "DOWN": {
+       "signals": 148,
+       "net_per_signal": -0.0189
+      },
+      "UP": {
+       "signals": 186,
+       "net_per_signal": -0.019
+      }
+     },
+     "entry_band": {
+      "30-70c": {
+       "signals": 174,
+       "net_per_signal": -0.0246
+      },
+      "<30c": {
+       "signals": 113,
+       "net_per_signal": -0.0051
+      },
+      ">70c": {
+       "signals": 47,
+       "net_per_signal": -0.0313
+      }
+     },
+     "volatility": {
+      "low": {
+       "signals": 152,
+       "net_per_signal": -0.0263
+      },
+      "high": {
+       "signals": 85,
+       "net_per_signal": -0.0144
+      },
+      "mid": {
+       "signals": 97,
+       "net_per_signal": -0.0114
+      }
+     }
+    }
+   },
+   "15.0": {
+    "policy": [
+     "grid",
+     0.01,
+     0.2,
+     120.0
+    ],
+    "delay_s": 15.0,
+    "signals": 334,
+    "markets": 57,
+    "filled": 161,
+    "missed_entry_rate": 0.518,
+    "net_per_signal": -0.0192,
+    "net_per_trade": -0.0399,
+    "total_net": -6.43,
+    "win_rate": 0.398,
+    "target_triggers": 95,
+    "exit_miss_rate": 0.432,
+    "settled_no_bid": 7,
+    "max_drawdown": -6.82,
+    "net_per_signal_ci95_markets": [
+     -0.0299,
+     -0.0071
+    ],
+    "regimes_net_per_signal": {
+     "minute": {
+      "5-10m": {
+       "signals": 121,
+       "net_per_signal": -0.0224
+      },
+      "10-15m": {
+       "signals": 142,
+       "net_per_signal": -0.0236
+      },
+      "0-5m": {
+       "signals": 71,
+       "net_per_signal": -0.0051
+      }
+     },
+     "side": {
+      "DOWN": {
+       "signals": 148,
+       "net_per_signal": -0.0138
+      },
+      "UP": {
+       "signals": 186,
+       "net_per_signal": -0.0236
+      }
+     },
+     "entry_band": {
+      "30-70c": {
+       "signals": 174,
+       "net_per_signal": -0.0235
+      },
+      "<30c": {
+       "signals": 113,
+       "net_per_signal": -0.0065
+      },
+      ">70c": {
+       "signals": 47,
+       "net_per_signal": -0.0343
+      }
+     },
+     "volatility": {
+      "low": {
+       "signals": 152,
+       "net_per_signal": -0.0206
+      },
+      "high": {
+       "signals": 85,
+       "net_per_signal": -0.0228
+      },
+      "mid": {
+       "signals": 97,
+       "net_per_signal": -0.0139
+      }
+     }
+    }
+   }
+  },
+  "[\"grid\", 0.02, 0.2, 120.0]": {
+   "2.0": {
+    "policy": [
+     "grid",
+     0.02,
+     0.2,
+     120.0
+    ],
+    "delay_s": 2.0,
+    "signals": 334,
+    "markets": 57,
+    "filled": 156,
+    "missed_entry_rate": 0.5329,
+    "net_per_signal": -0.0231,
+    "net_per_trade": -0.0496,
+    "total_net": -7.73,
+    "win_rate": 0.519,
+    "target_triggers": 91,
+    "exit_miss_rate": 0.308,
+    "settled_no_bid": 2,
+    "max_drawdown": -7.73,
+    "net_per_signal_ci95_markets": [
+     -0.0327,
+     -0.0141
+    ],
+    "regimes_net_per_signal": {
+     "minute": {
+      "5-10m": {
+       "signals": 121,
+       "net_per_signal": -0.0232
+      },
+      "10-15m": {
+       "signals": 142,
+       "net_per_signal": -0.0295
+      },
+      "0-5m": {
+       "signals": 71,
+       "net_per_signal": -0.0104
+      }
+     },
+     "side": {
+      "DOWN": {
+       "signals": 148,
+       "net_per_signal": -0.0183
+      },
+      "UP": {
+       "signals": 186,
+       "net_per_signal": -0.027
+      }
+     },
+     "entry_band": {
+      "30-70c": {
+       "signals": 174,
+       "net_per_signal": -0.0267
+      },
+      "<30c": {
+       "signals": 113,
+       "net_per_signal": -0.0095
+      },
+      ">70c": {
+       "signals": 47,
+       "net_per_signal": -0.0428
+      }
+     },
+     "volatility": {
+      "low": {
+       "signals": 152,
+       "net_per_signal": -0.0298
+      },
+      "high": {
+       "signals": 85,
+       "net_per_signal": -0.0173
+      },
+      "mid": {
+       "signals": 97,
+       "net_per_signal": -0.0179
+      }
+     }
+    }
+   },
+   "3.0": {
+    "policy": [
+     "grid",
+     0.02,
+     0.2,
+     120.0
+    ],
+    "delay_s": 3.0,
+    "signals": 334,
+    "markets": 57,
+    "filled": 140,
+    "missed_entry_rate": 0.5808,
+    "net_per_signal": -0.0227,
+    "net_per_trade": -0.0543,
+    "total_net": -7.6,
+    "win_rate": 0.521,
+    "target_triggers": 80,
+    "exit_miss_rate": 0.263,
+    "settled_no_bid": 2,
+    "max_drawdown": -7.62,
+    "net_per_signal_ci95_markets": [
+     -0.0324,
+     -0.013
+    ],
+    "regimes_net_per_signal": {
+     "minute": {
+      "5-10m": {
+       "signals": 121,
+       "net_per_signal": -0.0237
+      },
+      "10-15m": {
+       "signals": 142,
+       "net_per_signal": -0.028
+      },
+      "0-5m": {
+       "signals": 71,
+       "net_per_signal": -0.0106
+      }
+     },
+     "side": {
+      "DOWN": {
+       "signals": 148,
+       "net_per_signal": -0.0206
+      },
+      "UP": {
+       "signals": 186,
+       "net_per_signal": -0.0244
+      }
+     },
+     "entry_band": {
+      "30-70c": {
+       "signals": 174,
+       "net_per_signal": -0.0221
+      },
+      "<30c": {
+       "signals": 113,
+       "net_per_signal": -0.0149
+      },
+      ">70c": {
+       "signals": 47,
+       "net_per_signal": -0.044
+      }
+     },
+     "volatility": {
+      "low": {
+       "signals": 152,
+       "net_per_signal": -0.0279
+      },
+      "high": {
+       "signals": 85,
+       "net_per_signal": -0.0177
+      },
+      "mid": {
+       "signals": 97,
+       "net_per_signal": -0.0191
+      }
+     }
+    }
+   },
+   "5.0": {
+    "policy": [
+     "grid",
+     0.02,
+     0.2,
+     120.0
+    ],
+    "delay_s": 5.0,
+    "signals": 334,
+    "markets": 57,
+    "filled": 141,
+    "missed_entry_rate": 0.5778,
+    "net_per_signal": -0.0187,
+    "net_per_trade": -0.0442,
+    "total_net": -6.24,
+    "win_rate": 0.482,
+    "target_triggers": 81,
+    "exit_miss_rate": 0.272,
+    "settled_no_bid": 2,
+    "max_drawdown": -7.11,
+    "net_per_signal_ci95_markets": [
+     -0.0306,
+     -0.0069
+    ],
+    "regimes_net_per_signal": {
+     "minute": {
+      "5-10m": {
+       "signals": 121,
+       "net_per_signal": -0.0136
+      },
+      "10-15m": {
+       "signals": 142,
+       "net_per_signal": -0.0269
+      },
+      "0-5m": {
+       "signals": 71,
+       "net_per_signal": -0.0108
+      }
+     },
+     "side": {
+      "DOWN": {
+       "signals": 148,
+       "net_per_signal": -0.0149
+      },
+      "UP": {
+       "signals": 186,
+       "net_per_signal": -0.0217
+      }
+     },
+     "entry_band": {
+      "30-70c": {
+       "signals": 174,
+       "net_per_signal": -0.0194
+      },
+      "<30c": {
+       "signals": 113,
+       "net_per_signal": -0.0144
+      },
+      ">70c": {
+       "signals": 47,
+       "net_per_signal": -0.0262
+      }
+     },
+     "volatility": {
+      "low": {
+       "signals": 152,
+       "net_per_signal": -0.0255
+      },
+      "high": {
+       "signals": 85,
+       "net_per_signal": -0.0144
+      },
+      "mid": {
+       "signals": 97,
+       "net_per_signal": -0.0118
+      }
+     }
+    }
+   },
+   "10.0": {
+    "policy": [
+     "grid",
+     0.02,
+     0.2,
+     120.0
+    ],
+    "delay_s": 10.0,
+    "signals": 334,
+    "markets": 57,
+    "filled": 165,
+    "missed_entry_rate": 0.506,
+    "net_per_signal": -0.0194,
+    "net_per_trade": -0.0394,
+    "total_net": -6.49,
+    "win_rate": 0.455,
+    "target_triggers": 95,
+    "exit_miss_rate": 0.284,
+    "settled_no_bid": 4,
+    "max_drawdown": -6.49,
+    "net_per_signal_ci95_markets": [
+     -0.0307,
+     -0.0081
+    ],
+    "regimes_net_per_signal": {
+     "minute": {
+      "5-10m": {
+       "signals": 121,
+       "net_per_signal": -0.0251
+      },
+      "10-15m": {
+       "signals": 142,
+       "net_per_signal": -0.0233
+      },
+      "0-5m": {
+       "signals": 71,
+       "net_per_signal": -0.0021
+      }
+     },
+     "side": {
+      "DOWN": {
+       "signals": 148,
+       "net_per_signal": -0.0187
+      },
+      "UP": {
+       "signals": 186,
+       "net_per_signal": -0.02
+      }
+     },
+     "entry_band": {
+      "30-70c": {
+       "signals": 174,
+       "net_per_signal": -0.0243
+      },
+      "<30c": {
+       "signals": 113,
+       "net_per_signal": -0.0052
+      },
+      ">70c": {
+       "signals": 47,
+       "net_per_signal": -0.0357
+      }
+     },
+     "volatility": {
+      "low": {
+       "signals": 152,
+       "net_per_signal": -0.0279
+      },
+      "high": {
+       "signals": 85,
+       "net_per_signal": -0.0135
+      },
+      "mid": {
+       "signals": 97,
+       "net_per_signal": -0.0113
+      }
+     }
+    }
+   },
+   "15.0": {
+    "policy": [
+     "grid",
+     0.02,
+     0.2,
+     120.0
+    ],
+    "delay_s": 15.0,
+    "signals": 334,
+    "markets": 57,
+    "filled": 161,
+    "missed_entry_rate": 0.518,
+    "net_per_signal": -0.018,
+    "net_per_trade": -0.0373,
+    "total_net": -6.01,
+    "win_rate": 0.404,
+    "target_triggers": 90,
+    "exit_miss_rate": 0.444,
+    "settled_no_bid": 7,
+    "max_drawdown": -6.41,
+    "net_per_signal_ci95_markets": [
+     -0.0306,
+     -0.0032
+    ],
+    "regimes_net_per_signal": {
+     "minute": {
+      "5-10m": {
+       "signals": 121,
+       "net_per_signal": -0.0221
+      },
+      "10-15m": {
+       "signals": 142,
+       "net_per_signal": -0.0213
+      },
+      "0-5m": {
+       "signals": 71,
+       "net_per_signal": -0.0044
+      }
+     },
+     "side": {
+      "DOWN": {
+       "signals": 148,
+       "net_per_signal": -0.0127
+      },
+      "UP": {
+       "signals": 186,
+       "net_per_signal": -0.0222
+      }
+     },
+     "entry_band": {
+      "30-70c": {
+       "signals": 174,
+       "net_per_signal": -0.0211
+      },
+      "<30c": {
+       "signals": 113,
+       "net_per_signal": -0.0068
+      },
+      ">70c": {
+       "signals": 47,
+       "net_per_signal": -0.0334
+      }
+     },
+     "volatility": {
+      "low": {
+       "signals": 152,
+       "net_per_signal": -0.0206
+      },
+      "high": {
+       "signals": 85,
+       "net_per_signal": -0.0265
+      },
+      "mid": {
+       "signals": 97,
+       "net_per_signal": -0.0065
+      }
+     }
+    }
+   }
+  },
+  "[\"grid\", 0.05, 0.2, 120.0]": {
+   "2.0": {
+    "policy": [
+     "grid",
+     0.05,
+     0.2,
+     120.0
+    ],
+    "delay_s": 2.0,
+    "signals": 334,
+    "markets": 57,
+    "filled": 156,
+    "missed_entry_rate": 0.5329,
+    "net_per_signal": -0.0217,
+    "net_per_trade": -0.0464,
+    "total_net": -7.24,
+    "win_rate": 0.494,
+    "target_triggers": 79,
+    "exit_miss_rate": 0.291,
+    "settled_no_bid": 2,
+    "max_drawdown": -7.24,
+    "net_per_signal_ci95_markets": [
+     -0.0331,
+     -0.0104
+    ],
+    "regimes_net_per_signal": {
+     "minute": {
+      "5-10m": {
+       "signals": 121,
+       "net_per_signal": -0.0203
+      },
+      "10-15m": {
+       "signals": 142,
+       "net_per_signal": -0.0302
+      },
+      "0-5m": {
+       "signals": 71,
+       "net_per_signal": -0.0069
+      }
+     },
+     "side": {
+      "DOWN": {
+       "signals": 148,
+       "net_per_signal": -0.0157
+      },
+      "UP": {
+       "signals": 186,
+       "net_per_signal": -0.0264
+      }
+     },
+     "entry_band": {
+      "30-70c": {
+       "signals": 174,
+       "net_per_signal": -0.025
+      },
+      "<30c": {
+       "signals": 113,
+       "net_per_signal": -0.0115
+      },
+      ">70c": {
+       "signals": 47,
+       "net_per_signal": -0.0338
+      }
+     },
+     "volatility": {
+      "low": {
+       "signals": 152,
+       "net_per_signal": -0.0251
+      },
+      "high": {
+       "signals": 85,
+       "net_per_signal": -0.022
+      },
+      "mid": {
+       "signals": 97,
+       "net_per_signal": -0.0159
+      }
+     }
+    }
+   },
+   "3.0": {
+    "policy": [
+     "grid",
+     0.05,
+     0.2,
+     120.0
+    ],
+    "delay_s": 3.0,
+    "signals": 334,
+    "markets": 57,
+    "filled": 140,
+    "missed_entry_rate": 0.5808,
+    "net_per_signal": -0.0245,
+    "net_per_trade": -0.0584,
+    "total_net": -8.18,
+    "win_rate": 0.471,
+    "target_triggers": 66,
+    "exit_miss_rate": 0.227,
+    "settled_no_bid": 2,
+    "max_drawdown": -8.44,
+    "net_per_signal_ci95_markets": [
+     -0.0358,
+     -0.012
+    ],
+    "regimes_net_per_signal": {
+     "minute": {
+      "5-10m": {
+       "signals": 121,
+       "net_per_signal": -0.0245
+      },
+      "10-15m": {
+       "signals": 142,
+       "net_per_signal": -0.0331
+      },
+      "0-5m": {
+       "signals": 71,
+       "net_per_signal": -0.0073
+      }
+     },
+     "side": {
+      "DOWN": {
+       "signals": 148,
+       "net_per_signal": -0.0241
+      },
+      "UP": {
+       "signals": 186,
+       "net_per_signal": -0.0248
+      }
+     },
+     "entry_band": {
+      "30-70c": {
+       "signals": 174,
+       "net_per_signal": -0.026
+      },
+      "<30c": {
+       "signals": 113,
+       "net_per_signal": -0.0176
+      },
+      ">70c": {
+       "signals": 47,
+       "net_per_signal": -0.0352
+      }
+     },
+     "volatility": {
+      "low": {
+       "signals": 152,
+       "net_per_signal": -0.0274
+      },
+      "high": {
+       "signals": 85,
+       "net_per_signal": -0.0213
+      },
+      "mid": {
+       "signals": 97,
+       "net_per_signal": -0.0227
+      }
+     }
+    }
+   },
+   "5.0": {
+    "policy": [
+     "grid",
+     0.05,
+     0.2,
+     120.0
+    ],
+    "delay_s": 5.0,
+    "signals": 334,
+    "markets": 57,
+    "filled": 141,
+    "missed_entry_rate": 0.5778,
+    "net_per_signal": -0.0207,
+    "net_per_trade": -0.0491,
+    "total_net": -6.92,
+    "win_rate": 0.489,
+    "target_triggers": 70,
+    "exit_miss_rate": 0.4,
+    "settled_no_bid": 2,
+    "max_drawdown": -8.03,
+    "net_per_signal_ci95_markets": [
+     -0.0329,
+     -0.0078
+    ],
+    "regimes_net_per_signal": {
+     "minute": {
+      "5-10m": {
+       "signals": 121,
+       "net_per_signal": -0.0181
+      },
+      "10-15m": {
+       "signals": 142,
+       "net_per_signal": -0.0301
+      },
+      "0-5m": {
+       "signals": 71,
+       "net_per_signal": -0.0064
+      }
+     },
+     "side": {
+      "DOWN": {
+       "signals": 148,
+       "net_per_signal": -0.021
+      },
+      "UP": {
+       "signals": 186,
+       "net_per_signal": -0.0205
+      }
+     },
+     "entry_band": {
+      "30-70c": {
+       "signals": 174,
+       "net_per_signal": -0.0224
+      },
+      "<30c": {
+       "signals": 113,
+       "net_per_signal": -0.015
+      },
+      ">70c": {
+       "signals": 47,
+       "net_per_signal": -0.0283
+      }
+     },
+     "volatility": {
+      "low": {
+       "signals": 152,
+       "net_per_signal": -0.0271
+      },
+      "high": {
+       "signals": 85,
+       "net_per_signal": -0.0182
+      },
+      "mid": {
+       "signals": 97,
+       "net_per_signal": -0.013
+      }
+     }
+    }
+   },
+   "10.0": {
+    "policy": [
+     "grid",
+     0.05,
+     0.2,
+     120.0
+    ],
+    "delay_s": 10.0,
+    "signals": 334,
+    "markets": 57,
+    "filled": 165,
+    "missed_entry_rate": 0.506,
+    "net_per_signal": -0.0209,
+    "net_per_trade": -0.0422,
+    "total_net": -6.97,
+    "win_rate": 0.43,
+    "target_triggers": 81,
+    "exit_miss_rate": 0.407,
+    "settled_no_bid": 4,
+    "max_drawdown": -6.96,
+    "net_per_signal_ci95_markets": [
+     -0.0338,
+     -0.0075
+    ],
+    "regimes_net_per_signal": {
+     "minute": {
+      "5-10m": {
+       "signals": 121,
+       "net_per_signal": -0.0263
+      },
+      "10-15m": {
+       "signals": 142,
+       "net_per_signal": -0.0249
+      },
+      "0-5m": {
+       "signals": 71,
+       "net_per_signal": -0.0035
+      }
+     },
+     "side": {
+      "DOWN": {
+       "signals": 148,
+       "net_per_signal": -0.0155
+      },
+      "UP": {
+       "signals": 186,
+       "net_per_signal": -0.0251
+      }
+     },
+     "entry_band": {
+      "30-70c": {
+       "signals": 174,
+       "net_per_signal": -0.0261
+      },
+      "<30c": {
+       "signals": 113,
+       "net_per_signal": -0.0092
+      },
+      ">70c": {
+       "signals": 47,
+       "net_per_signal": -0.0297
+      }
+     },
+     "volatility": {
+      "low": {
+       "signals": 152,
+       "net_per_signal": -0.0243
+      },
+      "high": {
+       "signals": 85,
+       "net_per_signal": -0.025
+      },
+      "mid": {
+       "signals": 97,
+       "net_per_signal": -0.0119
+      }
+     }
+    }
+   },
+   "15.0": {
+    "policy": [
+     "grid",
+     0.05,
+     0.2,
+     120.0
+    ],
+    "delay_s": 15.0,
+    "signals": 334,
+    "markets": 57,
+    "filled": 161,
+    "missed_entry_rate": 0.518,
+    "net_per_signal": -0.0156,
+    "net_per_trade": -0.0323,
+    "total_net": -5.2,
+    "win_rate": 0.422,
+    "target_triggers": 84,
+    "exit_miss_rate": 0.405,
+    "settled_no_bid": 7,
+    "max_drawdown": -6.05,
+    "net_per_signal_ci95_markets": [
+     -0.0295,
+     -0.0007
+    ],
+    "regimes_net_per_signal": {
+     "minute": {
+      "5-10m": {
+       "signals": 121,
+       "net_per_signal": -0.0167
+      },
+      "10-15m": {
+       "signals": 142,
+       "net_per_signal": -0.0244
+      },
+      "0-5m": {
+       "signals": 71,
+       "net_per_signal": 0.0039
+      }
+     },
+     "side": {
+      "DOWN": {
+       "signals": 148,
+       "net_per_signal": -0.0095
+      },
+      "UP": {
+       "signals": 186,
+       "net_per_signal": -0.0204
+      }
+     },
+     "entry_band": {
+      "30-70c": {
+       "signals": 174,
+       "net_per_signal": -0.018
+      },
+      "<30c": {
+       "signals": 113,
+       "net_per_signal": -0.0072
+      },
+      ">70c": {
+       "signals": 47,
+       "net_per_signal": -0.0266
+      }
+     },
+     "volatility": {
+      "low": {
+       "signals": 152,
+       "net_per_signal": -0.0175
+      },
+      "high": {
+       "signals": 85,
+       "net_per_signal": -0.0231
+      },
+      "mid": {
+       "signals": 97,
+       "net_per_signal": -0.006
+      }
+     }
+    }
+   }
+  }
+ },
+ "adverse_selection": [
+  {
+   "delay_s": 2.0,
+   "filled_mean_mid_move_60s": -0.0203,
+   "missed_mean_mid_move_60s": 0.0524,
+   "n_filled": 156,
+   "n_missed": 178,
+   "note": "missed > filled means fills are adversely selected (the signals you get are the worse ones)"
+  },
+  {
+   "delay_s": 3.0,
+   "filled_mean_mid_move_60s": -0.0354,
+   "missed_mean_mid_move_60s": 0.0573,
+   "n_filled": 140,
+   "n_missed": 194,
+   "note": "missed > filled means fills are adversely selected (the signals you get are the worse ones)"
+  },
+  {
+   "delay_s": 5.0,
+   "filled_mean_mid_move_60s": -0.0342,
+   "missed_mean_mid_move_60s": 0.0569,
+   "n_filled": 141,
+   "n_missed": 193,
+   "note": "missed > filled means fills are adversely selected (the signals you get are the worse ones)"
+  },
+  {
+   "delay_s": 10.0,
+   "filled_mean_mid_move_60s": -0.035,
+   "missed_mean_mid_move_60s": 0.0706,
+   "n_filled": 165,
+   "n_missed": 169,
+   "note": "missed > filled means fills are adversely selected (the signals you get are the worse ones)"
+  },
+  {
+   "delay_s": 15.0,
+   "filled_mean_mid_move_60s": -0.0452,
+   "missed_mean_mid_move_60s": 0.0777,
+   "n_filled": 161,
+   "n_missed": 173,
+   "note": "missed > filled means fills are adversely selected (the signals you get are the worse ones)"
+  }
+ ]
+}

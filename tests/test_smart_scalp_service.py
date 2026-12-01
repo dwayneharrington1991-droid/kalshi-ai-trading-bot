@@ -448,7 +448,7 @@ def test_frozen_books_match_the_development_selection():
     sel = _j.load(open(Path(__file__).resolve().parents[1] / "research_artifacts/scalp1/selection_dev.json"))
     frozen = {(b["strategy"], b["mode"]): (b["param"], tuple(b["policy"])) for b in sel["selection"]}
     for book, cfg in ss.STRATEGIES.items():
-        if book == "S0_CONTROL":
+        if book == "S0_CONTROL" or book in ss.RESEARCH_BOOKS:
             continue
         mode = "settle" if cfg["exit"][0] == "settle" else "scalp"
         assert frozen[(cfg["rule"], mode)] == (cfg["param"], tuple(cfg["exit"])), book
@@ -730,8 +730,32 @@ def test_buy_preview_expires_five_seconds_after_the_signal(tmp_path, monkeypatch
     e = engine(tmp_path)
     ref = lambda t: 100000 + (t % 20) * 3 + (400 if t >= 200 else 0)
     feed(e, 0, 260, lambda t: 0.48, ref)
-    sig = e.ledger.db.execute("SELECT ts FROM events WHERE kind='PAPER_SIGNAL' AND book LIKE 'S%' AND book != 'S0_CONTROL' "
+    sig = e.ledger.db.execute("SELECT ts FROM events WHERE kind='PAPER_SIGNAL' AND book LIKE 'S%' AND book NOT IN ('S0_CONTROL', 'S0_PT3', 'S1_PT3') "
                               "ORDER BY id LIMIT 1").fetchone()
     txt = next(p["text"] for p in e.previews if "ACTION: BUY" in p["text"])
     exp = ss.datetime.fromtimestamp(sig[0] + ss.SIGNAL_EXPIRY_S, ss.timezone.utc).strftime("%H:%M:%S UTC")
     assert f"Signal expiry: {exp}" in txt and ss.SIGNAL_EXPIRY_S == 5.0
+
+
+def test_scalp3_pt_arms_match_the_preregistration_and_stay_silent(tmp_path, monkeypatch):
+    reg = json.load(open(Path(__file__).resolve().parents[1] / "research_artifacts/scalp3/prereg_s1_profit_take.json"))
+    arm = ss.STRATEGIES["S1_PT3"]
+    assert reg["arm"]["name"] == "S1_PT3" and list(arm["exit"]) == reg["arm"]["exit"]
+    assert (arm["rule"], arm["param"]) == (ss.STRATEGIES["S1_DV_EDGE"]["rule"], ss.STRATEGIES["S1_DV_EDGE"]["param"])
+    assert ss.STRATEGIES["S0_PT3"]["rule"] == "S0_CONTROL" and ss.STRATEGIES["S0_PT3"]["exit"] == arm["exit"]
+    assert not set(ss.RESEARCH_BOOKS) & set(ss.SIGNAL_BOOKS)
+    for book in ("S1_DV_EDGE", "S1_PT3"):   # an S1 entry that the test can trigger
+        monkeypatch.setitem(ss.STRATEGIES, book, dict(ss.STRATEGIES[book], param=0.05))
+    e = engine(tmp_path)
+    queued = []
+    e.outbox = type("Stub", (), {"invalidate_position": lambda self, *a: None})()
+    monkeypatch.setattr(e, "notify", lambda ts, kind, key, text, **kw: queued.append((kind, kw.get("book"))) or True)
+    ref = lambda t: 100000 + (t % 20) * 3 + (150 if t >= 200 else 0)
+    feed(e, 0, 400, lambda t: 0.48 if t < 240 else 0.60, ref)
+    sig = lambda b: [json.loads(r[4])["t"] for r in kinds(e, "PAPER_SIGNAL") if r[0] == b]
+    assert sig("S1_PT3") and sig("S1_PT3")[0] == sig("S1_DV_EDGE")[0]          # identical first entry
+    assert len(set(map(lambda t: int(t // 60), sig("S0_PT3")))) == len(sig("S0_PT3")) > 1   # own 1/min cadence
+    assert sig("S0_PT3")[0] == sig("S0_CONTROL")[0]       # same first entry; exits differ, so later gates may differ
+    assert all("PT3" not in str(b) for _, b in queued)                       # research arms never notify
+    perf = ss.performance(e.ledger)
+    assert perf["overall_rule_books"]["completed"] == sum(perf["books"].get(b, {}).get("closed", 0) for b in ss.SIGNAL_BOOKS)

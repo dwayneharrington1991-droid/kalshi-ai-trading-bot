@@ -19,8 +19,19 @@ button{background:#1a2c40;cursor:pointer;max-width:none}#msg{font-size:13px;colo
 .pos{border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:8px}.pos .st{font-size:22px;font-weight:800}
 .risk{color:#f85149}.hold{color:var(--amber)}.exit{color:var(--up)}.stale{color:var(--muted)}
 details summary{cursor:pointer;color:var(--muted);font-size:13px;min-height:44px;display:flex;align-items:center}
+.horizon-action{font-size:clamp(32px,10vw,52px);margin:6px 0;font-weight:800}
+.horizon-meta{margin:8px 0;line-height:1.5}
+.horizon-table td,.horizon-table th{text-align:center}
 .live-mode .legacy-signal,.live-mode:not(.show-research) .research-card{display:none}
 </style></head><body><main>
+<section class="card" aria-labelledby="horizon-title">
+<h1 id="horizon-title" class="lbl">SMART SCALP — NEXT 2–5 MINUTES</h1>
+<div class="lbl">BEST OPPORTUNITY <span id="horizon-best">NONE</span></div><div id="horizon-call" class="horizon-action wait">WAIT</div>
+<div id="horizon-reason" class="lbl">Waiting for fresh quotes.</div>
+<div id="horizon-meta" class="horizon-meta">—</div>
+<table class="horizon-table"><thead><tr><th>Horizon</th><th>Call</th><th>UP contract</th><th>DOWN contract</th></tr></thead><tbody id="horizon-rows"></tbody></table>
+<div class="lbl horizon-meta">Directions refer to the contract’s executable bid. Paper research.</div>
+</section>
 <div class="banner legacy-signal">PAPER / SHADOW MODE · no orders are placed · scalp Telegram notices are labelled PAPER / UNVALIDATED and are not trading instructions · no strategy is validated</div>
 <div id="stale" class="banner" style="color:#fff;background:#7f1d1d;border-color:#f85149" hidden>DATA NOT CURRENT — do not act on any recommendation until the feed recovers</div>
 <div id="health" class="lbl">checking…</div><div id="valid" class="banner research-card" style="color:#91a5be;border-color:#263448;background:#0b1420"></div>
@@ -53,6 +64,8 @@ details summary{cursor:pointer;color:var(--muted);font-size:13px;min-height:44px
 <div class="lbl" style="margin-top:6px">A spike assumes entry at the signal ask. It measures whether a later bid within 120 s implied at least +3¢ after modeled fees.</div></section>
 <section class="card"><div class="lbl">CONFIRMED MANUAL FILLS</div><div id="manualper">No confirmed exits.</div></section>
 <section class="card research-card"><div class="lbl">TARGET-HIT PREDICTION ACCURACY (SCALP2-P, frozen model, prospective; measurement only — not a trading signal)</div><div class="scroll"><table id="tp"></table></div><div id="tpn" class="lbl"></div></section>
+<section class="card research-card"><div class="lbl">SHADOW BID MOMENTUM · LAST 24 HOURS OF CLOSED MARKETS</div>
+<div class="scroll"><table id="horizon-scores"></table></div></section>
 <section class="card research-card"><div class="lbl">PAPER DETAIL</div><div class="scroll"><table id="perf"></table></div>
 <div id="f5" class="lbl" style="margin-top:8px"></div>
 <div class="lbl" style="margin-top:10px">BY ENTRY PRICE BAND (closed trades)</div><div class="scroll"><table id="bands"></table></div></section>
@@ -122,7 +135,34 @@ function renderLive(){
   }).join(' | ');
   $('livefinal').textContent='FINAL 5 MIN · '+(liveView.final5||'PENDING')+(liveView.ticker?' · '+liveView.ticker:'');
 }
-function tick(){renderLive();if(!sig){return}const left=(sig.expires_ts*1000-now())/1000;$('sig').innerHTML=`<span class="${sig.side==='UP'?'up':'down'}">PAPER BUY ${sig.side}</span> at ${c(sig.ask)} · `+(left>0?`<span class="wait">expires in ${left.toFixed(1)} s</span>`:`<span class="dead">EXPIRED ${hms(sig.expires_ts*1000)} UTC — do not act</span>`);$('sigd').textContent=`${sig.ticker} · signal ${hms(sig.signal_ts*1000)} UTC · ${sig.books.join(', ')} · PAPER / UNVALIDATED`}
+const horizons=[120,180,240,300];
+let horizonView=null,horizonRows=null;
+function renderHorizons(){
+  const t=now()/1000;
+  const h=horizonView;
+  const fresh=h&&Number.isFinite(h.quote_received_at)&&h.quote_received_at<=t&&t<h.quote_expires_at&&t<h.closes_at;
+  $('horizon-call').textContent=fresh?h.primary_call:'WAIT';
+  $('horizon-best').textContent=fresh?(h.best_opportunity||'NONE'):'NONE';
+  $('horizon-reason').textContent=fresh?h.reason:'Waiting for fresh quotes.';
+  const table=$('horizon-rows');
+  const meta=$('horizon-meta');
+  const up=fresh?h.contracts.UP:{},down=fresh?h.contracts.DOWN:{};
+  const line=fresh?h.ticker+' · UP ask '+c(up.ask)+' · DOWN ask '+c(down.ask)
+    +' · quote '+(t-h.quote_received_at).toFixed(1)+'s old · '+Math.max(0,Math.floor(h.closes_at-t))+'s left · After fees '+m(h.estimated_net):'—';
+  if(meta.textContent!==line)meta.textContent=line;
+  const rows=horizons.map(s=>{
+    const call=fresh&&h.calls&&t+s<h.closes_at?h.calls[s]:'WAIT';
+    return '<tr><th scope="row">NEXT '+s/60+' MIN</th><td>'+call+'</td>'+[up,down].map(side=>{
+    const f=side.forecasts&&side.forecasts[s];
+    let label='WAIT';
+    if(fresh&&t+s>=h.closes_at)label='Closes before horizon';
+    else if(f&&f.shadow_momentum)label='WAIT · '+f.shadow_momentum+' shadow';
+    return '<td>'+label+'</td>';
+    }).join('')+'</tr>';
+  }).join('');
+  if(horizonRows!==rows){table.innerHTML=rows;horizonRows=rows;}
+}
+function tick(){renderLive();renderHorizons();if(!sig){return}const left=(sig.expires_ts*1000-now())/1000;$('sig').innerHTML=`<span class="${sig.side==='UP'?'up':'down'}">PAPER BUY ${sig.side}</span> at ${c(sig.ask)} · `+(left>0?`<span class="wait">expires in ${left.toFixed(1)} s</span>`:`<span class="dead">EXPIRED ${hms(sig.expires_ts*1000)} UTC — do not act</span>`);$('sigd').textContent=`${sig.ticker} · signal ${hms(sig.signal_ts*1000)} UTC · ${sig.books.join(', ')} · PAPER / UNVALIDATED`}
 const esc=x=>String(x==null?'':x).replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
 const q2=x=>x==null?'—':(+x).toFixed(2).replace(/\.00$/,'');
 function renderAccount(a){
@@ -177,7 +217,13 @@ else if(s.fetch_error&&liveView)liveView={...liveView,publishedAt:NaN};
 else liveView=null;
 document.body.classList.toggle('live-mode',!!liveView);
 $('livecard').hidden=!liveView;
-sig=liveView?null:s.active_signal||null;tick();
+sig=liveView?null:s.active_signal||null;
+horizonView=s.scalp_horizons||null;
+const scores=s.scalp_horizon_scores||{};
+$('horizon-scores').innerHTML='<tr><th>Horizon</th><th>Correct</th><th>Wrong</th><th>WAIT</th><th>Unverified</th><th>Coverage</th><th>N</th></tr>'
+  +horizons.map(h=>{const v=scores[h]||{};const col=[v.correct,v.wrong,v.wait,v.invalid,v.coverage==null?'—':Math.round(100*v.coverage)+'%',v.eligible];
+  return '<tr><th scope="row">'+h/60+' MIN</th>'+col.map(x=>'<td>'+(x==null?'—':x)+'</td>').join('')+'</tr>';}).join('');
+tick();
 const snapshotAge=(now()-Date.parse(s.generated_at))/1000;
 let st=!Number.isFinite(snapshotAge)||snapshotAge>15||snapshotAge< -2||typeof s.status!=='string'?'SYSTEM INACTIVE':s.status;
 const observed=s.market||{};

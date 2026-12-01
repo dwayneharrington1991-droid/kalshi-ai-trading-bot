@@ -35,6 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import research_scalp as sc  # noqa: E402
 import scalp_alert_preview as preview  # noqa: E402
 from scalp_live import LiveScalp  # noqa: E402
+from scalp_horizons import HorizonJournal, scoreboard as horizon_scoreboard  # noqa: E402
 import scalp_notify as notify  # noqa: E402
 from scalp_account import market_close_ts  # noqa: E402
 
@@ -263,6 +264,10 @@ class Engine:
     def __init__(self, ledger):
         self.ledger = ledger
         self.market, self.rows, self.times = None, [], []
+        self.horizons = None
+        self.horizon_view = None
+        self.horizon_scores = None
+        self.horizon_scored_at = None
         self.positions = {}          # id -> Position
         self.pending_entries = []    # (book, side, decided_t, limit, qty)
         self.last_entry = {}         # (book, ticker) -> t
@@ -348,6 +353,12 @@ class Engine:
                "depth": {"up": quote.get("up_bid_depth5"), "down": quote.get("down_bid_depth5")}}
         self.rows.append(row)
         self.times.append(row["t"])
+        self.horizon_view = None
+        if self.horizons:
+            try:
+                self.horizon_view = self.horizons.observe(self.market, ts, quote_received_at, row, btc_ts=ref_ts)
+            except sqlite3.Error as exc:
+                self.errors = (self.errors + [f"horizon journal unavailable: {type(exc).__name__}"])[-5:]
         return True
 
     # ---------------------------------------------------------------- decisions
@@ -1642,8 +1653,16 @@ def serve(engine, ledger):
 
 
 def main():
+    try:
+        build_commit = (Path(__file__).resolve().parent.parent / "INSTALLED_COMMIT").read_text().strip()
+    except OSError:
+        build_commit = None
     ledger = Ledger(HOME / "scalp.sqlite3")
     engine = Engine(ledger)
+    try:
+        engine.horizons = HorizonJournal(HOME / "horizons.sqlite3")
+    except sqlite3.Error as exc:
+        engine.errors.append(f"horizon journal unavailable: {type(exc).__name__}")
     engine.restore(now_ts())
     try:
         engine.outbox = notify.Outbox(HOME / "notify.sqlite3")
@@ -1689,6 +1708,15 @@ def main():
         except Exception as exc:  # noqa: BLE001 - a failed read is recorded; the page shows SYSTEM INACTIVE
             engine.errors = (engine.errors + [f"{iso(ts)} {type(exc).__name__}: {str(exc)[:120]}"])[-5:]
             view = None
+        if engine.horizons and engine.market and engine.market["opens"] != engine.horizon_scored_at:
+            try:
+                opens = engine.market["opens"]
+                engine.horizon_scores = horizon_scoreboard(engine.horizons.db, opens - 86400, opens)
+                engine.horizon_scored_at = opens
+            except sqlite3.Error:
+                engine.errors = (engine.errors + ["horizon scoreboard unavailable"])[-5:]
+                engine.horizon_scores = None
+                engine.horizon_scored_at = engine.market["opens"]
         if ts >= next_slow:
             next_slow = ts + 60
             try:
@@ -1722,8 +1750,10 @@ def main():
                 engine.errors = (engine.errors + [f"{iso(ts)} account {type(exc).__name__}"])[-5:]
             active_market = engine.market if engine.market and ts < engine.market["closes"] else None
             engine.state.update({
-                "generated_at": iso(ts), "mode": "PAPER / SHADOW", "live_trading": "DISABLED - manual trading only",
+                "generated_at": iso(ts), "build_commit": build_commit, "mode": "PAPER / SHADOW", "live_trading": "DISABLED - manual trading only",
                 "telegram": tg, "notices": recent, "active_signal": engine.active_signal,
+                "scalp_horizons": engine.horizon_view if view and alive and active_market else None,
+                "scalp_horizon_scores": engine.horizon_scores,
                 "live_signals": {
                     "enabled": engine.live_enabled, "experimental": True,
                     "ticker": active_market["ticker"] if active_market else None,

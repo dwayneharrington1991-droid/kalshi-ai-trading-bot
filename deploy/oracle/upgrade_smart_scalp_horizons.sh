@@ -1,0 +1,107 @@
+#!/bin/bash
+# Upgrade an existing, healthy PAPER 8770 installation. Run as opc after green hosted CI.
+set -Eeuo pipefail
+sha=${1:?full release SHA required}
+[[ $sha =~ ^[0-9a-f]{40}$ ]] || exit 2
+[[ $(id -un) == opc ]] || exit 2
+root=/home/opc/dual-ai-alerts
+repo=/home/opc/kalshi-ai-trading-bot
+py=$repo/.venv/bin/python
+code=$root/scalp_code
+units=(kalshi-smart-scalp kalshi-scalp-telegram kalshi-scalp-account)
+branch=codex/smart-scalp-horizon-forecast
+exec 9>"$root/.smart-scalp-deploy.lock"
+flock -n 9 || { echo 'Another Smart Scalp release operation holds the lock.' >&2; exit 3; }
+[[ -d $code && ! -L $code && -f $code/INSTALLED_COMMIT ]] || exit 3
+prior=$(cat "$code/INSTALLED_COMMIT")
+[[ $prior =~ ^[0-9a-f]{40}$ ]] || exit 3
+free=$(df -BM --output=avail / | tail -1 | tr -dc 0-9)
+memory=$(awk '/^MemAvailable:/{print int($2/1024)}' /proc/meminfo)
+(( free >= 10240 && memory >= 1000 )) || { echo 'Disk or memory gate failed.' >&2; exit 3; }
+sudo -n -l /usr/bin/systemctl restart "${units[@]}" >/dev/null
+for u in "${units[@]}"; do systemctl is-active --quiet "$u"; done
+"$py" - "$root/scalp/telegram.json" <<'PY'
+import json, pathlib, sys
+p = pathlib.Path(sys.argv[1])
+if p.exists():
+    mode = json.loads(p.read_text()).get("delivery_mode", "legacy")
+    if mode != "legacy":
+        raise SystemExit("PAPER-only release requires legacy Telegram delivery mode")
+PY
+opening_identity(){
+    curl -fsS --max-time 5 http://127.0.0.1:8768/healthz | "$py" -c '
+import json, sys
+s = json.load(sys.stdin)
+commit = s.get("build_commit")
+if s.get("status") != "HEALTHY" or not commit or commit == "unknown":
+    raise SystemExit("Opening dashboard health or build identity is unavailable")
+print(commit)'
+}
+check_scalp(){
+    local expected=${1:-}
+    for u in "${units[@]}"; do systemctl is-active --quiet "$u" || return 1; done
+    curl -fsS --max-time 5 http://127.0.0.1:8770/scalp/api/status | "$py" -c '
+import datetime, json, sys
+s = json.load(sys.stdin)
+age = (datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(s["generated_at"])).total_seconds()
+if (not 0 <= age <= 12 or s.get("mode") != "PAPER / SHADOW"
+        or not s.get("live_trading", "").startswith("DISABLED")
+        or s.get("status") in ("STARTING", "SYSTEM INACTIVE", None)
+        or s.get("live_signals", {}).get("enabled") is True):
+    raise SystemExit("Scalp readiness or paper-only guard failed")
+if sys.argv[1] and (s.get("build_commit") != sys.argv[1] or
+        (s.get("scalp_horizons") or {}).get("version") != "bid-direction-v1"):
+    raise SystemExit("Scalp build or horizon pipeline is not ready")
+' "$expected"
+}
+opening=$(opening_identity)
+check_scalp
+if [[ $prior == "$sha" ]]; then check_scalp "$sha"; echo "ALREADY_INSTALLED $sha"; exit; fi
+git -C "$repo" fetch --quiet --no-tags origin "refs/heads/$branch:refs/remotes/origin/$branch"
+git -C "$repo" merge-base --is-ancestor "$sha" "refs/remotes/origin/$branch"
+git -C "$repo" merge-base --is-ancestor "$prior" "$sha"
+stage=$(mktemp -d "$root/.scalp_horizons.XXXXXXXX")
+mkdir "$stage/scripts"
+chmod 0755 "$stage" "$stage/scripts"
+for f in smart_scalp_service.py smart_scalp_page.html research_scalp.py scalp_alert_preview.py scalp_notify.py scalp_account.py scalp_live.py scalp_horizons.py; do
+    git -C "$repo" show "$sha:scripts/$f" > "$stage/scripts/$f"
+done
+git -C "$repo" show "$sha:research_artifacts/scalp2/logistic_target_hit.json" > "$stage/scripts/logistic_target_hit.json"
+printf '%s\n' "$sha" > "$stage/INSTALLED_COMMIT"
+"$py" -P -c 'import sys; sys.path.insert(0,sys.argv[1]); import smart_scalp_service, scalp_account, scalp_notify' "$stage/scripts"
+backup=$root/scalp_code.prev-${stage##*.}
+rollback(){
+    rc=$?
+    trap - EXIT
+    (( rc != 0 )) || return 0
+    if [[ -d $backup ]]; then
+        set +e
+        if [[ -d $code ]]; then mv -T "$code" "$stage.failed" || exit 12; fi
+        mv -T "$backup" "$code" || exit 12
+        if sudo -n /usr/bin/systemctl restart "${units[@]}"; then
+            for ((i=0;i<15;i++)); do
+                if check_scalp; then echo "ROLLED_BACK $prior" >&2; exit "$rc"; fi
+                sleep 2
+            done
+        fi
+        echo "ROLLBACK UNVERIFIED $prior" >&2
+        exit 12
+    fi
+    exit "$rc"
+}
+trap rollback EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+mv -T "$code" "$backup"
+mv -T "$stage" "$code"
+sudo -n /usr/bin/systemctl restart "${units[@]}"
+for ((i=0;i<18;i++)); do
+    if check_scalp "$sha"; then
+        [[ $(opening_identity) == "$opening" ]] || exit 6
+        echo "INSTALL_OK $sha previous=$prior backup=$backup"
+        exit 0
+    fi
+    sleep 2
+done
+exit 5

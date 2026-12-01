@@ -87,3 +87,26 @@ def test_scalp_refresh_recovers_and_clears_stale_quotes(path, expected):
     assert result["command"].startswith("BUY UP ")
     assert result["liveOutage"] == "Live signal feed unavailable"
     assert result["id"] == "09090909-0909-4909-8909-090909090909"
+
+
+def test_horizon_widget_uses_quote_expiry_and_market_close():
+    html = (ROOT / "scripts/smart_scalp_page.html").read_text()
+    source = html[html.index("const horizons="):html.index("function tick()")]
+    result = node("""
+        let clock=102;
+        const nodes={}; const $=id=>nodes[id]??(nodes[id]={});
+        const now=()=>clock*1000, c=x=>x==null?'—':Math.round(x*100)+'¢', m=()=> '—';
+    """ + source + """
+        horizonView={quote_received_at:100,quote_expires_at:105,closes_at:345,
+          ticker:'CURRENT',primary_call:'WAIT',reason:'unvalidated',
+          contracts:{UP:{ask:.43,forecasts:{120:{shadow_momentum:'UP'}}},DOWN:{ask:.58}}};
+        renderHorizons();
+        const fresh=[nodes['horizon-meta'].textContent,nodes['horizon-rows'].innerHTML];
+        clock=105;
+        renderHorizons();
+        const stale=[nodes['horizon-meta'].textContent,nodes['horizon-rows'].innerHTML];
+        console.log(JSON.stringify({fresh,stale}));
+    """)
+    assert "UP ask 43¢" in result["fresh"][0]
+    assert "UP shadow" in result["fresh"][1] and "Closes before horizon" in result["fresh"][1]
+    assert result["stale"][0] == "—" and "UP shadow" not in result["stale"][1]

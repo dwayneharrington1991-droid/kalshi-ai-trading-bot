@@ -34,6 +34,7 @@ from uuid import UUID
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import research_scalp as sc  # noqa: E402
 import scalp_alert_preview as preview  # noqa: E402
+from scalp_live import LiveScalp  # noqa: E402
 import scalp_notify as notify  # noqa: E402
 
 HOME = Path(os.environ.get("SCALP_HOME", str(Path.home() / "dual-ai-alerts" / "scalp")))
@@ -276,11 +277,14 @@ class Engine:
         self.account = {"health": "NOT_INSTALLED", "open": [], "closed": []}
         self.account_mtime = None
         self.real_hold = {}          # cycle id -> (state, t)
+        self.live_enabled = False
+        self.live_scalp = LiveScalp(ledger)
+        self.live_final5 = None
         self.real_stale = {}         # cycle id -> stale episode start
 
     def notify(self, ts, kind, key, text, **kw):
         """Queue a paper notice (never sends; never raises into the trading loop). True if newly queued."""
-        if self.outbox is None:
+        if self.outbox is None or (self.live_enabled != (kind in notify.LIVE_KINDS)):
             return False
         try:
             ticker = kw.pop("ticker", self.market["ticker"] if self.market else None)
@@ -307,6 +311,10 @@ class Engine:
                             None, decided_t=decided, limit=limit, reason="market closed before a fill",
                             version=STRATEGY_VERSION, execution_version=EXECUTION_VERSION)
         self.market, self.rows, self.times = m, [], []
+        self.live_scalp.new_market(m, ts)
+        with self.ledger.lock:
+            prior = self.ledger.db.execute("SELECT forecast FROM final5 WHERE ticker=?", (m["ticker"],)).fetchone()
+        self.live_final5 = prior[0] if prior else None
         self.pending_entries = []
         self.tp_done = {key for key in self.tp_done if key[0] == m["ticker"]}
         self.last_entry = {key: value for key, value in self.last_entry.items() if key[1] == m["ticker"]}
@@ -627,8 +635,17 @@ class Engine:
                 m["ticker"], side, books[0][2], last[size_k], last[bid_k], last[bsz_k], ts, expiry,
                 [(b, ex) for b, ex, _ in books], VALIDATION["label"]),
                 book=",".join(b for b, _, _ in books), expires_at=expiry)
+        if self.live_enabled:
+            try:
+                self.live_scalp.step(
+                    ts, last, feats, lambda side: self.fires("S1_DV_EDGE", feats[side], t),
+                    self.notify, lambda key: self.outbox.buy_delivered_at(key) if self.outbox is not None else None,
+                )
+                self.maybe_live_final5(ts, feats)
+            except sqlite3.Error as exc:
+                self.errors = (self.errors + [f"live signal journal unavailable: {type(exc).__name__}"])[-5:]
         # 4) final 5-minute outlook
-        if (FINAL5_AT_S <= t <= FINAL5_AT_S + FINAL5_GRACE_S and
+        elif (FINAL5_AT_S <= t <= FINAL5_AT_S + FINAL5_GRACE_S and
                 self.usable_quote(t, FINAL5_AT_S) and m["ticker"] not in self.final5_done):
             self.final5(ts, t, feats)
         return out
@@ -899,24 +916,47 @@ class Engine:
                         pos.to_dict(), 1.0 if won else 0.0, net, "settled at the official outcome",
                         ts - pos.opened_ts), book=pos.book, position_id=pos.id, ticker=pos.ticker)
 
-    def final5(self, ts, t, feats):
-        m, last = self.market, self.rows[-1]
-        ub, ua = last["ub"], last["ua"]
+    def maybe_live_final5(self, ts, feats=None):
+        if not self.live_enabled or self.market is None or self.live_final5 is not None:
+            return
+        t = ts - self.market["opens"]
+        if not FINAL5_AT_S <= t < 900:
+            return
+        in_window = t <= FINAL5_AT_S + FINAL5_GRACE_S
+        if in_window:
+            if feats is not None and self.usable_quote(t, FINAL5_AT_S):
+                self.final5(ts, t, feats)
+            return
+        # Never reconstruct a directional forecast from a quote after the decision window.
+        self.final5(ts, t, {"UP": None}, unavailable=True)
+
+    def final5(self, ts, t, feats, *, unavailable=False):
+        m = self.market
+        last = self.rows[-1] if self.rows and not unavailable else {}
+        ub, ua = last.get("ub"), last.get("ua")
         p_k = None if ub is None or ua is None or ua - ub > FINAL5_MAX_SPREAD else (ub + ua) / 2
         p_f = feats["UP"]["fair"] if feats["UP"] else None
         p = p_k
         forecast = "WAIT" if p is None else ("UP" if p >= 0.55 else "DOWN" if p <= 0.45 else "WAIT")
-        dist = (last["ref"] - m["strike"]) if last["ref"] is not None else None
+        dist = (last["ref"] - m["strike"]) if last.get("ref") is not None else None
         agree = ("fair-value model " + ("UP" if p_f >= 0.5 else "DOWN") if p_f is not None else "fair value n/a") + \
                 (", Kalshi " + ("UP" if p_k >= 0.5 else "DOWN") if p_k is not None else "")
         with self.ledger.lock:
             inserted = self.ledger.db.execute("INSERT OR IGNORE INTO final5(ticker,ts,p_up_kalshi,p_up_fair,forecast,up_bid,up_ask,"
                                    "distance,detail) VALUES(?,?,?,?,?,?,?,?,?)",
                                    (m["ticker"], ts, p_k, p_f, forecast, ub, ua, dist,
-                                    json.dumps({"t": t, "execution_version": EXECUTION_VERSION})))
+                                    json.dumps({"t": t, "execution_version": EXECUTION_VERSION,
+                                                "unavailable_at_cutoff": unavailable})))
             self.ledger.db.commit()
         self.final5_done.add(m["ticker"])
         if not inserted.rowcount:
+            return
+        self.live_final5 = forecast
+        if self.live_enabled:
+            expiry = min(m["opens"] + FINAL5_AT_S + 20, m["closes"])
+            if ts < expiry:
+                self.notify(ts, "LIVE_FINAL5", f"LIVE_FINAL5|{m['ticker']}", notify.live_final5(m["ticker"], forecast),
+                            expires_at=expiry)
             return
         p_dir = None if forecast == "WAIT" else (p if forecast == "UP" else 1 - p)   # probability of the call
         self.preview(ts, text := preview.final5_alert(m["ticker"], forecast, p_dir,
@@ -1512,6 +1552,7 @@ def main():
     next_disc, next_slow, ref_cache = 0.0, 0.0, (None, None)
     while True:
         ts = now_ts()
+        engine.live_enabled = notify.load_config(HOME / "telegram.json").get("delivery_mode") == notify.LIVE_MODE
         try:
             if engine.market is None or ts >= engine.market["closes"] or ts >= next_disc:
                 if engine.market is None or ts >= engine.market["closes"]:
@@ -1556,6 +1597,10 @@ def main():
                 perf = engine.state.get("performance")
             engine.state["performance"] = perf
         with engine.lock:
+            try:
+                engine.maybe_live_final5(now_ts())
+            except sqlite3.Error:
+                engine.errors = (engine.errors + ["final five minute journal unavailable"])[-5:]
             engine.feed_watch(ts)
             try:
                 tg = json.loads((HOME / "scalp_telegram_status.json").read_text())
@@ -1570,9 +1615,15 @@ def main():
                 engine.state["account"] = engine.real_positions(ts)
             except Exception as exc:  # noqa: BLE001
                 engine.errors = (engine.errors + [f"{iso(ts)} account {type(exc).__name__}"])[-5:]
+            active_market = engine.market if engine.market and ts < engine.market["closes"] else None
             engine.state.update({
                 "generated_at": iso(ts), "mode": "PAPER / SHADOW", "live_trading": "DISABLED - manual trading only",
                 "telegram": tg, "notices": recent, "active_signal": engine.active_signal,
+                "live_signals": {
+                    "enabled": engine.live_enabled, "experimental": True,
+                    "ticker": active_market["ticker"] if active_market else None,
+                    "positions": engine.live_scalp.view(ts), "final5": engine.live_final5 if active_market else None,
+                },
                 "strategy_version": STRATEGY_VERSION,
                 "execution_version": EXECUTION_VERSION,
                 "target_hit_model_sha256": engine.tp_sha,

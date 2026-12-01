@@ -19,7 +19,7 @@ git -C "$REPO" fetch --quiet --no-tags origin "+refs/heads/$BR:refs/remotes/orig
 git -C "$REPO" merge-base --is-ancestor "$SHA" "refs/remotes/origin/$BR" || { echo "REFUSED: $SHA not on $BR"; exit 2; }
 new=$(mktemp -d /home/opc/dual-ai-alerts/.scalp_code.XXXXXX)
 mkdir -p "$new/scripts"
-for f in smart_scalp_service.py smart_scalp_page.html research_scalp.py scalp_alert_preview.py scalp_notify.py scalp_account.py; do
+for f in smart_scalp_service.py smart_scalp_page.html research_scalp.py scalp_alert_preview.py scalp_notify.py scalp_account.py scalp_live.py; do
   git -C "$REPO" show "$SHA:scripts/$f" > "$new/scripts/$f"
 done
 git -C "$REPO" show "$SHA:research_artifacts/scalp2/logistic_target_hit.json" > "$new/scripts/logistic_target_hit.json"

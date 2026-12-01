@@ -34,7 +34,10 @@ POSITION_ADVICE = ("PAPER_HOLD", "PAPER_EXIT", "MANUAL_HOLD", "MANUAL_EXIT", "MA
 
 # priorities: higher = more important (survives rate limits first)
 P_HOLD, P_BUY, P_INFO, P_EXIT, P_URGENT = 0, 1, 2, 3, 4
-KIND_PRIORITY = {"PAPER_BUY": P_BUY, "PAPER_HOLD": P_HOLD, "PAPER_EXIT": P_EXIT, "PAPER_CLOSED": P_INFO,
+LIVE_MODE = "live_experimental"
+LIVE_ENTRY_REACTION_S = 3.0
+LIVE_KINDS = frozenset({"LIVE_BUY", "LIVE_SELL", "LIVE_FINAL5"})
+KIND_PRIORITY = {"LIVE_BUY": P_BUY, "LIVE_SELL": P_EXIT, "LIVE_FINAL5": P_INFO,"PAPER_BUY": P_BUY, "PAPER_HOLD": P_HOLD, "PAPER_EXIT": P_EXIT, "PAPER_CLOSED": P_INFO,
                  "RISK_WARNING": P_EXIT, "TIME_WARNING": P_INFO, "DATA_STALE": P_URGENT, "DATA_RECOVERED": P_INFO,
                  "FEED_FAILURE": P_URGENT, "FINAL5": P_INFO, "MANUAL_HOLD": P_INFO, "MANUAL_EXIT": P_URGENT,
                  "MANUAL_RISK": P_URGENT, "TEST": P_URGENT,
@@ -49,7 +52,7 @@ ACTIVE_MARKET_KINDS = frozenset({
     "PAPER_BUY", "PAPER_HOLD", "PAPER_EXIT", "MANUAL_HOLD", "MANUAL_EXIT",
     "MANUAL_RISK", "RISK_WARNING", "TIME_WARNING", "FINAL5",
     "REAL_EXIT", "REAL_RISK", "REAL_TIME", "REAL_STALE", "REAL_HOLD",
-})
+}) | LIVE_KINDS
 EXPIRY_MARGIN_S = 1.0         # an expiring signal must arrive with at least this much life left, else not sent
 
 # routine/explanatory notices kept OFF Telegram by default (still recorded and shown on the dashboard)
@@ -57,6 +60,7 @@ QUIET_KINDS = frozenset({"PAPER_HOLD", "PAPER_CLOSED", "RISK_WARNING", "TIME_WAR
                          "MANUAL_HOLD", "REAL_HOLD"})
 
 DEFAULT_CONFIG = {
+    "delivery_mode": "legacy",
     "enabled": False,               # master switch for the scalp stream (opening alerts are unaffected either way)
     "kinds": sorted(KIND_PRIORITY.keys() - QUIET_KINDS),  # delivered kinds (QUIET_KINDS: dashboard only)
     "per_minute": 6,                # global scalp messages per rolling 60 s (urgent notices get +3 reserve)
@@ -98,7 +102,9 @@ def load_config(path=None):
     cfg = dict(DEFAULT_CONFIG)
     path = Path(path) if path else HOME / "telegram.json"
     try:
-        cfg.update({k: v for k, v in json.loads(path.read_text()).items() if k in DEFAULT_CONFIG})
+        data = json.loads(path.read_text())
+        if isinstance(data, dict):
+            cfg.update({k: v for k, v in data.items() if k in DEFAULT_CONFIG})
     except (OSError, ValueError):
         pass
     return cfg
@@ -143,6 +149,13 @@ class Outbox:
             (ticker, position_id, *POSITION_ADVICE),
         )
 
+    def buy_delivered_at(self, key):
+        row = self.db.execute(
+            "SELECT sent_at FROM notices WHERE dedup_key=? AND kind='LIVE_BUY' AND status='SENT' "
+            "AND sent_at >= created_at AND sent_at < expires_at", (key,)
+        ).fetchone()
+        return row[0] if row else None
+
     def recent(self, n=10):
         cols = ("id", "created_at", "kind", "ticker", "book", "expires_at", "status", "sent_at", "latency_s", "error")
         return [dict(zip(cols, r)) for r in self.db.execute(
@@ -164,6 +177,19 @@ def _head(title):
 
 def _sz(x):
     return "—" if x is None else f"{x:g}"
+
+
+def live_buy(ticker, side, ask, expiry, created):
+    seconds = max(0, int(expiry - created))
+    return (f"🟢 BUY {side} — {cents(ask)}\nBTC 15M · {ticker} · EXP · Expires in {seconds}s at {hms(expiry)}")
+
+
+def live_sell(ticker, side, bid):
+    return f"🔴 SELL {side} — {cents(bid)}\nBTC 15M · {ticker} · EXP · Hypothetical exit"
+
+
+def live_final5(ticker, forecast):
+    return f"🎯 FINAL 5 MIN — {forecast}\nBTC 15M · {ticker} · EXP · Settlement forecast"
 
 
 def paper_buy(ticker, side, ask, ask_size, bid, bid_size, signal_ts, expires_ts, books, validation_label):
@@ -260,7 +286,14 @@ def decide(n, now, cfg, sent_recent, sent_low_by_market):
     """('SEND', None) | ('DEFER', None) | (final status, reason). n: dict row. Pure function (tested)."""
     if not cfg.get("enabled"):
         return "DISABLED_NOT_SENT", "scalp stream disabled"
-    if n["kind"] not in cfg.get("kinds", ()):
+    live = cfg.get("delivery_mode") == LIVE_MODE
+    if cfg.get("delivery_mode", "legacy") not in ("legacy", LIVE_MODE):
+        return "DISABLED_NOT_SENT", "unknown delivery mode"
+    if live and (not n["ticker"] or n["market_opens"] is None or not n["market_opens"] <= n["created_at"] <= now):
+        return "STALE_NOT_SENT", "live notice has no valid market clock"
+    if live != (n["kind"] in LIVE_KINDS):
+        return "KIND_DISABLED_NOT_SENT", "different scalp delivery mode"
+    if not live and n["kind"] not in cfg.get("kinds", ()):
         return "KIND_DISABLED_NOT_SENT", f"{n['kind']} disabled"
     if (
         n["kind"] in ACTIVE_MARKET_KINDS
@@ -268,15 +301,16 @@ def decide(n, now, cfg, sent_recent, sent_low_by_market):
         and now >= n["market_opens"] + 900
     ):
         return "EXPIRED_NOT_SENT", "market closed before delivery"
-    if n["kind"] == "PAPER_BUY" and n["expires_at"] is None:
-        return "EXPIRED_NOT_SENT", "paper buy has no verified expiry"
-    if n["expires_at"] is not None and now > n["expires_at"] - EXPIRY_MARGIN_S:
+    if (n["kind"] == "PAPER_BUY" or live) and n["expires_at"] is None:
+        return "EXPIRED_NOT_SENT", "notice has no verified expiry"
+    margin = LIVE_ENTRY_REACTION_S if n["kind"] == "LIVE_BUY" else EXPIRY_MARGIN_S
+    if n["expires_at"] is not None and now >= n["expires_at"] - margin:
         return "EXPIRED_NOT_SENT", f"signal expired {now - n['expires_at']:+.1f} s before delivery"
     if now - n["created_at"] > MAX_AGE_S.get(n["kind"], DEFAULT_MAX_AGE_S):
         return "STALE_NOT_SENT", f"queued {now - n['created_at']:.0f} s ago"
     wait = quiet(now, n["market_opens"], cfg.get("quiet_windows", []))
     if wait > 0:
-        if n["expires_at"] is not None and now + wait > n["expires_at"] - EXPIRY_MARGIN_S:
+        if n["expires_at"] is not None and now + wait >= n["expires_at"] - margin:
             return "SUPPRESSED_OPENING_WINDOW", "would expire inside an opening-alert quiet window"
         return "DEFER", None
     if n["priority"] <= P_BUY and n["ticker"] and sent_low_by_market.get(n["ticker"], 0) >= cfg["per_market_low"]:
@@ -368,7 +402,7 @@ def sender_pass(ob, cfg, cred, now, send=telegram_send, *, clock=None):
                 continue
         try:
             mid = send(cred, text)
-            t_sent = now_ts()
+            t_sent = clock() if clock is not None else now_ts()
             late = exp is not None and t_sent > exp
             ob.db.execute("UPDATE notices SET status=?, sent_at=?, message_id=?, latency_s=? WHERE id=?",
                           ("SENT", t_sent, mid, round(t_sent - created, 3), id_))

@@ -50,7 +50,7 @@ def test_scalp_refresh_recovers_and_clears_stale_quotes(path, expected):
     script = html.split("<script>", 1)[1].split("</script>", 1)[0]
     script = script.replace("load();setInterval(load,2000);", "").replace("setInterval(tick,250);", "")
     result = node(f"const route={json.dumps(path)};\n" + """
-        const byId={};global.document={getElementById:id=>byId[id]??(byId[id]={})};
+        const byId={};global.document={body:{classList:{toggle(){}}},getElementById:id=>byId[id]??(byId[id]={addEventListener(){}})};
         global.window={addEventListener(){}};
         global.location={pathname:route};
         const crypto={getRandomValues(a){a.fill(9);return a}};
@@ -72,11 +72,18 @@ def test_scalp_refresh_recovers_and_clears_stale_quotes(path, expected):
           a=load(); requestPending({ok:true,json:async()=>({...good,market:{
             ...good.market,signal_expires_at:new Date(Date.now()-1000).toISOString()}})}); await a;
           const expired=[byId.action.textContent,byId.why.textContent];
-          console.log(JSON.stringify({live,quote,failure,afterFailure,afterStale,expired,requestPaths,id:confirmationId()}));
+          renderStatus({...good,live_signals:{enabled:true,ticker:'KXBTC15M-TEST',final5:'WAIT',
+            positions:{UP:{state:'ENTRY WINDOW',signal_ask:.425,expires_at:(Date.now()+4000)/1000}}}});
+          const command=byId.livesignals.textContent;
+          renderStatus({fetch_error:'unreachable'});
+          const liveOutage=byId.livesignals.textContent;
+          console.log(JSON.stringify({live,quote,failure,afterFailure,afterStale,expired,command,liveOutage,requestPaths,id:confirmationId()}));
         })().catch(e=>{console.error(e);process.exitCode=1});
     """)
     assert result["requestPaths"] == [expected] * 4
     assert (result["live"], result["quote"]) == ("BUY UP NOW", "42¢ / 43¢")
     assert (result["failure"], result["afterFailure"], result["afterStale"]) == ("SYSTEM INACTIVE", "— / —", "— / —")
     assert result["expired"] == ["WAIT", "Paper signal expired. Waiting for a new signal."]
+    assert result["command"].startswith("BUY UP ")
+    assert result["liveOutage"] == "Live signal feed unavailable"
     assert result["id"] == "09090909-0909-4909-8909-090909090909"

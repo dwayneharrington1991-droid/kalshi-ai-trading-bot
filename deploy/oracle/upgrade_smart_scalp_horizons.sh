@@ -41,17 +41,29 @@ check_scalp(){
     local expected=${1:-}
     for u in "${units[@]}"; do systemctl is-active --quiet "$u" || return 1; done
     curl -fsS --max-time 5 http://127.0.0.1:8770/scalp/api/status | "$py" -c '
-import datetime, json, sys
+import datetime, json, math, sys
 s = json.load(sys.stdin)
-age = (datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(s["generated_at"])).total_seconds()
+now = datetime.datetime.now(datetime.timezone.utc)
+age = (now - datetime.datetime.fromisoformat(s["generated_at"])).total_seconds()
 if (not 0 <= age <= 12 or s.get("mode") != "PAPER / SHADOW"
         or not s.get("live_trading", "").startswith("DISABLED")
         or s.get("status") in ("STARTING", "SYSTEM INACTIVE", None)
         or s.get("live_signals", {}).get("enabled") is True):
     raise SystemExit("Scalp readiness or paper-only guard failed")
-if sys.argv[1] and (s.get("build_commit") != sys.argv[1] or
-        (s.get("scalp_horizons") or {}).get("version") != "bid-direction-v1"):
-    raise SystemExit("Scalp build or horizon pipeline is not ready")
+if sys.argv[1]:
+    h = s.get("scalp_horizons") or {}
+    received = h.get("quote_received_at")
+    contracts = h.get("contracts") or {}
+    def price(p):
+        return type(p) in (int, float) and math.isfinite(p) and 0 < p < 1
+    def executable(book):
+        bid, ask = book.get("bid"), book.get("ask")
+        return price(bid) and price(ask) and bid <= ask
+    if (s.get("build_commit") != sys.argv[1] or h.get("version") != "bid-direction-v1"
+            or h.get("mode") != "PAPER / SHADOW" or h.get("primary_call") != "WAIT"
+            or type(received) not in (int, float) or not 0 <= now.timestamp() - received <= 5
+            or not all(executable(contracts.get(side) or {}) for side in ("UP", "DOWN"))):
+        raise SystemExit("Scalp build or two-sided horizon pipeline is not ready")
 ' "$expected"
 }
 opening=$(opening_identity)

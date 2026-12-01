@@ -99,6 +99,10 @@ def test_chronological_scoring_and_model_reports():
     assert r["Book"]["execution"][3]["net_per_signal"] == .05
     assert r["no_change"]["flat_prediction"] == 1
     assert r["Book"]["brier_multiclass"] > 1
+    no_fixed_bid = ("missing", *item[1:-1], dict(p, actual=None, bid=None))
+    r = comparison([unseen, no_fixed_bid], models)[120]["Book"]
+    assert r["matched"] == r["matched_unverifiable_direction"] == 1
+    assert r["positive_net_research_signals"] == r["execution"][3]["signals"] == 2
 
 
 def test_btc_source_must_precede_observation(tmp_path):

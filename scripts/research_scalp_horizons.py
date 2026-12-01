@@ -16,7 +16,7 @@ def context(name, row):
     _, side, horizon, momentum, (bid, ask, size, _), btc, _ = row
     if name == "Market base rate":
         return horizon,
-    if ask is None or size is None:
+    if bid is None or ask is None or size is None:
         return None
     price = min(3, int(bid * 4))
     spread = round(ask - bid, 4) <= .03
@@ -144,13 +144,14 @@ def comparison(test, buckets):
                                      for d in DELAYS},
         }
         matched = []
-        for row in valid:
+        for row in items:
             estimates = {name: group.get(context(name, row)) for name, group in buckets.items()}
             if estimates.get("Book") is not None:
                 matched.append((row, estimates))
         for name in buckets:
             paired = [(r, e) for r, e in matched if e[name] is not None]
-            scored = [(r, e[name][0], e[name][1]) for r, e in paired]
+            directional = [(r, e) for r, e in paired if r[-1] and r[-1]["actual"] in CLASSES]
+            scored = [(r, e[name][0], e[name][1]) for r, e in directional]
             calibration = defaultdict(list)
             for row, p, _ in scored:
                 best = max(CLASSES, key=p.get)
@@ -162,6 +163,8 @@ def comparison(test, buckets):
                     best = max(CLASSES, key=p.get)
                     pairs.append((best if p[best] >= threshold else "WAIT", row[-1]["actual"]))
                 thresholds[threshold] = directional_metrics(pairs, len(scored))
+                calls = thresholds[threshold]["correct"] + thresholds[threshold]["wrong"]
+                thresholds[threshold]["coverage_of_all_verifiable"] = fraction(calls, len(valid))
                 thresholds[threshold]["market_clustered_95"] = clustered_interval(
                     (r[0], pred == actual, 1)
                     for ((r, _, _), (pred, actual)) in zip(scored, pairs) if pred in ("UP", "DOWN")
@@ -170,12 +173,12 @@ def comparison(test, buckets):
                              and e[name][2]["mean_net_per_signal"] is not None
                              and e[name][2]["mean_net_per_signal"] > 0)]
             targets = [(e[name][2]["p_target_before_stop_per_signal"], r[-1]["paths"][5])
-                       for r, e in paired]
+                       for r, e in paired if r[-1]]
             targets = [(p, out) for p, out in targets if p is not None and
                        (out.get("filled") is False or out.get("net") is not None)]
             report[name] = {
                 "positive_net_research_signals": len(opportunities),
-                "execution": {d: execution_metrics([r[-1]["paths"][d] for r in opportunities],
+                "execution": {d: execution_metrics([r[-1]["paths"][d] if r[-1] else {} for r in opportunities],
                                                    markets=[r[0] for r in opportunities]) for d in DELAYS},
                 "target_brier_at_5s": fraction(sum((p-out.get("target", False))**2 for p, out in targets), len(targets)),
                 "target_brier_n": len(targets),
@@ -191,13 +194,14 @@ def comparison(test, buckets):
                     )
                 },
                 "matched": len(scored), "without_matched_estimate": len(valid) - len(scored),
+                "matched_unverifiable_direction": len(paired) - len(scored),
                 "brier_multiclass": fraction(sum(brier(p, r[-1]["actual"]) for r, p, _ in scored), len(scored)),
                 "brier_difference_to_book_clustered_95": clustered_interval(
                     (r[0], brier(e[name][0], r[-1]["actual"]) - brier(e["Book"][0], r[-1]["actual"]), 1)
-                    for r, e in paired
+                    for r, e in directional
                 ),
-                "matched_book_brier": fraction(sum(brier(e["Book"][0], r[-1]["actual"]) for r, e in paired),
-                                               len(paired)),
+                "matched_book_brier": fraction(sum(brier(e["Book"][0], r[-1]["actual"]) for r, e in directional),
+                                               len(directional)),
                 "future_bid_mae": fraction(sum(abs(bid - r[-1]["bid"]) for r, _, bid in scored), len(scored)),
                 "calibration": {key: {"n": len(a), "confidence": mean(x for x, _ in a),
                                       "observed": mean(y for _, y in a)} for key, a in sorted(calibration.items())},

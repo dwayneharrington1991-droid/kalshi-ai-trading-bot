@@ -126,3 +126,9 @@ Merged with merge commits (histories preserved; nothing cherry-picked or overwri
 2. Fill model / entry timing: the measured loss mechanism is adverse selection at 2 s latency plus fees; candidate
    directions are resting (maker) limit entries in research only, larger targets, fewer trades.
 3. 8768: decide how to handle the CPU-gate sampling artifact (owner decision; gate not modified).
+
+## 2026-12-01 02:52Z — cdb47ee installed
+- Codex a6a7373 integrated (fast-forward; CI green). The live-experimental delivery mode is present but NOT enabled; Telegram stays in legacy mode.
+- SCALP3-PT arms `S1_PT3` / `S0_PT3` are recording silently (0 notices). The 300-market confirmatory count starts with the 03:00Z market on 2026-12-01.
+- Verifier: all units active; 8768 HEALTHY on 363a4af; openings and minute-6 SENT; 0 duplicates; 0 late BUYs; account sync NOT_CONFIGURED.
+- Research results: docs/scalp3-tpx-final5m-findings.md. No take-profit setting is profitable, and no FINAL 5 MIN method beats the Kalshi price.

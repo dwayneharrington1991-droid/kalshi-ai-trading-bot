@@ -346,29 +346,36 @@ def test_queued_position_advice_expires_at_the_market_rollover():
 
 def test_messages_use_the_owner_short_formats():
     tk = "KXBTC15M-26NOV301730-30"
-    assert sn.market_label(tk) == "BTC 15M 17:30 ET"
-    buy = sn.paper_buy(tk, "DOWN", 0.22, 5, 0.21, 9, OPEN + 100, OPEN + 105, [("S1_DV_EDGE", ("thesis", None, 0.2, 240))], "x")
-    assert buy == "🟢 PAPER BUY DOWN — 22¢\nBTC 15M 17:30 ET · Expires in 5s (" + sn.hms(OPEN + 105) + ")"
+    assert sn.market_label(tk) == "BTC 15M closes 3:30:00 PM MST"
+    close = sn.ticker_close_ts(tk)
+    buy = sn.paper_buy(tk, "DOWN", 0.22, 5, 0.21, 9, close - 200, close - 195,
+                       [("S1_DV_EDGE", ("thesis", None, 0.2, 240))], "x")
+    assert buy == ("🟢 PAPER BUY DOWN — 22¢\nTIME 3:26:40 PM MST · Expires in 5s (3:26:45 PM MST) · "
+                   "ELAPSED 11:40 / 15:00 · BTC 15M closes 3:30:00 PM MST")
     v = {"cycle_id": "c", "ticker": tk, "side": "DOWN", "qty": 5.0, "avg_entry": 0.22, "net_est": 0.61,
          "bid": 0.36, "state": "EXIT WATCH", "reason": "target reached", "level": "exit", "seconds_left": 300}
     t = sn.real_position(v).splitlines()
     assert t[0] == "🔴 EXIT WATCH DOWN — 36¢"
-    assert t[1] == "Est. net +$0.61 · you hold 5 @ 22¢ · BTC 15M 17:30 ET · Estimated net profit available · Manual decision"
+    assert t[1] == ("Est. net +$0.61 · you hold 5 @ 22¢ · BTC 15M closes 3:30:00 PM MST · "
+                    "Estimated net profit available · Manual decision")
     hard = sn.real_position(dict(v, reason="hard risk limit reached", level="risk", net_est=-0.55, bid=0.12))
     assert hard.startswith("⚠️ RISK LIMIT DOWN — 12¢") and "Experimental" not in hard
     assert sn.real_position(dict(v, state="HOLD", level="hold")).startswith("🟡 HOLD DOWN — 36¢")
     stale = sn.real_position(dict(v, state="DATA STALE", level="stale", net_est=None, bid=None, reason="no fresh quote"))
     assert stale.startswith("⚠️ DATA STALE DOWN — value unknown") and "Value unknown" in stale
-    assert sn.final5_short(tk, "UP") == "🎯 FINAL 5 MIN — UP\nForecast: closes UP · BTC 15M 17:30 ET · Research only"
+    assert sn.final5_short(tk, "UP") == ("🎯 FINAL 5 MIN — UP\nForecast: closes UP · BTC 15M closes 3:30:00 PM MST · "
+                                         "Research only")
     assert sn.final5_short(tk, "WAIT").startswith("🎯 FINAL 5 MIN — WAIT\nNo clear call")
     for msg in (buy, sn.real_position(v), sn.final5_short(tk, "DOWN")):
-        assert len(msg.splitlines()) == 2 and len(msg) < 160
+        assert len(msg.splitlines()) == 2 and len(msg) < 170
 
 
 def test_routine_hold_and_paper_closings_stay_off_telegram_by_default():
     kinds = set(sn.DEFAULT_CONFIG["kinds"])
-    assert {"PAPER_HOLD", "PAPER_CLOSED", "REAL_HOLD", "MANUAL_HOLD", "RISK_WARNING", "TIME_WARNING"}.isdisjoint(kinds)
-    assert {"PAPER_BUY", "PAPER_EXIT", "FINAL5", "REAL_FILL", "REAL_CLOSED", "REAL_EXIT", "REAL_RISK", "REAL_TIME",
+    # REAL_EXIT (discretionary profit-exit advice) stays dashboard-only until validated and activated by the owner
+    assert {"PAPER_HOLD", "PAPER_CLOSED", "REAL_HOLD", "MANUAL_HOLD", "RISK_WARNING", "TIME_WARNING",
+            "REAL_EXIT"}.isdisjoint(kinds)
+    assert {"PAPER_BUY", "PAPER_EXIT", "FINAL5", "REAL_FILL", "REAL_CLOSED", "REAL_RISK", "REAL_TIME",
             "REAL_STALE", "DATA_STALE", "FEED_FAILURE", "ACCOUNT_SYNC"} <= kinds
     n = {"kind": "PAPER_HOLD", "priority": sn.P_HOLD, "ticker": "T", "created_at": 1000.0, "expires_at": None,
          "market_opens": None}

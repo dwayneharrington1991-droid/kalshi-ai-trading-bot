@@ -267,7 +267,9 @@ def test_buy_is_detected_alerted_once_and_survives_restart(tmp_path):
     assert KEY not in json.dumps(st)
     n = notices(ob)
     assert [k for k, _, _ in n] == ["REAL_FILL"]
-    assert n[0][2].splitlines() == ["BOUGHT DOWN — 22¢ × 5", "BTC 15M 15:30 ET · real fill · fee +$0.09"]
+    assert n[0][2].splitlines() == ["📍 POSITION CONFIRMED", f"BOUGHT: DOWN · TIME: {sa.local_time(T0)}",
+                                    "ENTRY: 22¢ · CONTRACTS: 5 · INVESTED: $1.19",   # 5 x .22 + .09 fee
+                                    "BTC 15M closes 1:30:00 PM MST · MONITORING FOR EXIT"]
     assert all(u.split("?")[0] in sa.ALLOWED_GET for _, u, _ in rec.calls)
     # restart: a new process on the same files rebuilds the same position and queues nothing new
     sy2, _, ob2 = syncer(tmp_path, account_routes(fl, pos), clock)
@@ -291,10 +293,12 @@ def test_partial_sell_then_close_alerts_with_actual_net(tmp_path):
     sy.tick()
     n = notices(ob)
     assert [k for k, _, _ in n] == ["REAL_FILL", "REAL_FILL", "REAL_CLOSED"]
-    assert n[1][2].splitlines() == ["SOLD DOWN — 36¢ × 2 · NET +$0.22",   # 2*(.36-.22) - .02 - .036 = .224
-                                    "BTC 15M 15:30 ET · real fill · 3 left"]
-    assert n[2][2].splitlines() == ["SOLD DOWN — 36¢ × 3 · NET +$0.34",
-                                    "BTC 15M 15:30 ET · real fill · position closed · total +$0.56"]
+    assert n[1][2].splitlines() == [f"💵 SOLD: DOWN · TIME: {sa.local_time(T0 + 60)}",
+                                    "PRICE: 36¢ × 2 · NET +$0.22 (PROFIT, after fees)",   # 2*(.36-.22)-.02-.036
+                                    "BTC 15M closes 1:30:00 PM MST · 3 left"]
+    assert n[2][2].splitlines() == [f"💵 SOLD: DOWN · TIME: {sa.local_time(T0 + 80)}",
+                                    "PRICE: 36¢ × 3 · NET +$0.34 (PROFIT, after fees)",
+                                    "BTC 15M closes 1:30:00 PM MST · POSITION CLOSED · total +$0.56"]
     st = sy.state(clock.t)
     assert st["open"] == [] and st["closed"][0]["realized"] == pytest.approx(5 * 0.14 - 0.09 - 0.05)
 
@@ -595,7 +599,7 @@ def test_partial_sale_suppresses_old_hold_before_queueing_fact(tmp_path):
     sy.tick()
     row = ob.db.execute("SELECT status FROM notices WHERE dedup_key='old-advice'").fetchone()
     assert row == ("POSITION_CHANGED_NOT_SENT",)
-    assert notices(ob)[-1][2].startswith("SOLD UP")
+    assert notices(ob)[-1][2].startswith("💵 SOLD: UP")
 
 
 def test_invalid_account_state_snapshot_fails_closed(tmp_path):
@@ -713,4 +717,32 @@ def test_backfill_that_changes_cycle_id_does_not_reannounce_the_same_fill(tmp_pa
     [position] = sync.state(clock.t)["open"]
     assert position["avg_entry"] == .45
     assert len(notices(outbox)) == 2
-    assert sum("BOUGHT UP — 40¢" in text for _, _, text in notices(outbox)) == 1
+    assert sum("BOUGHT: UP" in text and "ENTRY: 40¢" in text for _, _, text in notices(outbox)) == 1
+
+
+def test_mountain_time_follows_daylight_saving_and_differs_from_market_elapsed():
+    import scalp_notify as sn
+    from datetime import datetime, timezone
+    winter = datetime(2026, 12, 1, 21, 11, 40, tzinfo=timezone.utc).timestamp()
+    summer = datetime(2026, 7, 1, 20, 11, 40, tzinfo=timezone.utc).timestamp()
+    for f in (sa.local_time, sn.local_time):
+        assert f(winter) == "2:11:40 PM MST" and f(summer) == "2:11:40 PM MDT"
+    # DST boundaries 2026: starts Sun Mar 8 02:00 MST, ends Sun Nov 1 02:00 MDT
+    assert sn.local_time(datetime(2026, 3, 8, 8, 59, 59, tzinfo=timezone.utc).timestamp()) == "1:59:59 AM MST"
+    assert sn.local_time(datetime(2026, 3, 8, 9, 0, 0, tzinfo=timezone.utc).timestamp()) == "3:00:00 AM MDT"
+    assert sn.local_time(datetime(2026, 11, 1, 7, 59, 59, tzinfo=timezone.utc).timestamp()) == "1:59:59 AM MDT"
+    assert sn.local_time(datetime(2026, 11, 1, 8, 0, 0, tzinfo=timezone.utc).timestamp()) == "1:00:00 AM MST"
+    tk = "KXBTC15M-26DEC011630-30"          # closes 16:30 ET = 21:30 UTC = 2:30 PM MST; opened 2:15 PM MST
+    assert sn.market_label(tk) == "BTC 15M closes 2:30:00 PM MST" == sa.market_label(tk)
+    assert sn.market_elapsed(winter, tk) == "ELAPSED 0:00 / 15:00"   # 21:11:40 is before this market opened
+    assert sn.market_elapsed(datetime(2026, 12, 1, 21, 26, 40, tzinfo=timezone.utc).timestamp(), tk) == \
+        "ELAPSED 11:40 / 15:00"
+    summer_tk = "KXBTC15M-26JUL011630-30"   # 16:30 EDT = 20:30 UTC = 2:30 PM MDT
+    assert sn.market_label(summer_tk) == "BTC 15M closes 2:30:00 PM MDT"
+
+
+def test_losing_sale_is_never_called_profit():
+    c = {"side": "UP", "ticker": TK, "realized": -0.30, "avg_entry": 0.5}
+    ev = {"ts": T0, "price": 0.44, "qty": 5, "realized": -0.30, "qty_after": 0}
+    text = sa.fill_message("SELL_CLOSE", c, ev, T0)
+    assert "NET -$0.30 (LOSS, after fees)" in text and "PROFIT" not in text

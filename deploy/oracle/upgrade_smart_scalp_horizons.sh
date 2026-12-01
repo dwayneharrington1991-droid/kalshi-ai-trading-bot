@@ -9,7 +9,8 @@ repo=/home/opc/kalshi-ai-trading-bot
 py=$repo/.venv/bin/python
 code=$root/scalp_code
 units=(kalshi-smart-scalp kalshi-scalp-telegram kalshi-scalp-account)
-branch=codex/smart-scalp-horizon-forecast
+branch=${SMART_SCALP_BRANCH:-codex/smart-scalp-horizon-forecast}
+case $branch in codex/smart-scalp-horizon-forecast|fix/opening-selection-learning) ;; *) echo 'Unsupported release branch.' >&2; exit 2;; esac
 exec 9>"$root/.smart-scalp-deploy.lock"
 flock -n 9 || { echo 'Another Smart Scalp release operation holds the lock.' >&2; exit 3; }
 [[ -d $code && ! -L $code && -f $code/INSTALLED_COMMIT ]] || exit 3

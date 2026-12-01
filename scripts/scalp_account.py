@@ -538,24 +538,40 @@ def _t(ts):
     return datetime.fromtimestamp(ts, timezone.utc).strftime("%H:%M:%S UTC")
 
 
+LOCAL_TZ = "America/Denver"   # owner's clock; MST/MDT from the tz database (UTC stays the stored value)
+
+
+def local_time(ts):
+    from zoneinfo import ZoneInfo
+    d = datetime.fromtimestamp(ts, timezone.utc).astimezone(ZoneInfo(LOCAL_TZ))
+    return d.strftime("%I:%M:%S %p %Z").lstrip("0")
+
+
 def market_label(ticker):
-    m = re.search(r"-\d{2}[A-Z]{3}\d{2}(\d{2})(\d{2})(?:-|$)", ticker or "")
-    return f"BTC 15M {m.group(1)}:{m.group(2)} ET" if m else (ticker or "BTC 15M")
+    close = market_close_ts(ticker or "")
+    return f"BTC 15M closes {local_time(close)}" if close is not None else (ticker or "BTC 15M")
 
 
 def fill_message(kind, c, ev, received_at):
     """Two short lines, facts only, from authenticated fill/settlement records (no model content)."""
     side, mk = c["side"], market_label(c["ticker"])
+    when = local_time(ev["ts"])                       # the exchange's fill time, shown in Mountain Time
     if kind in ("BUY", "BUY_ADD"):
-        extra = f" · now {_q(ev['qty_after'])} @ {_c(ev.get('avg_entry', c['avg_entry']))} avg" if kind == "BUY_ADD" else ""
-        return f"BOUGHT {side} — {_c(ev['price'])} × {_q(ev['qty'])}\n{mk} · real fill · fee {_m(ev['fee'])}{extra}"
+        invested = Decimal(str(ev["qty"])) * Decimal(str(ev["price"])) + Decimal(str(ev["fee"]))
+        head = "📍 POSITION CONFIRMED" if kind == "BUY" else "📍 POSITION ADDED"
+        tail = (f"{mk} · MONITORING FOR EXIT" if kind == "BUY" else
+                f"NOW {_q(ev['qty_after'])} @ {_c(ev.get('avg_entry', c['avg_entry']))} avg · {mk}")
+        return (f"{head}\nBOUGHT: {side} · TIME: {when}\n"
+                f"ENTRY: {_c(ev['price'])} · CONTRACTS: {_q(ev['qty'])} · INVESTED: ${float(invested):.2f}\n{tail}")
     if kind == "SETTLED":
         return (f"SETTLED {side} × {_q(ev['qty'])} — {_c(ev['price'])} · NET {_m(c['realized'])}\n"
-                f"{mk} · market result {ev.get('market_result', '').upper()} · whole position after fees")
-    left = "position closed" if kind == "SELL_CLOSE" else f"{_q(ev['qty_after'])} left"
+                f"TIME: {when} · market result {ev.get('market_result', '').upper()} · whole position after fees · {mk}")
+    left = "POSITION CLOSED" if kind == "SELL_CLOSE" else f"{_q(ev['qty_after'])} left"
     total = f" · total {_m(c['realized'])}" if kind == "SELL_CLOSE" and c["realized"] != ev["realized"] else ""
-    return (f"SOLD {side} — {_c(ev['price'])} × {_q(ev['qty'])} · NET {_m(ev['realized'])}\n"
-            f"{mk} · real fill · {left}{total}")
+    result = "PROFIT" if ev["realized"] > 0 else "LOSS" if ev["realized"] < 0 else "FLAT"
+    return (f"💵 SOLD: {side} · TIME: {when}\n"
+            f"PRICE: {_c(ev['price'])} × {_q(ev['qty'])} · NET {_m(ev['realized'])} ({result}, after fees)\n"
+            f"{mk} · {left}{total}")
 
 
 def account_message(title, detail):

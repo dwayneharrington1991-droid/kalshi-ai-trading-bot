@@ -59,7 +59,7 @@ EXPIRY_MARGIN_S = 1.0         # an expiring signal must arrive with at least thi
 
 # routine/explanatory notices kept OFF Telegram by default (still recorded and shown on the dashboard)
 QUIET_KINDS = frozenset({"PAPER_HOLD", "PAPER_CLOSED", "RISK_WARNING", "TIME_WARNING", "DATA_RECOVERED",
-                         "MANUAL_HOLD", "REAL_HOLD"})
+                         "MANUAL_HOLD", "REAL_HOLD", "REAL_EXIT"})
 
 DEFAULT_CONFIG = {
     "delivery_mode": "legacy",
@@ -86,14 +86,53 @@ def hms(t):
     return datetime.fromtimestamp(t, timezone.utc).strftime("%H:%M:%S UTC")
 
 
+# Owner's local clock (America/Denver; MST/MDT from the tz database, never a fixed offset). UTC is stored internally.
+LOCAL_TZ = "America/Denver"
+
+
+def local_time(t):
+    """2:11:40 PM MST / MDT for a UTC epoch."""
+    from zoneinfo import ZoneInfo
+    d = datetime.fromtimestamp(t, timezone.utc).astimezone(ZoneInfo(LOCAL_TZ))
+    return d.strftime("%I:%M:%S %p %Z").lstrip("0")
+
+
+def ticker_close_ts(ticker):
+    """KXBTC15M-26NOV301730-30 closes 17:30 US Eastern on 2026-11-30 -> UTC epoch (None if unparseable/ambiguous)."""
+    m = re.search(r"-(\d{2}[A-Z]{3}\d{2})(\d{2})(\d{2})(?:-|$)", ticker or "")
+    if not m:
+        return None
+    try:
+        from zoneinfo import ZoneInfo
+        d = datetime.strptime(m.group(1) + m.group(2) + m.group(3), "%y%b%d%H%M").replace(
+            tzinfo=ZoneInfo("America/New_York"))
+    except ValueError:
+        return None
+    if d.utcoffset() != d.replace(fold=1).utcoffset():
+        return None
+    return d.timestamp()
+
+
+def market_elapsed(t, ticker=None, opens=None):
+    """'ELAPSED 11:40 / 15:00' since the market opened (different from the local clock time)."""
+    if opens is None:
+        close = ticker_close_ts(ticker)
+        opens = None if close is None else close - 900
+    if opens is None:
+        return None
+    e = int(min(900, max(0, t - opens)))
+    return f"ELAPSED {e // 60}:{e % 60:02d} / 15:00"
+
+
 def cents(p):
     return "—" if p is None else f"{p * 100:.4f}".rstrip("0").rstrip(".") + "¢"
 
 
 def market_label(ticker):
-    """KXBTC15M-26NOV301730-30 -> 'BTC 15M 17:30 ET' (the market's close time, unique per adjacent market)."""
-    m = re.search(r"-\d{2}[A-Z]{3}\d{2}(\d{2})(\d{2})(?:-|$)", ticker or "")
-    return f"BTC 15M {m.group(1)}:{m.group(2)} ET" if m else (ticker or "BTC 15M")
+    """KXBTC15M-26NOV301730-30 -> 'BTC 15M closes 3:30:00 PM MST' (close time in the owner's Mountain Time; unique per
+    adjacent market)."""
+    close = ticker_close_ts(ticker)
+    return f"BTC 15M closes {local_time(close)}" if close is not None else (ticker or "BTC 15M")
 
 
 def money(x):
@@ -197,8 +236,10 @@ def live_final5(ticker, forecast):
 def paper_buy(ticker, side, ask, ask_size, bid, bid_size, signal_ts, expires_ts, books, validation_label):
     """🟢 PAPER BUY DOWN — 22¢ / BTC 15M 17:30 ET · Expires in 5s. Strategy detail stays on the dashboard."""
     secs = max(0, round(expires_ts - signal_ts))
+    el = market_elapsed(signal_ts, ticker)
     return (f"🟢 PAPER BUY {side} — {cents(ask)}\n"
-            f"{market_label(ticker)} · Expires in {secs}s ({hms(expires_ts)})")
+            f"TIME {local_time(signal_ts)} · Expires in {secs}s ({local_time(expires_ts)})"
+            f"{' · ' + el if el else ''} · {market_label(ticker)}")
 
 
 def paper_position(title, pos, bid, bid_size, net_est, reason, seconds_left):
@@ -250,7 +291,13 @@ def real_position(v):
         head, tail = f"⚠️ CHECK POSITION {side}", "account and fills disagree"
     else:
         head, tail = f"🟡 HOLD {side} — {cents(bid)}", "Experimental"
-    return f"{head}\n{est} · {held} · {mk} · {tail}"
+    when = ""
+    if v.get("quote_at"):
+        try:
+            when = f"TIME {local_time(datetime.fromisoformat(v['quote_at']).timestamp())} · "
+        except (TypeError, ValueError):
+            when = ""
+    return f"{head}\n{when}{est} · {held} · {mk} · {tail}"
 
 
 def final5_short(ticker, forecast):
@@ -289,7 +336,9 @@ def research_forecast(view):
         return None
     return "\n".join([
         "📊 BTC SMART SCALP — FORECAST", *lines,
-        f"{view['ticker']} · close {hms(view['closes_at'])} · quote {hms(view['prediction_quote_received_at'])}",
+        f"TIME {local_time(view['prediction_quote_received_at'])} · "
+        f"{market_elapsed(view['prediction_quote_received_at'], opens=view['closes_at'] - 900)} · "
+        f"{market_label(view['ticker'])}",
         "RESEARCH / UNVALIDATED · No automatic order",
     ])
 

@@ -1146,7 +1146,10 @@ class Engine:
             return
         self.real_stale.pop(cid, None)
         if state == "EXIT WATCH":
-            self.notify(ts, "REAL_EXIT", f"REXIT|{cid}|{v['reason'].split(';')[0]}|{qty:g}",
+            # hard limits (risk limit, < 30 s to close) are safety alerts; profit-target / model exits are research
+            # advice (REAL_EXIT: dashboard-only until validated and activated by the owner)
+            kind = ("REAL_RISK" if "risk" in v["reason"] else "REAL_TIME") if v.get("level") == "risk" else "REAL_EXIT"
+            self.notify(ts, kind, f"REXIT|{cid}|{v['reason'].split(';')[0]}|{qty:g}",
                         notify.real_position(v), **kw)
         elif state in ("RISK LIMIT APPROACHING", "CHECK POSITION"):
             self.notify(ts, "REAL_RISK", f"RRISK|{cid}|{state}|{qty:g}", notify.real_position(v), **kw)

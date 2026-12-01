@@ -1,6 +1,7 @@
 """Run the verifier against local stubs; never contact Oracle or Tailscale."""
 
 import sqlite3
+import json
 import subprocess
 import sys
 from pathlib import Path
@@ -91,6 +92,7 @@ def test_wrong_dashboard_at_tailnet_root_fails_even_with_http_200(verifier, monk
 @pytest.mark.parametrize("case,success", [
     ("healthy", True), ("sender_inactive", False), ("http_error", False),
     ("invalid_json", False), ("stale", False), ("wrong_mode", False),
+    ("account_inactive", False), ("account_state_missing", False), ("account_state_leaks_credentials", False),
 ])
 def test_installer_only_reports_success_for_both_active_units_and_fresh_paper_state(tmp_path, case, success):
     installer = (ROOT / "deploy/oracle/install_smart_scalp.sh").read_text()
@@ -98,11 +100,16 @@ def test_installer_only_reports_success_for_both_active_units_and_fresh_paper_st
     marker = "for unit in kalshi-smart-scalp kalshi-scalp-telegram kalshi-scalp-account; do"
     postflight = installer[installer.index(marker):].replace(
         "/home/opc/kalshi-ai-trading-bot/.venv/bin/python", sys.executable
-    ).replace("/home/opc/dual-ai-alerts/scalp/account_state.json", str(tmp_path / "account_state.json"))
-    (tmp_path / "account_state.json").write_text('{"health":"NOT_CONFIGURED"}')
+    ).replace("/home/opc/dual-ai-alerts", tmp_path.as_posix())
+    (tmp_path / "scalp").mkdir()
+    if case != "account_state_missing":
+        state = {"health": "NOT_CONFIGURED", "reason": "no read-only key configured on the server"}
+        if case == "account_state_leaks_credentials":
+            state["reason"] = "-----BEGIN PRIVATE KEY-----"
+        (tmp_path / "scalp" / "account_state.json").write_text(json.dumps(state))
     commands = """
 set -Eeuo pipefail
-systemctl() { [[ "$CASE" != sender_inactive || "${@: -1}" != kalshi-scalp-telegram ]]; }
+systemctl() { [[ "$CASE" != sender_inactive || "${@: -1}" != kalshi-scalp-telegram ]] && [[ "$CASE" != account_inactive || "${@: -1}" != kalshi-scalp-account ]]; }
 curl() {
   case "$CASE" in
     http_error) return 22 ;;

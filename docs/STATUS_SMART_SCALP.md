@@ -99,6 +99,14 @@ Merged with merge commits (histories preserved; nothing cherry-picked or overwri
   DATA STALE from the live bid; short Telegram formats. Oracle has NO Kalshi key: live sync waits for the owner's
   read-only key (setup steps in the doc). Codex 40a500d (fill-sync audit hardening) fast-forward merged.
 
+- 2026-12-01 00:38Z installed `5db8d3b` (CI green): Codex 9f82db8 merged (executable-size / quote-linked expiry /
+  pre-dispatch recheck / advice invalidation / postflight / net-per-signal research), owner's 2-line Telegram formats,
+  routine HOLD + paper CLOSED dashboard-only, stale-settlement notices suppressed, `kalshi-scalp-account` active and
+  NOT_CONFIGURED (no key on Oracle; 0 sockets). Verifier passed; 8768 363a4af HEALTHY; openings/minute-6 SENT.
+- Live (prospective) accuracy at 00:00Z: FINAL 5 MIN 63/75 correct (84%), 12 WAIT, Brier 0.133 (87 markets); target-hit
+  predictor AUC 0.69/0.67/0.66/0.65 (30/60/120/240 s); every scalp book negative net per signal after fees
+  (S1_DV_EDGE -2.8c/signal, -5.2c/trade; non-AI control -1.9c/signal). No profitable strategy.
+
 ## Install / rollback
 
 - Install paper service from a CI-green commit: `bash ~/dual-ai-alerts/ops/install_smart_scalp.sh <40-char sha>`

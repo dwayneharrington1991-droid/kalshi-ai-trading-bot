@@ -26,8 +26,8 @@ from research_scalp3_tpx import markets, TEST_START  # noqa: E402  (TEST guard)
 
 HORIZONS = (120, 180, 240, 300)
 GRID, TOL = 30.0, 4.0
-THRESHOLDS = (0.0, 0.01, 0.02, 0.03, 0.05, 0.08, 0.12)
-RULES = ("MOM30", "BTC30", "FAIR", "AGREE", "MOM15", "MOM60", "MOM120", "MOM30M", "MAB")
+THRESHOLDS = (0.0, 0.01, 0.02, 0.03, 0.05, 0.08, 0.12, 0.2, 0.3, 0.5)
+RULES = ("MOM30", "BTC30", "FAIR", "AGREE", "MOM15", "MOM60", "MOM120", "MOM30M", "MAB", "TFI15", "TFI1M", "DEPTH", "M120F")
 
 
 def bid_at(rows, times, t, side, until):
@@ -89,7 +89,10 @@ def samples(paths, lo=None, hi=None):
                     fb = bid_at(rows, times, d + h, side, 899)
                     labels[h] = None if fb is None else direction(fb - bid)
                 out.append({"ticker": m["ticker"], "opens": m["opens_at"], "d": d, "side": side,
-                            "mom": mom, "btc": s_btc, "gap": gap, "deltas": deltas, "bid": bid, "labels": labels})
+                            "mom": mom, "btc": s_btc, "gap": gap, "deltas": deltas, "bid": bid, "labels": labels,
+                            "tfi15": r.get("micro_15s_trade_flow_imbalance"), "tfi1m": r.get("micro_1m_trade_flow_imbalance"),
+                            "dimb": r.get("micro_15s_depth_imbalance"),
+                            "sgn": 1 if side == "UP" else -1})
             d += GRID
     return out
 
@@ -104,6 +107,15 @@ def predict(s, rule, t=0.0):
     if rule.startswith("MOM"):   # MOM<lb>  with magnitude >= t dollars
         x = s["deltas"].get(int(rule[3:]))
         return "WAIT" if x is None or abs(x) < max(t, 1e-9) else ("UP" if x > 0 else "DOWN")
+    if rule in ("TFI15", "TFI1M", "DEPTH"):   # Coinbase executed-flow / book imbalance, side-signed, |x| >= t
+        x = s[{"TFI15": "tfi15", "TFI1M": "tfi1m", "DEPTH": "dimb"}[rule]]
+        if x is None or abs(x) < max(t, 1e-9):
+            return "WAIT"
+        return "UP" if x * s["sgn"] > 0 else "DOWN"
+    if rule == "M120F":   # MOM120 >= 12c confirmed by 1-minute Coinbase executed flow in the same direction
+        m = predict(s, "MOM120", 0.12)
+        x = s["tfi1m"]
+        return m if m != "WAIT" and x is not None and (x * s["sgn"] > 0) == (m == "UP") else "WAIT"
     if rule.startswith("MAB"):   # MOM30 with magnitude >= t AND BTC30 agrees
         x = s["deltas"].get(30)
         m = "WAIT" if x is None or abs(x) < max(t, 1e-9) else ("UP" if x > 0 else "DOWN")
@@ -163,7 +175,7 @@ def main():
     val = [s for s in dev if s["opens"] >= cut]
     fresh = samples(a.fresh, TEST_START.replace("24T09:45", "30T00:00"), None)
     best_t = {}
-    for rule in ("FAIR", "AGREE", "MOM15", "MOM60", "MOM120", "MOM30M", "MAB"):
+    for rule in ("FAIR", "AGREE", "MOM15", "MOM60", "MOM120", "MOM30M", "MAB", "TFI15", "TFI1M", "DEPTH"):
         cands = []
         for t in THRESHOLDS:
             sc_ = score(train, rule, t)

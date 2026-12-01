@@ -176,7 +176,7 @@ class HorizonJournal:
                 self.db.execute(f"CREATE TRIGGER IF NOT EXISTS {table}_no_{action.lower()} "
                                 f"BEFORE {action} ON {table} BEGIN SELECT RAISE(ABORT, 'append-only'); END")
         self.db.execute("PRAGMA recursive_triggers=ON")
-        self.ticker, self.slot, self.quotes, self.times = None, -1, [], []
+        self.ticker, self.decision, self.quotes, self.times = None, None, [], []
 
     def observe(self, market, ts, receipt, row, *, btc_ts=None):
         opens, closes, ticker = market["opens"], market["closes"], market["ticker"]
@@ -188,49 +188,60 @@ class HorizonJournal:
             if stored and stored != (opens, closes):
                 return
             self.quotes, self.times = load_quotes(self.db, ticker)
-            self.slot = self.db.execute("SELECT COALESCE(MAX(slot),-1) FROM horizon_decision "
-                                        "WHERE ticker=? AND version=?", (ticker, VERSION)).fetchone()[0]
+            self.decision = self.db.execute("SELECT slot,decided,receipt,up,down FROM horizon_decision "
+                                            "WHERE ticker=? AND version=? ORDER BY slot DESC LIMIT 1",
+                                            (ticker, VERSION)).fetchone()
             self.ticker = ticker
         if self.times and receipt <= self.times[-1]:
             return
         quote = make_quote(receipt, row, btc_ts)
         slot = int((ts - opens) // GRID)
+        decision = self.decision
         with self.db:
             if not self.times:
                 self.db.execute("INSERT OR IGNORE INTO horizon_market VALUES(?,?,?)", (ticker, opens, closes))
             self.db.execute("INSERT INTO horizon_quote VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                             (ticker, receipt, *quote.up, *quote.down, quote.btc, quote.btc_ts))
-            if slot > self.slot:
+            if decision is None or slot > decision[0]:
                 quotes, times = [*self.quotes, quote], [*self.times, receipt]
                 pred = [momentum(quotes, times, len(times) - 1, side) for side in SIDES]
                 self.db.execute("INSERT INTO horizon_decision VALUES(?,?,?,?,?,?,?)",
                                 (ticker, slot, VERSION, ts, receipt, *pred))
-        self.slot = max(self.slot, slot)
+                decision = (slot, ts, receipt, *pred)
+        self.decision = decision
         self.quotes.append(quote)
         self.times.append(receipt)
         return self.view(market, ts)
 
     def view(self, market, now):
         quote = self.quotes[-1]
+        _, decided, decision_receipt, *predictions = self.decision
         contracts = {}
-        for side in SIDES:
+        for side, prediction in zip(SIDES, predictions):
             bid, ask, size, ask_size = quote.side(side)
-            research = momentum(self.quotes, self.times, len(self.times) - 1, side)
+            market_close = market["closes"]
+            forecasts = {}
+            for horizon in HORIZONS:
+                expires = min(decided + GRID, market_close - horizon)
+                supported = now < expires
+                forecasts[horizon] = {
+                    "direction": "WAIT", "shadow_momentum": prediction if supported else None,
+                    "bid_direction": {"UP": "RISE", "DOWN": "FALL"}.get(prediction, "WAIT") if supported else "WAIT",
+                    "prediction_at": decided, "prediction_expires_at": expires if expires > decided else None,
+                    "target_at": decided + horizon if expires > decided else None,
+                    "future_bid": None, "p_increase": None, "p_decrease": None,
+                    "p_target_before_stop": None, "expected_net": None,
+                    "reason": "Horizon reaches market close" if now >= market_close - horizon else
+                    "Prediction expired" if not supported else "Awaiting independently validated estimates",
+                }
             contracts[side] = {"bid": bid if executable(bid, size) else None,
                                "ask": ask if executable(ask, ask_size) else None,
-                               "ask_size": ask_size, "bid_size": size,
-                               "forecasts": {h: {
-                                   "direction": "WAIT", "shadow_momentum": research
-                                   if now + h < market["closes"] else None,
-                                   "future_bid": None, "p_increase": None, "p_decrease": None,
-                                   "p_target_before_stop": None, "expected_net": None,
-                                   "reason": "Horizon reaches market close" if now + h >= market["closes"]
-                                   else "Awaiting independently validated estimates"
-                               } for h in HORIZONS}}
+                               "ask_size": ask_size, "bid_size": size, "forecasts": forecasts}
         expiry = min(market["closes"], quote.ts + SIGNAL_LIFETIME)
         return {"version": VERSION, "ticker": market["ticker"], "mode": "PAPER / SHADOW",
                 "primary_call": "WAIT", "best_opportunity": None,
                 "calls": {h: "WAIT" for h in HORIZONS}, "reason": "No validated 2–5-minute model",
+                "prediction_at": decided, "prediction_quote_received_at": decision_receipt,
                 "quote_received_at": quote.ts, "closes_at": market["closes"], "quote_expires_at": expiry,
                 "signal_expires_at": None, "estimated_net": None, "contracts": contracts}
 
@@ -250,30 +261,34 @@ def samples(db, start, end, delivery=0, *, execution=True):
             (ticker, VERSION),
         ):
             idx = bisect_left(times, receipt)
-            if idx >= len(times) or times[idx] != receipt or not 0 <= decided - receipt <= QUOTE_TOLERANCE:
-                continue
+            valid = idx < len(times) and times[idx] == receipt and 0 <= decided - receipt <= QUOTE_TOLERANCE
             for side, pred in zip(SIDES, (up, down)):
                 for h in HORIZONS:
                     if decided + h < closes:
-                        yield ticker, side, h, pred, quotes[idx].side(side), btc_momentum(quotes, times, idx), labels(
-                            quotes, times, idx, decided, closes, side, h, delivery, execution)
+                        if valid:
+                            yield ticker, side, h, pred, quotes[idx].side(side), btc_momentum(quotes, times, idx), labels(
+                                quotes, times, idx, decided, closes, side, h, delivery, execution)
+                        else:
+                            yield ticker, side, h, pred, (None,) * 4, None, None
 
 
 def scoreboard(db, start, end):
-    totals = {h: dict(eligible=0, correct=0, wrong=0, wait=0, invalid=0, flat=0) for h in HORIZONS}
+    totals = {h: dict(eligible=0, correct=0, wrong=0, wait=0, invalid=0, flat=0, unchanged_bid=0) for h in HORIZONS}
     for _, _, h, pred, _, _, result in samples(db, start, end, execution=False):
         t = totals[h]
         t["eligible"] += 1
         actual = result["actual"] if result else None
-        if actual is None:
+        if actual is None or pred not in ("UP", "DOWN", "WAIT", "FLAT"):
             t["invalid"] += 1
-        elif pred == "WAIT" or pred == "FLAT":
+        elif pred == "WAIT":
             t["wait"] += 1
+        elif pred == "FLAT":
+            t["flat"] += 1
         elif pred == actual:
             t["correct"] += 1
         else:
             t["wrong"] += 1
-        t["flat"] += actual == "FLAT"
+        t["unchanged_bid"] += actual == "FLAT"
     for t in totals.values():
         calls = t["correct"] + t["wrong"]
         t["accuracy"] = t["correct"] / calls if calls else None

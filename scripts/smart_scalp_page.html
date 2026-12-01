@@ -29,8 +29,9 @@ details summary{cursor:pointer;color:var(--muted);font-size:13px;min-height:44px
 <div class="lbl">BEST OPPORTUNITY <span id="horizon-best">NONE</span></div><div id="horizon-call" class="horizon-action wait">WAIT</div>
 <div id="horizon-reason" class="lbl">Waiting for fresh quotes.</div>
 <div id="horizon-meta" class="horizon-meta">—</div>
-<table class="horizon-table"><thead><tr><th>Horizon</th><th>Call</th><th>UP contract</th><th>DOWN contract</th></tr></thead><tbody id="horizon-rows"></tbody></table>
-<div class="lbl horizon-meta">Directions refer to the contract’s executable bid. Paper research.</div>
+<div id="horizon-timing" class="lbl">—</div>
+<div class="scroll"><table class="horizon-table"><thead><tr><th>Horizon</th><th>Call</th><th>UP contract</th><th>DOWN contract</th></tr></thead><tbody id="horizon-rows"></tbody></table></div>
+<div class="lbl horizon-meta">RISE and FALL are research forecasts for each contract’s executable bid. The Call column is the actionable decision.</div>
 </section>
 <div class="banner legacy-signal">PAPER / SHADOW MODE · no orders are placed · scalp Telegram notices are labelled PAPER / UNVALIDATED and are not trading instructions · no strategy is validated</div>
 <div id="stale" class="banner" style="color:#fff;background:#7f1d1d;border-color:#f85149" hidden>DATA NOT CURRENT — do not act on any recommendation until the feed recovers</div>
@@ -113,7 +114,7 @@ function sell(id){
 }
 window.sell=sell;
 // Freshness uses the SERVER clock (served_at), so a wrong iPad clock can never fake or hide staleness.
-let skew=0,lastOk=0,sig=null;const now=()=>Date.now()+skew;const hms=ms=>new Date(ms).toISOString().slice(11,19);
+let skew=0,lastServerSample=0,lastOk=0,sig=null;const now=()=>Date.now()+skew;const hms=ms=>new Date(ms).toISOString().slice(11,19);
 let liveView=null;
 function renderLive(){
   if(!liveView)return;
@@ -147,17 +148,20 @@ function renderHorizons(){
   const table=$('horizon-rows');
   const meta=$('horizon-meta');
   const up=fresh?h.contracts.UP:{},down=fresh?h.contracts.DOWN:{};
-  const line=fresh?h.ticker+' · UP ask '+c(up.ask)+' · DOWN ask '+c(down.ask)
-    +' · quote '+(t-h.quote_received_at).toFixed(1)+'s old · '+Math.max(0,Math.floor(h.closes_at-t))+'s left · After fees '+m(h.estimated_net):'—';
+  const line=fresh?h.ticker+' · UP '+c(up.bid)+' bid / '+c(up.ask)+' ask · DOWN '+c(down.bid)+' bid / '+c(down.ask)+' ask'
+    +' · quote '+(t-h.quote_received_at).toFixed(1)+'s old · '+Math.max(0,Math.floor(h.closes_at-t))+'s left':'—';
   if(meta.textContent!==line)meta.textContent=line;
+  const stamp=x=>Number.isFinite(x)?hms(x*1000)+' UTC':'—';
+  $('horizon-timing').textContent=fresh?'Prediction locked '+stamp(h.prediction_at)+' · Quote expires '+stamp(h.quote_expires_at):'—';
   const rows=horizons.map(s=>{
     const call=fresh&&h.calls&&t+s<h.closes_at?h.calls[s]:'WAIT';
     return '<tr><th scope="row">NEXT '+s/60+' MIN</th><td>'+call+'</td>'+[up,down].map(side=>{
-    const f=side.forecasts&&side.forecasts[s];
-    let label='WAIT';
-    if(fresh&&t+s>=h.closes_at)label='Closes before horizon';
-    else if(f&&f.shadow_momentum)label='WAIT · '+f.shadow_momentum+' shadow';
-    return '<td>'+label+'</td>';
+      const f=side.forecasts&&side.forecasts[s];
+      if(!fresh||!f)return '<td>WAIT</td>';
+      if(!f.prediction_expires_at||t>=f.prediction_expires_at)
+        return '<td>WAIT</td>';
+      const label=f.bid_direction==='RISE'||f.bid_direction==='FALL'?f.bid_direction:'WAIT';
+      return '<td>'+label+'<br><small>Expires '+stamp(f.prediction_expires_at)+'</small></td>';
     }).join('')+'</tr>';
   }).join('');
   if(horizonRows!==rows){table.innerHTML=rows;horizonRows=rows;}
@@ -205,7 +209,9 @@ async function load(){
     if(!r.ok)throw Error('Status HTTP '+r.status);
     s=await r.json();
     if(!s||typeof s!=='object'||Array.isArray(s))throw Error('Invalid status');
-    lastOk=Date.now();const sv=Date.parse(s.served_at);if(Number.isFinite(sv))skew=sv-Date.now();
+    lastOk=Date.now();
+    const sv=Date.parse(s.served_at);
+    if(Number.isFinite(sv)&&sv>lastServerSample){skew=sv-lastOk;lastServerSample=sv;}
   }catch(e){s={status:'SYSTEM INACTIVE',fetch_error:String(e&&e.message||e)}}
   finally{clearTimeout(timeout);statusInFlight=false}
   renderStatus(s);
@@ -220,8 +226,8 @@ $('livecard').hidden=!liveView;
 sig=liveView?null:s.active_signal||null;
 horizonView=s.scalp_horizons||null;
 const scores=s.scalp_horizon_scores||{};
-$('horizon-scores').innerHTML='<tr><th>Horizon</th><th>Correct</th><th>Wrong</th><th>WAIT</th><th>Unverified</th><th>Coverage</th><th>N</th></tr>'
-  +horizons.map(h=>{const v=scores[h]||{};const col=[v.correct,v.wrong,v.wait,v.invalid,v.coverage==null?'—':Math.round(100*v.coverage)+'%',v.eligible];
+$('horizon-scores').innerHTML='<tr><th>Horizon</th><th>Correct</th><th>Wrong</th><th>WAIT</th><th>FLAT</th><th>Unverifiable</th><th>Accuracy</th><th>Coverage</th><th>N</th></tr>'
+  +horizons.map(h=>{const v=scores[h]||{};const col=[v.correct,v.wrong,v.wait,v.flat,v.invalid,v.accuracy==null?'—':Math.round(100*v.accuracy)+'%',v.coverage==null?'—':Math.round(100*v.coverage)+'%',v.eligible];
   return '<tr><th scope="row">'+h/60+' MIN</th>'+col.map(x=>'<td>'+(x==null?'—':x)+'</td>').join('')+'</tr>';}).join('');
 tick();
 const snapshotAge=(now()-Date.parse(s.generated_at))/1000;

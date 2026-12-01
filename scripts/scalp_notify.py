@@ -35,9 +35,11 @@ POSITION_ADVICE = ("PAPER_HOLD", "PAPER_EXIT", "MANUAL_HOLD", "MANUAL_EXIT", "MA
 # priorities: higher = more important (survives rate limits first)
 P_HOLD, P_BUY, P_INFO, P_EXIT, P_URGENT = 0, 1, 2, 3, 4
 LIVE_MODE = "live_experimental"
+RESEARCH_FORECAST = "RESEARCH_FORECAST"
+RESEARCH_TIMEOUT_S = 2.0
 LIVE_ENTRY_REACTION_S = 3.0
 LIVE_KINDS = frozenset({"LIVE_BUY", "LIVE_SELL", "LIVE_FINAL5"})
-KIND_PRIORITY = {"LIVE_BUY": P_BUY, "LIVE_SELL": P_EXIT, "LIVE_FINAL5": P_INFO,"PAPER_BUY": P_BUY, "PAPER_HOLD": P_HOLD, "PAPER_EXIT": P_EXIT, "PAPER_CLOSED": P_INFO,
+KIND_PRIORITY = {RESEARCH_FORECAST: P_HOLD, "LIVE_BUY": P_BUY, "LIVE_SELL": P_EXIT, "LIVE_FINAL5": P_INFO,"PAPER_BUY": P_BUY, "PAPER_HOLD": P_HOLD, "PAPER_EXIT": P_EXIT, "PAPER_CLOSED": P_INFO,
                  "RISK_WARNING": P_EXIT, "TIME_WARNING": P_INFO, "DATA_STALE": P_URGENT, "DATA_RECOVERED": P_INFO,
                  "FEED_FAILURE": P_URGENT, "FINAL5": P_INFO, "MANUAL_HOLD": P_INFO, "MANUAL_EXIT": P_URGENT,
                  "MANUAL_RISK": P_URGENT, "TEST": P_URGENT,
@@ -45,11 +47,11 @@ KIND_PRIORITY = {"LIVE_BUY": P_BUY, "LIVE_SELL": P_EXIT, "LIVE_FINAL5": P_INFO,"
                  "REAL_FILL": P_URGENT, "REAL_CLOSED": P_URGENT, "ACCOUNT_SYNC": P_URGENT, "REAL_EXIT": P_URGENT,
                  "REAL_RISK": P_URGENT, "REAL_TIME": P_URGENT, "REAL_STALE": P_EXIT, "REAL_HOLD": P_INFO}
 # a notice older than this (seconds since it was queued) is not sent: it would describe a past state
-MAX_AGE_S = {"PAPER_CLOSED": 900, "FINAL5": 120, "DATA_RECOVERED": 300, "TEST": 600, "REAL_FILL": 600,
+MAX_AGE_S = {RESEARCH_FORECAST: 5, "PAPER_CLOSED": 900, "FINAL5": 120, "DATA_RECOVERED": 300, "TEST": 600, "REAL_FILL": 600,
              "REAL_CLOSED": 1800, "ACCOUNT_SYNC": 600}
 DEFAULT_MAX_AGE_S = 60
 ACTIVE_MARKET_KINDS = frozenset({
-    "PAPER_BUY", "PAPER_HOLD", "PAPER_EXIT", "MANUAL_HOLD", "MANUAL_EXIT",
+    RESEARCH_FORECAST, "PAPER_BUY", "PAPER_HOLD", "PAPER_EXIT", "MANUAL_HOLD", "MANUAL_EXIT",
     "MANUAL_RISK", "RISK_WARNING", "TIME_WARNING", "FINAL5",
     "REAL_EXIT", "REAL_RISK", "REAL_TIME", "REAL_STALE", "REAL_HOLD",
 }) | LIVE_KINDS
@@ -271,6 +273,27 @@ def final5_notice(text):
 
 
 # ---------------------------------------------------------------------------------------------- delivery policy
+def research_forecast(view):
+    sides = view["contracts"]
+    lines = []
+    directional = False
+    for horizon in (120, 180, 240, 300):
+        tags = [
+            f"{side} {forecast['bid_direction']}"
+            for side, book in sides.items()
+            if (forecast := book["forecasts"][horizon])["bid_direction"] in ("RISE", "FALL")
+        ]
+        directional |= bool(tags)
+        lines.append(f"{horizon // 60} MIN: " + (" / ".join(tags) if tags else "WAIT"))
+    if not directional:
+        return None
+    return "\n".join([
+        "📊 BTC SMART SCALP — FORECAST", *lines,
+        f"{view['ticker']} · close {hms(view['closes_at'])} · quote {hms(view['prediction_quote_received_at'])}",
+        "RESEARCH / UNVALIDATED · No automatic order",
+    ])
+
+
 def quiet(now, market_opens, windows):
     """Seconds until the current quiet window ends (0 if not in one). Windows are relative to the market open; a
     notice without a market uses the 15-minute grid (all KXBTC15M markets open on it)."""
@@ -301,14 +324,24 @@ def decide(n, now, cfg, sent_recent, sent_low_by_market):
         and now >= n["market_opens"] + 900
     ):
         return "EXPIRED_NOT_SENT", "market closed before delivery"
-    if (n["kind"] == "PAPER_BUY" or live) and n["expires_at"] is None:
+    if n["kind"] == RESEARCH_FORECAST and (
+        not n["ticker"] or n["market_opens"] is None or not n["market_opens"] <= n["created_at"] <= now
+    ):
+        return "STALE_NOT_SENT", "research notice has no valid market clock"
+    if (n["kind"] in ("PAPER_BUY", RESEARCH_FORECAST) or live) and n["expires_at"] is None:
         return "EXPIRED_NOT_SENT", "notice has no verified expiry"
-    margin = LIVE_ENTRY_REACTION_S if n["kind"] == "LIVE_BUY" else EXPIRY_MARGIN_S
+    margin = {RESEARCH_FORECAST: RESEARCH_TIMEOUT_S, "LIVE_BUY": LIVE_ENTRY_REACTION_S}.get(
+        n["kind"], EXPIRY_MARGIN_S)
     if n["expires_at"] is not None and now >= n["expires_at"] - margin:
         return "EXPIRED_NOT_SENT", f"signal expired {now - n['expires_at']:+.1f} s before delivery"
     if now - n["created_at"] > MAX_AGE_S.get(n["kind"], DEFAULT_MAX_AGE_S):
         return "STALE_NOT_SENT", f"queued {now - n['created_at']:.0f} s ago"
-    wait = quiet(now, n["market_opens"], cfg.get("quiet_windows", []))
+    windows = cfg.get("quiet_windows", [])
+    if n["kind"] == RESEARCH_FORECAST:
+        windows = [*windows, *DEFAULT_CONFIG["quiet_windows"]]
+    wait = quiet(now, n["market_opens"], windows)
+    if n["kind"] == RESEARCH_FORECAST and quiet(now + RESEARCH_TIMEOUT_S, n["market_opens"], windows):
+        return "SUPPRESSED_OPENING_WINDOW", "delivery budget overlaps an opening-alert quiet window"
     if wait > 0:
         if n["expires_at"] is not None and now + wait >= n["expires_at"] - margin:
             return "SUPPRESSED_OPENING_WINDOW", "would expire inside an opening-alert quiet window"
@@ -330,12 +363,12 @@ class TelegramHTTPRejected(Exception):
         self.status = status
 
 
-def telegram_send(cfg_cred, text):
+def telegram_send(cfg_cred, text, *, timeout=8):
     req = Request(f"https://api.telegram.org/bot{cfg_cred['TELEGRAM_BOT_TOKEN']}/sendMessage",
                   data=urlencode({"chat_id": cfg_cred["TELEGRAM_CHAT_ID"], "text": text,
                                   "disable_web_page_preview": "true"}).encode(), method="POST")
     try:
-        with urlopen(req, timeout=8) as r:
+        with urlopen(req, timeout=timeout) as r:
             body = json.loads(r.read() or b"{}")
     except HTTPError as exc:
         exc.close()
@@ -401,7 +434,10 @@ def sender_pass(ob, cfg, cred, now, send=telegram_send, *, clock=None):
                 done.append((id_, status))
                 continue
         try:
-            mid = send(cred, text)
+            if kind == RESEARCH_FORECAST and send is telegram_send:
+                mid = send(cred, text, timeout=RESEARCH_TIMEOUT_S)
+            else:
+                mid = send(cred, text)
             t_sent = clock() if clock is not None else now_ts()
             late = exp is not None and t_sent > exp
             ob.db.execute("UPDATE notices SET status=?, sent_at=?, message_id=?, latency_s=? WHERE id=?",

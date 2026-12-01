@@ -125,3 +125,23 @@ def test_bid_direction_does_not_require_an_entry_ask_or_fill():
     out = labels(quotes[:10], times[:10], 0, 0, 200, "UP", 120)
     assert out["actual"] is None and out["paths"][3]["filled"] is True
     assert out["paths"][3]["exit"] == "UNVERIFIED"
+
+
+def test_display_uses_persisted_decision_until_next_slot(tmp_path):
+    dbpath = tmp_path / "shadow.sqlite3"
+    log = HorizonJournal(dbpath)
+    market = {"ticker": "BTC", "opens": 1000, "closes": 1900}
+    log.observe(market, 1000, 1000, row())
+    a = log.observe(market, 1030, 1030, row(.44,.45))
+    log.db.close()
+    log = HorizonJournal(dbpath)
+    b = log.observe(market, 1032, 1032, row(.38,.39))
+    assert a["prediction_at"] == b["prediction_at"] == 1030
+    assert a["contracts"]["UP"]["forecasts"] == b["contracts"]["UP"]["forecasts"]
+    assert b["contracts"]["UP"]["bid"] == .38
+    assert b["contracts"]["UP"]["forecasts"][120]["bid_direction"] == "RISE"
+    assert b["contracts"]["UP"]["forecasts"][120]["prediction_expires_at"] == 1060
+    log.observe(market, 1062, 1062, row(.37,.38))
+    scores = scoreboard(log.db, 1000, 1900)
+    for score in scores.values():
+        assert sum(score[k] for k in ("correct", "wrong", "wait", "flat", "invalid")) == score["eligible"]

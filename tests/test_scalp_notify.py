@@ -466,3 +466,40 @@ def test_paper_settlement_age_uses_market_close_even_for_late_entry(tmp_path):
     e.settle_leftovers(OPEN + 900 + ss.SETTLE_NOTICE_MAX_S + 1, {pos.ticker: "UP"})
     assert e.ledger.db.execute("SELECT COUNT(*) FROM events WHERE kind='PAPER_SETTLED'").fetchone() == (1,)
     assert not rows(e.outbox, "kind='PAPER_CLOSED'")
+
+
+def test_horizon_research_message_uses_locked_prices_and_delivers_once(tmp_path):
+    from scalp_horizons import HorizonJournal
+
+    e = engine(tmp_path)
+    e.horizons = HorizonJournal(tmp_path / "horizons.sqlite3")
+    e.outbox = ob(tmp_path)
+    for t, bid in [(0, .41), (30, .43), (32, .41), (60, .45)]:
+        assert e.add_row(OPEN + t, quote(bid, bid + .02), 100000, OPEN + t)
+        e.maybe_horizon_notice(OPEN + t, CFG)
+    (message,) = rows(e.outbox, "kind='RESEARCH_FORECAST'")
+    assert "2 MIN: UP RISE / DOWN FALL" in message[3]
+    assert all(f"{minute} MIN:" in message[3] for minute in [2, 3, 4, 5])
+    assert "RESEARCH / UNVALIDATED" in message[3] and "No automatic order" in message[3]
+    assert message[4] == OPEN + 35
+    e.outbox.queue(OPEN + 30, "REAL_FILL", "FILL|1", "confirmed fill")
+    received = []
+    ticks = iter([OPEN + 30.5, OPEN + 30.6, OPEN + 30.8, OPEN + 31, OPEN + 31.1, OPEN + 31.25])
+    sn.sender_pass(e.outbox, CFG, {"example": True}, OPEN + 30.5, clock=lambda: next(ticks),
+                   send=lambda _cred, text: received.append(text) or "mock-msg")
+    assert received == ["confirmed fill", message[3]]
+    assert rows(e.outbox, "kind='RESEARCH_FORECAST'")[0][-1] == 1.25
+    assert not sn.sender_pass(sn.Outbox(e.outbox.path), CFG, {"example": True}, OPEN + 32,
+                              send=lambda *_: pytest.fail("duplicate research alert"))
+
+
+def test_research_notice_obeys_stale_and_opening_reserve_even_with_custom_config():
+    t = OPEN + 359
+    item = dict(kind=sn.RESEARCH_FORECAST, priority=sn.P_HOLD, ticker="T",
+                created_at=t, expires_at=t + 5, market_opens=OPEN)
+    cfg = dict(CFG, quiet_windows=[])
+    assert sn.decide(item, t, cfg, 0, {})[0] == "SUPPRESSED_OPENING_WINDOW"
+    assert sn.decide(item, t + 4, cfg, 0, {})[0] == "EXPIRED_NOT_SENT"
+    allowed = dict(item, created_at=OPEN + 400, expires_at=OPEN + 405)
+    assert sn.decide(allowed, OPEN + 401, cfg, cfg["per_minute"], {})[0] == "RATE_LIMITED_NOT_SENT"
+    assert sn.decide(allowed, OPEN + 401, dict(cfg, delivery_mode=sn.LIVE_MODE), 0, {})[0] == "KIND_DISABLED_NOT_SENT"

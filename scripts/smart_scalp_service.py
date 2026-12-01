@@ -268,6 +268,7 @@ class Engine:
         self.horizon_view = None
         self.horizon_scores = None
         self.horizon_scored_at = None
+        self.horizon_notice_ticker = None
         self.positions = {}          # id -> Position
         self.pending_entries = []    # (book, side, decided_t, limit, qty)
         self.last_entry = {}         # (book, ticker) -> t
@@ -360,6 +361,25 @@ class Engine:
             except sqlite3.Error as exc:
                 self.errors = (self.errors + [f"horizon journal unavailable: {type(exc).__name__}"])[-5:]
         return True
+
+    def maybe_horizon_notice(self, ts, config):
+        view = self.horizon_view
+        kind = notify.RESEARCH_FORECAST
+        if (not view or self.live_enabled or not config.get("enabled") or kind not in config.get("kinds", ())
+                or view["ticker"] == self.horizon_notice_ticker or view["prediction_at"] != ts
+                or any(book["bid"] is None or book["ask"] is None for book in view["contracts"].values())):
+            return
+        if notify.quiet(ts, self.market["opens"], [*config.get("quiet_windows", ()),
+                                                    *notify.DEFAULT_CONFIG["quiet_windows"]]):
+            return
+        deadlines = [f["prediction_expires_at"] for book in view["contracts"].values()
+                     for f in book["forecasts"].values() if f["bid_direction"] != "WAIT"]
+        expiry = min([view["quote_expires_at"], *deadlines])
+        if ts + notify.RESEARCH_TIMEOUT_S >= expiry:
+            return
+        text = notify.research_forecast(view)
+        if text and self.notify(ts, kind, f"{kind}|{view['ticker']}", text, expires_at=expiry):
+            self.horizon_notice_ticker = view["ticker"]
 
     # ---------------------------------------------------------------- decisions
     def features(self, t, side, *, basis_sigma=None):
@@ -1676,7 +1696,8 @@ def main():
     next_disc, next_slow, ref_cache = 0.0, 0.0, (None, None)
     while True:
         ts = now_ts()
-        engine.live_enabled = notify.load_config(HOME / "telegram.json").get("delivery_mode") == notify.LIVE_MODE
+        telegram_config = notify.load_config(HOME / "telegram.json")
+        engine.live_enabled = telegram_config.get("delivery_mode") == notify.LIVE_MODE
         try:
             if engine.market is None or ts >= engine.market["closes"] or ts >= next_disc:
                 if engine.market is None or ts >= engine.market["closes"]:
@@ -1700,6 +1721,7 @@ def main():
                         view = engine.step(ts)
                     elif engine.add_row(ts, q, ref, ref_ts, quote_received_at=quote_received_at):
                         view = engine.step(ts)
+                        engine.maybe_horizon_notice(ts, telegram_config)
                         engine.last_ok = ts
                     else:
                         view = {"status": "INSUFFICIENT DATA", "note": "out-of-order or invalid receipt time"}

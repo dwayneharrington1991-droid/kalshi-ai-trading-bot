@@ -95,18 +95,52 @@ def test_horizon_widget_uses_quote_expiry_and_market_close():
     result = node("""
         let clock=102;
         const nodes={}; const $=id=>nodes[id]??(nodes[id]={});
-        const now=()=>clock*1000, c=x=>x==null?'—':Math.round(x*100)+'¢', m=()=> '—';
+        const now=()=>clock*1000, c=x=>x==null?'—':Math.round(x*100)+'¢', hms=x=>String(x/1000);
     """ + source + """
-        horizonView={quote_received_at:100,quote_expires_at:105,closes_at:345,
+        horizonView={quote_received_at:100,quote_expires_at:105,closes_at:345,prediction_at:100,
           ticker:'CURRENT',primary_call:'WAIT',reason:'unvalidated',
-          contracts:{UP:{ask:.43,forecasts:{120:{shadow_momentum:'UP'}}},DOWN:{ask:.58}}};
+          contracts:{UP:{bid:.42,ask:.43,forecasts:{120:{bid_direction:'RISE',prediction_expires_at:103}}},
+            DOWN:{bid:.57,ask:.58,forecasts:{120:{bid_direction:'FALL',prediction_expires_at:103}}}}};
         renderHorizons();
         const fresh=[nodes['horizon-meta'].textContent,nodes['horizon-rows'].innerHTML];
+        clock=103;
+        renderHorizons();
+        const expired=nodes['horizon-rows'].innerHTML;
         clock=105;
         renderHorizons();
         const stale=[nodes['horizon-meta'].textContent,nodes['horizon-rows'].innerHTML];
-        console.log(JSON.stringify({fresh,stale}));
+        console.log(JSON.stringify({fresh,expired,stale}));
     """)
-    assert "UP ask 43¢" in result["fresh"][0]
-    assert "UP shadow" in result["fresh"][1] and "Closes before horizon" in result["fresh"][1]
-    assert result["stale"][0] == "—" and "UP shadow" not in result["stale"][1]
+    assert "UP 42¢ bid / 43¢ ask" in result["fresh"][0]
+    assert all(label in result["fresh"][1] for label in ("RISE", "FALL", "Expires 103 UTC"))
+    assert "RISE" not in result["expired"] and "FALL" not in result["expired"]
+    assert result["stale"][0] == "—" and "RISE" not in result["stale"][1]
+
+
+def test_repeated_server_timestamp_cannot_hold_forecast_open():
+    html = (ROOT / "scripts/smart_scalp_page.html").read_text()
+    source = html.split("<script>", 1)[1].split("</script>", 1)[0]
+    source = source.replace("load();setInterval(load,2000);setInterval(tick,250);", "")
+    result = node("""
+      let clock=100000;
+      Date.now=()=>clock;
+      const nodes={};
+      global.document={body:{classList:{toggle(){}}},getElementById:id=>nodes[id]??(nodes[id]={addEventListener(){}})};
+      global.window={addEventListener(){}};
+      global.location={pathname:'/scalp'};
+      const snapshot={served_at:new Date(100000).toISOString(),generated_at:new Date(100000).toISOString(),status:'WAIT',
+        scalp_horizons:{quote_received_at:100,quote_expires_at:105,closes_at:500,prediction_at:100,
+          ticker:'CURRENT',primary_call:'WAIT',reason:'unvalidated',contracts:{
+            UP:{bid:.42,ask:.43,forecasts:{120:{bid_direction:'RISE',prediction_expires_at:103}}},DOWN:{}}}};
+      global.fetch=async()=>({ok:true,json:async()=>snapshot});
+    """ + source + """
+      (async()=>{
+        await load();
+        const before=nodes['horizon-rows'].innerHTML;
+        clock=103500;
+        await load();
+        const after=nodes['horizon-rows'].innerHTML;
+        console.log(JSON.stringify({before,after}));
+      })().catch(e=>{console.error(e);process.exitCode=1});
+    """)
+    assert "RISE" in result["before"] and "RISE" not in result["after"]

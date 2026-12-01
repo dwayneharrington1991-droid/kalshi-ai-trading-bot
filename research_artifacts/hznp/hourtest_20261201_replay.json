@@ -1,0 +1,140 @@
+{
+ "markets": [
+  "KXBTC15M-26DEC011700-00",
+  "KXBTC15M-26DEC011715-15",
+  "KXBTC15M-26DEC011730-30",
+  "KXBTC15M-26DEC011745-45"
+ ],
+ "MOM30_installed_rule_replay": {
+  "120": {
+   "valid": 193,
+   "calls": 172,
+   "correct": 106,
+   "wrong": 66,
+   "wait": 21,
+   "accuracy": 0.616,
+   "wilson_lo": 0.542,
+   "coverage": 0.891,
+   "actual_flat_rate": 0.026
+  },
+  "180": {
+   "valid": 177,
+   "calls": 157,
+   "correct": 91,
+   "wrong": 66,
+   "wait": 20,
+   "accuracy": 0.58,
+   "wilson_lo": 0.501,
+   "coverage": 0.887,
+   "actual_flat_rate": 0.0
+  },
+  "240": {
+   "valid": 161,
+   "calls": 144,
+   "correct": 80,
+   "wrong": 64,
+   "wait": 17,
+   "accuracy": 0.556,
+   "wilson_lo": 0.474,
+   "coverage": 0.894,
+   "actual_flat_rate": 0.0
+  },
+  "300": {
+   "valid": 145,
+   "calls": 129,
+   "correct": 68,
+   "wrong": 61,
+   "wait": 16,
+   "accuracy": 0.527,
+   "wilson_lo": 0.441,
+   "coverage": 0.89,
+   "actual_flat_rate": 0.0
+  }
+ },
+ "MOM120_12c_frozen_candidate": {
+  "120": {
+   "valid": 193,
+   "calls": 79,
+   "correct": 50,
+   "wrong": 29,
+   "wait": 114,
+   "accuracy": 0.633,
+   "wilson_lo": 0.523,
+   "coverage": 0.409,
+   "actual_flat_rate": 0.026
+  },
+  "180": {
+   "valid": 177,
+   "calls": 74,
+   "correct": 43,
+   "wrong": 31,
+   "wait": 103,
+   "accuracy": 0.581,
+   "wilson_lo": 0.467,
+   "coverage": 0.418,
+   "actual_flat_rate": 0.0
+  },
+  "240": {
+   "valid": 161,
+   "calls": 67,
+   "correct": 40,
+   "wrong": 27,
+   "wait": 94,
+   "accuracy": 0.597,
+   "wilson_lo": 0.477,
+   "coverage": 0.416,
+   "actual_flat_rate": 0.0
+  },
+  "300": {
+   "valid": 145,
+   "calls": 61,
+   "correct": 39,
+   "wrong": 22,
+   "wait": 84,
+   "accuracy": 0.639,
+   "wilson_lo": 0.514,
+   "coverage": 0.421,
+   "actual_flat_rate": 0.0
+  }
+ },
+ "factors_MOM30": {
+  "minute": {
+   "0-5": "106/224=0.47",
+   "5-10": "189/311=0.61",
+   "10-15": "50/67=0.75"
+  },
+  "bid_level": {
+   "25-75c": "174/325=0.54",
+   ">75c": "93/149=0.62",
+   "<25c": "78/128=0.61"
+  },
+  "move120": {
+   "n/a": "46/88=0.52",
+   ">=12c": "170/265=0.64",
+   "5-12c": "44/101=0.44",
+   "<5c": "85/148=0.57"
+  },
+  "actual_flat": {
+   "False": "345/597=0.58",
+   "True": "0/5=0.00"
+  }
+ },
+ "factors_MOM120_12c": {
+  "minute": {
+   "0-5": "30/56=0.54",
+   "5-10": "125/197=0.63",
+   "10-15": "17/28=0.61"
+  },
+  "bid_level": {
+   ">75c": "57/80=0.71",
+   "<25c": "52/72=0.72",
+   "25-75c": "63/129=0.49"
+  },
+  "move120": {
+   ">=12c": "172/281=0.61"
+  },
+  "actual_flat": {
+   "False": "172/281=0.61"
+  }
+ }
+}

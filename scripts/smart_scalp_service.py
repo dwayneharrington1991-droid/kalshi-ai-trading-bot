@@ -36,6 +36,7 @@ import research_scalp as sc  # noqa: E402
 import scalp_alert_preview as preview  # noqa: E402
 from scalp_live import LiveScalp  # noqa: E402
 import scalp_notify as notify  # noqa: E402
+import research_scalp_2to5m as short_forecast  # noqa: E402
 
 HOME = Path(os.environ.get("SCALP_HOME", str(Path.home() / "dual-ai-alerts" / "scalp")))
 ALERTS = Path.home() / "dual-ai-alerts" / "sent.sqlite3"
@@ -1623,9 +1624,30 @@ def main():
             except Exception as exc:  # noqa: BLE001
                 engine.errors = (engine.errors + [f"{iso(ts)} account {type(exc).__name__}"])[-5:]
             active_market = engine.market if engine.market and ts < engine.market["closes"] else None
+            # Read-only LIVE DATA forecasts, separate from paper trade strategies and Telegram.
+            # Direction is an exploratory past-only momentum baseline; NO calibrated confidence.
+            # Never fabricate a live forecast when the Kalshi book or service is stale.
+            short_rows = []
+            if (alive and active_market and engine.rows
+                    and engine.usable_quote(ts - active_market["opens"])):
+                try:
+                    short_rows = short_forecast.forecasts(
+                        {"ticker": active_market["ticker"], "rows": engine.rows},
+                        ts - active_market["opens"])
+                except (ValueError, KeyError, TypeError) as exc:
+                    engine.errors = (engine.errors + [
+                        f"{iso(ts)} short forecast {type(exc).__name__}"])[-5:]
             engine.state.update({
                 "generated_at": iso(ts), "mode": "PAPER / SHADOW", "live_trading": "DISABLED - manual trading only",
                 "telegram": tg, "notices": recent, "active_signal": engine.active_signal,
+                "short_forecasts": {
+                    "source": "LIVE KALSHI OBSERVED QUOTES",
+                    "validation": "UNVALIDATED EXPLORATORY DIRECTION - NOT A TRADING SIGNAL",
+                    "ticker": active_market["ticker"] if active_market else None,
+                    "horizons_s": list(short_forecast.HORIZONS),
+                    "forecasts": short_rows,
+                    "scoring": "NOT YET IMPLEMENTED LIVE; NO ACCURACY CLAIM",
+                },
                 "live_signals": {
                     "enabled": engine.live_enabled, "experimental": True,
                     "ticker": active_market["ticker"] if active_market else None,

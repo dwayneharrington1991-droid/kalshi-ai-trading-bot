@@ -24,6 +24,13 @@ details summary{cursor:pointer;color:var(--muted);font-size:13px;min-height:44px
 <div class="banner legacy-signal">PAPER / SHADOW MODE · no orders are placed · scalp Telegram notices are labelled PAPER / UNVALIDATED and are not trading instructions · no strategy is validated</div>
 <div id="stale" class="banner" style="color:#fff;background:#7f1d1d;border-color:#f85149" hidden>DATA NOT CURRENT — do not act on any recommendation until the feed recovers</div>
 <div id="health" class="lbl">checking…</div><div id="valid" class="banner research-card" style="color:#91a5be;border-color:#263448;background:#0b1420"></div>
+<section class="card" id="shortcard">
+  <div class="lbl">LIVE MARKET DATA · NEXT 2–5 MINUTE CONTRACT PRICE DIRECTION</div>
+  <div class="banner">UNVALIDATED MOMENTUM BASELINE · not a trading signal · no accuracy or profitability established</div>
+  <div id="shortmarket" class="lbl">Waiting for current market…</div>
+  <div class="scroll"><table id="shortforecasts"><tr><td>Waiting for live quotes…</td></tr></table></div>
+  <div id="shortnote" class="lbl">RISE/FALL means the Kalshi contract bid, not BTC settlement direction.</div>
+</section>
 <section class="card" id="livecard" hidden><div class="lbl">LIVE-DATA EXPERIMENTAL SIGNALS · EXP · Unvalidated</div>
 <div id="livesignals"></div><div id="livefinal" class="lbl"></div>
 <div class="lbl">Suggested entries and exits are hypothetical. Manual trading only.</div>
@@ -171,6 +178,22 @@ async function load(){
   renderStatus(s);
 }
 function renderStatus(s){
+const sf=s.short_forecasts||{};
+const staleForecast=!!s.fetch_error||!s.generated_at||Math.abs((now()-Date.parse(s.generated_at))/1000)>10;
+const short=staleForecast?[]:(sf.forecasts||[]);
+$('shortmarket').textContent=sf.ticker||'No active BTC 15-minute market';
+$('shortforecasts').innerHTML='<tr><th>Horizon</th><th>UP contract bid</th><th>DOWN contract bid</th></tr>'+
+  [120,180,240,300].map(h=>{
+    const data=side=>short.find(x=>x.horizon_s===h&&x.side===side);
+    const render=x=>{
+      if(!x||x.direction==='WAIT')return '<span class="wait">WAIT</span>';
+      const cls=x.direction==='RISE'?'up':'down';
+      return '<span class="'+cls+'">'+esc(x.direction)+'</span> · bid '+c(x.current_bid)+' / ask '+c(x.current_ask);
+    };
+    return '<tr><td>'+h/60+' min</td><td>'+render(data('UP'))+'</td><td>'+render(data('DOWN'))+'</td></tr>';
+  }).join('');
+$('shortnote').textContent=staleForecast?'LIVE FEED STALE — ALL FORECASTS WITHHELD':
+  'Raw 30s momentum baseline, not yet independently validated. RISE/FALL is the contract bid direction, not the settlement winner. No trade recommendation.';
 const live=s.live_signals||{};
 if(live.enabled)liveView={...live,publishedAt:Date.parse(s.generated_at)};
 else if(s.fetch_error&&liveView)liveView={...liveView,publishedAt:NaN};

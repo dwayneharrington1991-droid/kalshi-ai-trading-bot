@@ -1,0 +1,380 @@
+"""XEX: does cross-exchange / cross-crypto / order-flow / candle information improve 2-5 minute forecasts of Kalshi
+executable bid direction? Research only (nothing here is imported by a live service).
+
+Data (all genuine, timestamped, public): Kalshi top-of-book per tick (8768 journal extract), Coinbase + Kraken BTC
+per-second book rows (mid, spread, depth imbalance, aggressor buy/sell volume, CVD, walls) from the read-only
+orderbook collector, and Coinbase per-second prices for BTC/ETH/SOL/XRP/DOGE/BNB from the crossmarket collector.
+Kalshi and exchange series are aligned on the exchange sample/receipt time at or before the decision (never after).
+Missing or stale (>3 s) inputs stay missing (feature = 0 plus a missing flag); nothing is forward-filled further.
+
+Labels mirror research_horizon_predictors (30 s grid, executable bid, 4 s tolerance, FLAT counts as wrong).
+Split: chronological by market open. TRAIN = markets opening before SPLIT; VALIDATION = after. Models (logistic
+regression, L2) are fitted on TRAIN only; the call threshold is set on TRAIN for ~40% coverage.
+"""
+import argparse
+import bisect
+import csv
+import gzip
+import json
+import math
+import sys
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import research_scalp as sc  # noqa: E402
+import research_horizon_predictors as hp  # noqa: E402
+from research_scalp3_tpx import markets  # noqa: E402
+
+HORIZONS = (120, 180, 240, 300)
+STALE = 3.0
+
+
+class Series:
+    def __init__(self):
+        self.t, self.v = [], []
+
+    def at(self, t, max_age=STALE):
+        i = bisect.bisect_right(self.t, t) - 1
+        if i < 0 or t - self.t[i] > max_age:
+            return None
+        return self.v[i]
+
+
+def load_books(paths):
+    s = {}
+    for p in paths:
+        for r in csv.DictReader(gzip.open(p, "rt")):
+            if r["status"] != "LIVE":
+                continue
+            ts = float(r["ts"])
+            for k in ("mid", "cvd", "imb_010", "imb_025", "spread", "buy_1s", "sell_1s", "top_bid_wall", "top_ask_wall"):
+                try:
+                    v = float(r[k])
+                except (TypeError, ValueError):
+                    continue
+                ser = s.setdefault((r["venue"], k), Series())
+                ser.t.append(ts)
+                ser.v.append(v)
+    return s
+
+
+def load_cross(paths):
+    s = {}
+    for p in paths:
+        for r in csv.DictReader(gzip.open(p, "rt")):
+            try:
+                rt, px = float(r["received_ts"]), float(r["price"])
+            except (TypeError, ValueError):
+                continue
+            ser = s.setdefault(r["product"], Series())
+            ser.t.append(rt)
+            ser.v.append(px)
+    for ser in s.values():
+        order = np.argsort(ser.t)
+        ser.t = [ser.t[i] for i in order]
+        ser.v = [ser.v[i] for i in order]
+    return s
+
+
+def ret(ser, T, lb, log=True):
+    a, b = ser.at(T) if ser else None, ser.at(T - lb) if ser else None
+    if a is None or b is None or b <= 0:
+        return None
+    return math.log(a / b) * 1e4 if log else a - b      # basis points
+
+
+def candles(ser, T, bar, n):
+    """Close prices of the last n bars of `bar` seconds ending at T (genuine samples only; None if any missing)."""
+    out = []
+    for k in range(n, 0, -1):
+        v = ser.at(T - (k - 1) * bar, max_age=bar)
+        if v is None:
+            return None
+        out.append(v)
+    return out
+
+
+def rsi(cl):
+    g = [max(0.0, b - a) for a, b in zip(cl, cl[1:])]
+    l_ = [max(0.0, a - b) for a, b in zip(cl, cl[1:])]
+    ag, al = sum(g) / len(g), sum(l_) / len(l_)
+    return 50.0 if ag + al == 0 else 100 * ag / (ag + al)
+
+
+def ema(cl, n):
+    k, e = 2 / (n + 1), cl[0]
+    for x in cl[1:]:
+        e = x * k + e * (1 - k)
+    return e
+
+
+GROUPS = {
+    "BASE": ["k_mom30", "k_mom120"],
+    "COINBASE": ["cb_r5", "cb_r15", "cb_r30", "cb_r60"],
+    "KRAKEN": ["kr_r5", "kr_r15", "kr_r30", "kr_r60"],
+    "FLOW": ["cb_cvd30", "cb_cvd60", "kr_cvd30", "kr_cvd60", "cb_imb", "kr_imb", "cb_wall", "kr_wall"],
+    "ALTS": ["eth_r30", "eth_r60", "sol_r30", "alt_r60", "btc_eth_div60"],
+    "CANDLES": ["rsi15", "ema9_21_5s", "bb_z15", "macd15", "green_run5"],
+    "LAG": ["kalshi_lag30"],
+}
+
+
+def features(T, side, rows, times, d, books, cross):
+    sg = 1 if side == "UP" else -1
+    f = {}
+    i, j30, j120 = (sc.last_at_or_before(times, d), sc.last_at_or_before(times, d - 30),
+                    sc.last_at_or_before(times, d - 120))
+    bk = sc.SIDES[side][2]
+    b = rows[i][bk] if i >= 0 else None
+    for name, j in (("k_mom30", j30), ("k_mom120", j120)):
+        pb = rows[j][bk] if j >= 0 else None
+        f[name] = None if b is None or pb is None else (b - pb) * 100
+    for venue, pre in (("coinbase", "cb"), ("kraken", "kr")):
+        mid = books.get((venue, "mid"))
+        for lb in (5, 15, 30, 60):
+            r = ret(mid, T, lb)
+            f[f"{pre}_r{lb}"] = None if r is None else sg * r
+        cvd = books.get((venue, "cvd"))
+        for lb in (30, 60):
+            r = ret(cvd, T, lb, log=False)
+            f[f"{pre}_cvd{lb}"] = None if r is None else sg * r
+        imb = books.get((venue, "imb_010"))
+        v = imb.at(T) if imb else None
+        f[f"{pre}_imb"] = None if v is None else sg * v
+        bw, aw = books.get((venue, "top_bid_wall")), books.get((venue, "top_ask_wall"))
+        bwv, awv = (bw.at(T) if bw else None), (aw.at(T) if aw else None)
+        f[f"{pre}_wall"] = None if bwv is None or awv is None or bwv + awv == 0 else sg * (bwv - awv) / (bwv + awv)
+    for prod, pre in (("ETH-USD", "eth"), ("SOL-USD", "sol")):
+        for lb in (30, 60):
+            r = ret(cross.get(prod), T, lb)
+            f[f"{pre}_r{lb}"] = None if r is None else sg * r
+    alts = [ret(cross.get(p), T, 60) for p in ("ETH-USD", "SOL-USD", "XRP-USD", "DOGE-USD", "BNB-USD")]
+    alts = [a for a in alts if a is not None]
+    f["alt_r60"] = sg * sum(alts) / len(alts) if len(alts) >= 3 else None
+    btc60 = ret(cross.get("BTC-USD"), T, 60)
+    f["btc_eth_div60"] = None if btc60 is None or f["eth_r60"] is None else sg * btc60 - f["eth_r60"]
+    mid = books.get(("coinbase", "mid"))
+    c15 = candles(mid, T, 15, 21) if mid else None
+    c5 = candles(mid, T, 5, 22) if mid else None
+    if c15:
+        f["rsi15"] = sg * (rsi(c15[-15:]) - 50)
+        m, sd = sum(c15[-20:]) / 20, np.std(c15[-20:])
+        f["bb_z15"] = None if sd == 0 else sg * (c15[-1] - m) / sd
+        f["macd15"] = sg * (ema(c15, 6) - ema(c15, 13))
+        greens = 0
+        for a, b2 in zip(c15[-6:-1], c15[-5:]):
+            greens = greens + 1 if b2 > a else (greens - 1 if b2 < a else greens)
+        f["green_run5"] = sg * greens
+    else:
+        f.update(rsi15=None, bb_z15=None, macd15=None, green_run5=None)
+    f["ema9_21_5s"] = None if not c5 else sg * (ema(c5, 9) - ema(c5, 21))
+    # Kalshi lag: BTC moved (z of 30 s return) but this side's mid did not follow yet
+    km_now, km_then = (sc.mid(rows[i], side) if i >= 0 else None), (sc.mid(rows[j30], side) if j30 >= 0 else None)
+    cb30 = f["cb_r30"]
+    f["kalshi_lag30"] = None if cb30 is None or km_now is None or km_then is None else cb30 / 10 - (km_now - km_then) * 100
+    return f
+
+
+def build(paths, books, cross):
+    out = []
+    for m in markets(paths, "2026-12-01T00:00:00+00:00", None):
+        rows = m["rows"]
+        if len(rows) < 100:
+            continue
+        times = [r["t"] for r in rows]
+        opens = sc.epoch(m["opens_at"])
+        d = 30.0
+        while d + min(HORIZONS) < 899:
+            i = sc.last_at_or_before(times, d)
+            if i >= 0 and sc.fresh(rows[i]):
+                for side in sc.SIDES:
+                    bid, bsz = rows[i][sc.SIDES[side][2]], rows[i][sc.SIDES[side][3]]
+                    if bid is None or bsz is None or bsz < 1:
+                        continue
+                    labels = {}
+                    for h in HORIZONS:
+                        if d + h < 899:
+                            fb = hp.bid_at(rows, times, d + h, side, 899)
+                            labels[h] = None if fb is None else hp.direction(fb - bid)
+                    econ = {}
+                    ak, asz = sc.SIDES[side][0], sc.SIDES[side][1]
+                    ask0 = rows[i][ak]
+                    for L in (3, 5, 10, 15):
+                        k = sc.first_fresh_from(rows, times, d + L, d + L + 5,
+                                                lambda r: r[ak] is not None and r[asz] is not None)
+                        if k is None or ask0 is None or rows[k][ak] > ask0 + 1e-9 or rows[k][asz] < 1:
+                            econ[L] = None                      # missed entry
+                            continue
+                        paid = rows[k][ak]
+                        econ[L] = {}
+                        for h in HORIZONS:
+                            if d + L + h >= 899:
+                                continue
+                            xb = hp.bid_at(rows, times, d + L + h, side, 899)
+                            econ[L][h] = None if xb is None else sc.exit_net(xb, paid, m["fee_multiplier"] or 1.0)
+                    out.append({"ticker": m["ticker"], "opens": m["opens_at"], "d": d, "side": side, "bid": bid,
+                                "f": features(opens + d, side, rows, times, d, books, cross), "labels": labels,
+                                "econ": econ})
+            d += 30.0
+    return out
+
+
+def matrix(ss, cols):
+    X = np.zeros((len(ss), 2 * len(cols)))
+    for r, s in enumerate(ss):
+        for c, name in enumerate(cols):
+            v = s["f"].get(name)
+            if v is None or not math.isfinite(v):
+                X[r, len(cols) + c] = 1.0
+            else:
+                X[r, c] = v
+    return X
+
+
+def fit(X, y, l2=1.0, iters=400):
+    mu, sd = X.mean(0), X.std(0) + 1e-9
+    Z = (X - mu) / sd
+    w, b = np.zeros(Z.shape[1]), 0.0
+    for _ in range(iters):
+        p = 1 / (1 + np.exp(-(Z @ w + b)))
+        g = Z.T @ (p - y) / len(y) + l2 * w / len(y)
+        w -= 0.5 * g
+        b -= 0.5 * float((p - y).mean())
+    return lambda X2: 1 / (1 + np.exp(-(((X2 - mu) / sd) @ w + b)))
+
+
+def evaluate(train, val, cols, h):
+    tr = [s for s in train if s["labels"].get(h) in ("UP", "DOWN")]
+    if len(tr) < 50:
+        return None
+    model = fit(matrix(tr, cols), np.array([s["labels"][h] == "UP" for s in tr], float))
+    p_tr = model(matrix(tr, cols))
+    thr = float(np.quantile(np.abs(p_tr - .5), 0.6))           # ~40% coverage on TRAIN
+    vv = [s for s in val if s["labels"].get(h) is not None]
+    p = model(matrix(vv, cols))
+    c = w = 0
+    brier = []
+    nets = {L: [0.0, 0, 0] for L in (3, 5, 10, 15)}   # sum net, calls, filled
+    markets_ok = {}
+    for s, pi in zip(vv, p):
+        a = s["labels"][h]
+        brier.append((pi - (a == "UP")) ** 2)
+        if abs(pi - .5) < thr:
+            continue
+        ok = ("UP" if pi > .5 else "DOWN") == a
+        if pi > .5:     # a long position exists only for a predicted RISE of this contract's bid
+            for L, x in nets.items():
+                e = s["econ"].get(L)
+                x[1] += 1
+                if e is not None and e.get(h) is not None:
+                    x[0] += e[h]
+                    x[2] += 1
+        c += ok
+        w += not ok
+        x = markets_ok.setdefault(s["ticker"], [0, 0])
+        x[0] += ok
+        x[1] += 1
+    n = c + w
+    return {"calls": n, "correct": c, "wrong": w, "accuracy": round(c / n, 3) if n else None,
+            "coverage": round(n / len(vv), 3) if vv else None, "brier": round(float(np.mean(brier)), 4),
+            "markets_with_calls": len(markets_ok),
+            "buy_calls_net_per_signal_by_delay": {L: (round(x[0] / x[1], 4) if x[1] else None) for L, x in nets.items()},
+            "buy_calls_fill_rate_by_delay": {L: (round(x[2] / x[1], 3) if x[1] else None) for L, x in nets.items()}}
+
+
+def leadlag(paths, books):
+    """Correlation of 1 s Kalshi UP-mid changes with 1 s exchange mid returns at lags 0..15 s (positive = exchange
+    leads), using exchange sample time vs Kalshi quote time."""
+    acc = {}
+    for m in markets(paths, "2026-12-01T00:00:00+00:00", None):
+        rows = m["rows"]
+        times = [r["t"] for r in rows]
+        opens = sc.epoch(m["opens_at"])
+        km = []
+        for t in range(0, 896):
+            i = sc.last_at_or_before(times, t)
+            km.append(sc.mid(rows[i], "UP") if i >= 0 and sc.fresh(rows[i]) and t - times[i] <= 1.5 else None)
+        dk = [None if a is None or b is None else b - a for a, b in zip(km, km[1:])]
+        for venue in ("coinbase", "kraken"):
+            mid = books.get((venue, "mid"))
+            if not mid:
+                continue
+            ex = [mid.at(opens + t, 1.5) for t in range(0, 896)]
+            dx = [None if a is None or b is None else math.log(b / a) for a, b in zip(ex, ex[1:])]
+            for lag in range(-5, 16):
+                a = acc.setdefault((venue, lag), [0.0, 0.0, 0.0])
+                for t in range(len(dk)):
+                    j = t - lag
+                    if 0 <= j < len(dx) and dk[t] is not None and dx[j] is not None:
+                        a[0] += dk[t] * dx[j]
+                        a[1] += dk[t] ** 2
+                        a[2] += dx[j] ** 2
+    return {f"{v} lag {lag:+d}s": round(a[0] / math.sqrt(a[1] * a[2]), 4) if a[1] and a[2] else None
+            for (v, lag), a in sorted(acc.items())}
+
+
+def flow_summary(books):
+    out = {}
+    for venue in ("coinbase", "kraken"):
+        b, s = books.get((venue, "buy_1s")), books.get((venue, "sell_1s"))
+        if b and s:
+            out[venue] = {"aggressor_buy_btc": round(sum(b.v), 2), "aggressor_sell_btc": round(sum(s.v), 2),
+                          "seconds": len(b.v),
+                          "buy_share": round(sum(b.v) / (sum(b.v) + sum(s.v)), 3) if sum(b.v) + sum(s.v) else None}
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--kalshi", nargs="+", required=True)
+    ap.add_argument("--books", nargs="+", required=True)
+    ap.add_argument("--cross", nargs="+", required=True)
+    ap.add_argument("--split", default="2026-12-01T14:00:00+00:00")
+    ap.add_argument("--out", required=True)
+    a = ap.parse_args()
+    books, cross = load_books(a.books), load_cross(a.cross)
+    ss = build(a.kalshi, books, cross)
+    train = [s for s in ss if s["opens"] < a.split]
+    val = [s for s in ss if s["opens"] >= a.split]
+    sets = {name: cols for name, cols in GROUPS.items()}
+    sets["CB+KR"] = GROUPS["COINBASE"] + GROUPS["KRAKEN"]
+    sets["BASE+CB+KR"] = GROUPS["BASE"] + sets["CB+KR"]
+    sets["BASE+FLOW"] = GROUPS["BASE"] + GROUPS["FLOW"]
+    sets["BASE+ALTS"] = GROUPS["BASE"] + GROUPS["ALTS"]
+    sets["BASE+CANDLES"] = GROUPS["BASE"] + GROUPS["CANDLES"]
+    sets["ALL"] = sum(GROUPS.values(), [])
+    rep = {"study": "XEX cross-exchange/cross-crypto/order-flow/candle forecasts of Kalshi bid direction (research)",
+           "train_markets": len({s["ticker"] for s in train}), "validation_markets": len({s["ticker"] for s in val}),
+           "split": a.split, "results": {}, "rule_MOM120_12c_validation": {}, "flow": flow_summary(books)}
+    for name, cols in sets.items():
+        rep["results"][name] = {str(h): evaluate(train, val, cols, h) for h in HORIZONS}
+    for h in HORIZONS:
+        c = w = n = 0
+        for s in val:
+            lab = s["labels"].get(h)
+            if lab is None:
+                continue
+            n += 1
+            x = s["f"]["k_mom120"]
+            if x is None or abs(x) < 12:
+                continue
+            ok = ("UP" if x > 0 else "DOWN") == lab
+            c += ok
+            w += not ok
+        rep["rule_MOM120_12c_validation"][str(h)] = {"calls": c + w, "accuracy": round(c / (c + w), 3) if c + w else None,
+                                                    "coverage": round((c + w) / n, 3) if n else None}
+    rep["leadlag_1s"] = leadlag(a.kalshi, books)
+    Path(a.out).write_text(json.dumps(rep, indent=1))
+    print("train/val markets", rep["train_markets"], rep["validation_markets"])
+    for name, v in rep["results"].items():
+        print(f"{name:13s}", "  ".join(f"{h}: {x['accuracy']} cov {x['coverage']} B {x['brier']}" if x else f"{h}: -"
+                                      for h, x in v.items()))
+    print("MOM120_12c   ", rep["rule_MOM120_12c_validation"])
+    print("flow", rep["flow"])
+    print("leadlag", {k: v for k, v in rep["leadlag_1s"].items() if any(f"lag {x}s" in k for x in ("+0", "+1", "+2", "+3", "+5", "+10", "-2"))})
+
+
+if __name__ == "__main__":
+    main()

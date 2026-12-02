@@ -129,3 +129,22 @@ def test_non_safety_notices_still_respect_the_opening_quiet_windows():
         n = {"kind": kind, "priority": sn.KIND_PRIORITY[kind], "ticker": TK, "created_at": OPEN + 362,
              "expires_at": OPEN + 372, "market_opens": OPEN}
         assert sn.decide(n, OPEN + 362.5, CFG, 0, {})[0] == "SEND", kind
+
+
+def test_flickering_bid_size_sends_one_stale_warning_not_a_flood(tmp_path):
+    """Production 2026-12-02: the bid for a 17.61-contract position kept dropping below full size and back, and each
+    flip sent a new DATA STALE alert (7 in ~3.5 min). Now: one per stale episode, re-armed only after 2 minutes of
+    continuous valid pricing, and at most one per position per 5 minutes."""
+    e, phone = t.engine_at(tmp_path, 120, ub=0.40), Phone()
+    c = t.cyc(qty=10, avg=0.40, fees=0.10)
+    for k in range(120):                                     # 4 minutes, bid size alternating 5 / 100 every 2 s
+        ts = OPEN + 122 + 2 * k
+        e.add_row(ts, t.quote(0.40, 0.42, size=5 if k % 2 else 100), 100000, ts - 0.5)
+        step(e, tmp_path, ts, [c], phone)
+    assert heads(phone) == ["⚠️ DATA STALE UP — value unknown"]
+    for k in range(90):                                      # 3 minutes continuously priced, then stale again
+        ts = OPEN + 362 + 2 * k
+        step(e, tmp_path, ts, [c], phone, ub=0.40)
+    e.add_row(OPEN + 544, t.quote(0.40, 0.42, size=5), 100000, OPEN + 543.5)
+    step(e, tmp_path, OPEN + 544, [c], phone)
+    assert heads(phone) == ["⚠️ DATA STALE UP — value unknown"] * 2     # a genuine new episode after >5 min

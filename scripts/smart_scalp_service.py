@@ -106,6 +106,8 @@ TIME_WARN_S = 30.0           # time warning this long before the registered maxi
 ACCOUNT_STATE = "account_state.json"
 ACCOUNT_SERVICE_DOWN_S = 15.0  # the account syncer rewrites its state every ~0.5 s
 SETTLE_NOTICE_MAX_S = 1800.0  # paper settlement summaries only within 30 min of the market close
+REAL_STALE_REARM_S = 120.0     # a new DATA STALE alert needs >= this long continuously priced since the last one
+REAL_STALE_MIN_GAP_S = 300.0   # and at most one DATA STALE alert per position per 5 minutes (flicker-proof)
 REAL_DEFAULTS = {"target": 0.05, "risk_limit": 0.10}   # $ per contract, net of fees; scalp/account.json overrides
 TP_TARGET, TP_STOP, TP_GRID_S = 0.05, 0.10, 15.0
 TP_MODEL_SHA = "89b70a769112219d1b3094533de1145422900ab2567ba40fa72aefdb2bee8b0e"
@@ -296,6 +298,8 @@ class Engine:
         self.live_scalp = LiveScalp(ledger)
         self.live_final5 = None
         self.real_stale = {}         # cycle id -> stale episode start
+        self.real_stale_last = {}    # cycle id -> last DATA STALE alert time
+        self.real_priced = {}        # cycle id -> start of the current continuously-priced stretch
 
     def notify(self, ts, kind, key, text, **kw):
         """Queue a paper notice (never sends; never raises into the trading loop). True if newly queued."""
@@ -1140,14 +1144,19 @@ class Engine:
         if v.get("quote_at") and state not in ("DATA STALE", "NO BID"):
             kw["expires_at"] = datetime.fromisoformat(v["quote_at"]).timestamp() + sc.MAX_QUOTE_AGE_S
         if state in ("DATA STALE", "NO BID"):
-            if v["seconds_left"] and cid not in self.real_stale:
+            self.real_priced.pop(cid, None)
+            if (v["seconds_left"] and cid not in self.real_stale
+                    and ts - self.real_stale_last.get(cid, -1e9) >= REAL_STALE_MIN_GAP_S):
                 self.real_stale[cid] = int(ts)
+                self.real_stale_last[cid] = ts
                 # no quote-bound expiry: this warning exists BECAUSE the quote is stale (age limit and market-close
                 # checks still apply in the delivery policy)
                 self.notify(ts, "REAL_STALE", f"RSTALE|{cid}|{int(ts)}", notify.real_position(v),
                             **dict(kw, expires_at=None))
             return
-        self.real_stale.pop(cid, None)
+        # hysteresis: a stale episode ends only after REAL_STALE_REARM_S of continuous valid pricing
+        if ts - self.real_priced.setdefault(cid, ts) >= REAL_STALE_REARM_S:
+            self.real_stale.pop(cid, None)
         if state == "EXIT WATCH":
             # hard limits (risk limit, < 30 s to close) are safety alerts; profit-target / model exits are research
             # advice (REAL_EXIT: dashboard-only until validated and activated by the owner)

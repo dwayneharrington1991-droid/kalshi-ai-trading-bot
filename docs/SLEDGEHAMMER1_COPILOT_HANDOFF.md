@@ -29,19 +29,18 @@ Claude installs on the Oracle server. Persistent engine status and task queue: `
 | Master decision shadow recorder | `scripts/scalp_master.py`; ablation `scripts/research_master.py` | implemented, awaiting CI/install |
 | Engine C data + trainer | `scripts/orderbook_service.py` (10-level snapshots, `orderbook_levels.sqlite3`), `scripts/research_engine_c.py` (DeepLOB-lite, TLOB-lite, causal TCN, LiT-lite, LOBERT-lite) | capture installed 2026-12-02 19:08Z; gather roughly 3 days before training/evaluation |
 | Engine D | `scripts/tsfm_adapters.py`, `scripts/research_engine_d2.py` | Chronos-Bolt tiny/small, Chronos-2, TimesFM 2.5, TiRex zero-shot; no incremental value so far |
-| Engine K | `scripts/research_flip_k2.py` | Kalshi trailing mid is the reference; order flow added nothing yet |
+| Engine K | `scripts/research_flip_k2.py` | Chronological K2 train/calibration/validation scaffolding; no real K2 results from this workspace |
 | Feature-family ablation | `scripts/research_ablation.py` | MOM/CHART/PRESSURE/REVERSAL/CROSS add-one and leave-one-out |
 
 ## Copilot assignments (Claude will not start these)
 1. Engine C: **LiT** and **LOBERT**-style models added to `research_engine_c.py` (same tensor interface
    `tensor_at()`, same `score()`); keep < 100k parameters, CPU-trainable; synthetic-data unit tests.
-2. Master ensemble optimisation in `research_master.py`: calibrated stacking (Platt / isotonic on a time-ordered
-   holdout), disagreement-aware abstention, ablation tables. Must beat the best single engine with a
-   market-clustered CI on later data.
-3. Engine E: contract-price target models (predict the executable bid at +120..300 s as a distribution; evaluate
-   pinball loss and net after fees) using `research_xex.build()` samples.
-4. Engine K alternatives: hazard / survival model for late flips on FLIP1-style rows (`research_flip_k2.py`
-   interface), compared with Kalshi mid by Brier with market bootstrap.
+2. Master ensemble evaluation tooling is implemented; run calibrated stacking, disagreement-aware abstention,
+   and ablations only after the recorder has enough non-prospective data. No performance gain is established.
+3. Engine E contract-price evaluation tooling is implemented for executable-bid distributions, target hits, and
+   delayed entry/exit economics. Run only on pre-registered pre-prospective data; no real results are available.
+4. Engine K chronological calibration safeguards are implemented. A distinct hazard/survival architecture remains
+   pending development-only labels and a check against Claude's current FLIP1/strike-crossing work.
 5. Engine D complements: PatchTST-style small model trained (not zero-shot) on Kalshi contract-mid paths, Dec 1
    train / Dec 2 00:00-03:30Z validation only.
 6. Independent review and regression tests of `scalp_master.py`, `scalp_opportunity.py`, `research_xex_frozen.py`.
@@ -80,12 +79,13 @@ No accuracy, profitability, or live-trading performance is claimed. No alert, or
 - Intended PR base: `fix/opening-selection-learning`, to keep Claude's existing work out of the Copilot change.
 - Initial correction was reviewed and merged by Claude into `fix/opening-selection-learning` at `8785730`.
 
-### Next
+### Next — prioritized queue
 
-1. Keep Engine C models research-only; await enough captured 10-level history and a CPU PyTorch environment before training or comparing against DEPTH2/TOX baselines.
-2. Run the calibrated master ablation only on a sealed chronological dataset after the shadow recorder has useful coverage; select all thresholds on the calibration slice and report paired market-clustered intervals on the later slice.
-3. Before interpreting the frozen XEX tests, obtain provenance confirming no prospective outcomes were examined during the evaluator clarification window; see the independent-review note below.
-4. Continue contract-price target and exit-policy work using pre-test data only; never refit or select using the protected XEX/FLIP prospective windows.
+1. Keep Engine C models research-only; wait for sufficient captured 10-level history and CPU PyTorch before training/comparing against DEPTH2/TOX baselines.
+2. Run the contract-price and K2 evaluators only on demonstrably development-only data; do not inspect or use protected XEX/FLIP prospective outcomes.
+3. Run master calibration/ablation only after useful shadow coverage exists; select gates on calibration data and report paired market-clustered intervals on untouched later data.
+4. Develop a PatchTST complement or distinct hazard model only after checking Claude's newest work for overlap; use synthetic tests until safe development data exists.
+5. Obtain independent provenance for the XEX-CHART2 evaluator clarification before treating its no-look claim as verified.
 
 ### Integration record (Claude)
 - 2026-12-02 ~19:05Z: `a5baf2b` reviewed (correct: stale-quote fields omitted, fail-closed freshness) and merged into `fix/opening-selection-learning`; installed together with the master recorder once CI passes.
@@ -119,4 +119,4 @@ Branch fast-forwarded to Claude's reviewed coordination head `8785730795f441d2b6
 - Updated `scripts/research_flip_k2.py` to use disjoint chronological train/calibration/validation market groups (60/20/20), fit Platt calibration only on its dedicated slice, and report raw versus calibrated validation Brier scores, reliability bins, and market-bootstrap differences against Kalshi's mid.
 - If the calibration slice has fewer than 20 rows or lacks both outcomes, the report marks K2 `UNCALIBRATED` and withholds calibrated metrics instead of presenting raw scores as calibrated probabilities. Malformed leaders, labels, probabilities, and checkpoints now fail explicitly.
 - Synthetic-only validation: 19 passed across K2, the separate strike-crossing/settlement evaluator, and contract-price tests. No FLIP1 rows or prospective outcomes were loaded or used; there are no K2 performance results.
-- Files: `scripts/research_flip_k2.py`, `tests/test_research_flip_k2.py`. Commit `44fc153` is local and ready to publish after this handoff update.
+- Files: `scripts/research_flip_k2.py`, `tests/test_research_flip_k2.py`. Commit `44fc153` is published on `copilot/sledgehammer1-parallel-intelligence`; no prospective or real K2 results are claimed.

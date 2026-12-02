@@ -5,6 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import scalp_master as sm  # noqa: E402
+import research_master as rm  # noqa: E402
 
 OPEN = 1_800_000_000.0
 MKT = {"ticker": "KXBTC15M-T", "opens": OPEN, "closes": OPEN + 900}
@@ -44,6 +45,45 @@ def test_recording_stops_at_the_size_cap(tmp_path, monkeypatch):
     monkeypatch.setattr(sm, "MAX_BYTES", 50)
     m = sm.MasterShadow(p)
     assert m.record(OPEN + 31, MKT, ROW, True, {}, {}, {}, INTEL) is None and p.read_text() == "x" * 100
+
+
+def test_adaptive_ensemble_uses_purged_train_calibration_and_later_test_slices():
+    data = []
+    for i in range(1200):
+        up = i % 4 < 2
+        tox = 0.75 if up else 0.25
+        chart = 0.65 if up else 0.35
+        scores = {"tox": tox, "chart2": chart, "mom": 0.60 if up else 0.40, "flow": 0.55 if up else 0.45}
+        row = {"ts": float(i), "ticker": f"M{i // 30}"}
+        agreement = sm.agreement(scores)
+        data.append((row, "UP", "UP" if up else "DOWN", scores, agreement))
+
+    train, calibration, test = rm.chronological_slices(data, horizon=120)
+    result = rm.selective_stack(train, calibration, test)
+
+    assert train and calibration and test
+    assert max(d[0]["ts"] + 125 for d in train) < min(d[0]["ts"] for d in calibration)
+    assert max(d[0]["ts"] + 125 for d in calibration) < min(d[0]["ts"] for d in test)
+    assert result["status"] == "EVALUATED"
+    assert result["selected_n"] > 0
+    assert result["paired_test_markets"] >= 5
+    assert result["coverage"] <= 1
+    assert set(result["ablation"]) == {"all_engines", "without_tox", "without_chart2", "without_mom",
+                                       "without_flow"}
+
+
+def test_adaptive_ensemble_does_not_treat_one_available_engine_as_agreement():
+    data = []
+    for i in range(1200):
+        up = i % 4 < 2
+        scores = {"tox": 0.7 if up else 0.3, "chart2": None, "mom": None, "flow": None}
+        row = {"ts": float(i), "ticker": f"M{i // 30}"}
+        data.append((row, "UP", "UP" if up else "DOWN", scores, {"n": 1, "disagreement": 0.0}))
+    train, calibration, test = rm.chronological_slices(data, horizon=120)
+
+    result = rm.selective_stack(train, calibration, test)
+
+    assert result["status"] == "INSUFFICIENT MULTI-ENGINE CALIBRATION"
 
 
 def test_stale_quotes_are_not_recorded_as_market_inputs(tmp_path):

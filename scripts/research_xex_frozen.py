@@ -26,10 +26,20 @@ import scalp_opportunity as so  # noqa: E402
 
 TESTS = {
     "XEX-TOX": {"model": "research_artifacts/hznp/xex_tox_model.json", "start": "2026-12-02T03:30:00+00:00",
-                "floor": None},
+                "floor": None,
+                "sha256": "02df9a18552e58034861bd98f2f6b1a927bc04f41f16fc872ddb1e5e330630fd"},
     "XEX-CHART2": {"model": "research_artifacts/hznp/xex_chart2_model.json", "start": "2026-12-02T16:30:00+00:00",
-                   "floor": 0.70},
+                   "floor": 0.70,
+                   "sha256": "22f6b5a2ad74986f5f093402a5fe9da7c653df255bf9e9f3c203df82a7a88038"},
 }
+
+
+def load_frozen_model(path, expected_sha):
+    raw = Path(path).read_bytes().replace(b"\r\n", b"\n")
+    actual_sha = hashlib.sha256(raw).hexdigest()
+    if actual_sha != expected_sha:
+        raise ValueError(f"Frozen model digest mismatch: expected {expected_sha}, got {actual_sha}")
+    return raw, json.loads(raw)
 
 
 def coverage(mid, t0, t1):
@@ -51,8 +61,7 @@ def main():
     a = ap.parse_args()
     spec = TESTS[a.test]
     root = Path(__file__).resolve().parents[1]
-    raw = (root / spec["model"]).read_bytes().replace(b"\r\n", b"\n")
-    model = json.loads(raw)
+    raw, model = load_frozen_model(root / spec["model"], spec["sha256"])
     floor = spec["floor"] if spec["floor"] is not None else 0.5 + model["call_threshold"]
     h = model["horizon_s"]
     books = rx.load_books(a.books)

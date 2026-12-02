@@ -58,6 +58,13 @@ def logit(p):
     return math.log(p / (1 - p))
 
 
+def percentile(values, q):
+    if not values:
+        return None
+    ordered = sorted(values)
+    return ordered[min(len(ordered) - 1, max(0, math.ceil(q * len(ordered)) - 1))]
+
+
 def fit_stack(X, y, iters=600, lr=0.3, l2=1.0):
     k = len(X[0])
     w, b = [0.0] * k, 0.0
@@ -72,6 +79,132 @@ def fit_stack(X, y, iters=600, lr=0.3, l2=1.0):
         w = [w[j] - lr * (g[j] + l2 * w[j]) / n for j in range(k)]
         b -= lr * gb / n
     return lambda x: 1 / (1 + math.exp(-max(-35, min(35, b + sum(a * c for a, c in zip(w, x))))))
+
+
+def fit_platt(probabilities, y, iters=600, lr=0.05, l2=0.01):
+    """Fit a 1-D logistic calibration map on a separate chronological calibration slice."""
+    xs = [logit(p) for p in probabilities]
+    slope, intercept = 1.0, 0.0
+    n = len(xs)
+    for _ in range(iters):
+        gs = l2 * slope
+        gi = 0.0
+        for x, target in zip(xs, y):
+            p = 1 / (1 + math.exp(-max(-35, min(35, slope * x + intercept))))
+            gs += (p - target) * x
+            gi += p - target
+        slope -= lr * gs / n
+        intercept -= lr * gi / n
+
+    def calibrate(p):
+        z = slope * logit(p) + intercept
+        return 1 / (1 + math.exp(-max(-35, min(35, z))))
+
+    return calibrate
+
+
+def chronological_slices(data, horizon, train_fraction=0.5, calibration_fraction=0.25):
+    """Split by unique decision times and purge labels that could cross either time boundary."""
+    times = sorted({d[0]["ts"] for d in data})
+    if len(times) < 4:
+        return [], [], []
+    train_end = times[min(len(times) - 1, int(len(times) * train_fraction))]
+    calibration_end = times[min(len(times) - 1, int(len(times) * (train_fraction + calibration_fraction)))]
+    embargo = horizon + 5
+    train = [d for d in data if d[0]["ts"] + embargo < train_end]
+    calibration = [d for d in data if train_end <= d[0]["ts"] and d[0]["ts"] + embargo < calibration_end]
+    test = [d for d in data if d[0]["ts"] >= calibration_end]
+    return train, calibration, test
+
+
+def selective_stack(train, calibration, test, target_coverage=0.4):
+    """Fit on train, calibrate/select using calibration only, and evaluate once on the later test slice."""
+    train = [d for d in train if d[2] in ("UP", "DOWN")]
+    calibration = [d for d in calibration if d[2] in ("UP", "DOWN")]
+    test = [d for d in test if d[2] in ("UP", "DOWN")]
+    if (len(train) < 200 or len(calibration) < 50 or len(test) < 1
+            or len({d[2] for d in train}) < 2 or len({d[2] for d in calibration}) < 2):
+        return {"status": "INSUFFICIENT CHRONOLOGICAL DATA",
+                "train_n": len(train), "calibration_n": len(calibration), "test_n": len(test)}
+
+    def disagreement(d):
+        value = d[4].get("disagreement")
+        return value if d[4].get("n", 0) >= 2 and isinstance(value, (int, float)) else None
+
+    disagreement_values = [value for d in calibration if (value := disagreement(d)) is not None]
+    disagreement_limit = percentile(disagreement_values, 0.75)
+    if disagreement_limit is None:
+        return {"status": "INSUFFICIENT MULTI-ENGINE CALIBRATION",
+                "train_n": len(train), "calibration_n": len(calibration), "test_n": len(test)}
+
+    best_single = None
+    best_metric = None
+    for engine in ENGINES:
+        items = [(abs(d[3][engine] - 0.5), "UP" if d[3][engine] > 0.5 else "DOWN", d[2], d[0]["ticker"])
+                 for d in calibration if d[3].get(engine) is not None]
+        metric = acc_at_coverage(items, cov=target_coverage)
+        if metric is not None and (best_metric is None or metric["accuracy"] > best_metric["accuracy"]):
+            best_single, best_metric = engine, metric
+
+    def evaluate_variant(omitted):
+        def features(d):
+            return vec({e: None if e in omitted else d[3].get(e) for e in ENGINES})
+
+        model = fit_stack([features(d) for d in train], [float(d[2] == "UP") for d in train])
+        raw_cal = [model(features(d)) for d in calibration]
+        calibrate = fit_platt(raw_cal, [float(d[2] == "UP") for d in calibration])
+        cal_probs = [calibrate(p) for p in raw_cal]
+        confidence_cal = [abs(p - 0.5) for p, d in zip(cal_probs, calibration)
+                          if disagreement(d) is not None and disagreement(d) <= disagreement_limit]
+        confidence_limit = percentile(confidence_cal, 1 - target_coverage)
+        if confidence_limit is None:
+            return {"status": "NO CALIBRATION SELECTIONS"}
+        selected = []
+        for d in test:
+            p = calibrate(model(features(d)))
+            if (disagreement(d) is not None and disagreement(d) <= disagreement_limit
+                    and abs(p - 0.5) >= confidence_limit):
+                selected.append((d, p))
+        pairs = defaultdict(list)
+        for d, p in selected:
+            baseline = d[3].get(best_single) if best_single else None
+            if baseline is not None:
+                pairs[d[0]["ticker"]].append((("UP" if p > 0.5 else "DOWN") == d[2],
+                                              ("UP" if baseline > 0.5 else "DOWN") == d[2]))
+        correct = sum(("UP" if p > 0.5 else "DOWN") == d[2] for d, p in selected)
+        brier = sum((p - float(d[2] == "UP")) ** 2 for d, p in selected)
+        return {
+            "status": "EVALUATED",
+            "selected_n": len(selected),
+            "selected_markets": len({d[0]["ticker"] for d, _ in selected}),
+            "coverage": round(len(selected) / len(test), 3),
+            "selective_accuracy": round(correct / len(selected), 3) if selected else None,
+            "selective_brier": round(brier / len(selected), 4) if selected else None,
+            "calibration_confidence_limit": round(confidence_limit, 4),
+            "paired_test_n": sum(len(v) for v in pairs.values()),
+            "paired_test_markets": len(pairs),
+            "ensemble_minus_single_accuracy_ci95_same_calls": {
+                "single": best_single, "ci": boot_diff(pairs)
+            } if best_single else None,
+        }
+
+    variants = {"all_engines": evaluate_variant(())}
+    for engine in ENGINES:
+        variants[f"without_{engine}"] = evaluate_variant((engine,))
+    full = variants["all_engines"]
+    if full["status"] != "EVALUATED":
+        return {"status": full["status"], "train_n": len(train),
+                "calibration_n": len(calibration), "test_n": len(test)}
+    return {
+        "status": "EVALUATED",
+        "train_n": len(train), "calibration_n": len(calibration), "test_n": len(test),
+        "test_markets": len({d[0]["ticker"] for d in test}),
+        "calibration_disagreement_limit": round(disagreement_limit, 4),
+        "strongest_single_selected_on_calibration": best_single,
+        "single_calibration_accuracy_top_target_coverage": best_metric["accuracy"] if best_metric else None,
+        **full,
+        "ablation": variants,
+    }
 
 
 def vec(sc):
@@ -103,8 +236,8 @@ def main():
     rows, by = load(a.master)
     rep = {"study": "master decision layer prospective ablation (research)", "rows": len(rows),
            "markets": len(by), "horizons": {}}
-    order = sorted(rows, key=lambda r: r["ts"])
-    cut = order[len(order) // 2]["ts"] if order else 0
+    timestamps = sorted({r["ts"] for r in rows})
+    cut = timestamps[len(timestamps) // 2] if timestamps else 0
     for h in HS:
         data = []
         for r in rows:
@@ -117,7 +250,9 @@ def main():
                 s = r["sides"][side]
                 data.append((r, side, lab, s["scores"], s["agreement"]))
         res = {"n": len(data), "flat_share": round(sum(d[2] == "FLAT" for d in data) / len(data), 3) if data else None}
+        train, calibration, adaptive_test = chronological_slices(data, h)
         later = [d for d in data if d[0]["ts"] >= cut]
+        train_for_holdout = [d for d in data if d[0]["ts"] + h + 5 < cut]
         for e in ENGINES:
             res[e] = acc_at_coverage([(abs(d[3][e] - .5), "UP" if d[3][e] > .5 else "DOWN", d[2], d[0]["ticker"])
                                       for d in later if d[3].get(e) is not None])
@@ -127,7 +262,8 @@ def main():
                            ("unanimous3", lambda g: g.get("unanimous") and g.get("n", 0) >= 3)):
             res[name] = acc_at_coverage([(abs(d[4]["mean_logit"]), "UP" if d[4]["up_votes"] else "DOWN", d[2],
                                           d[0]["ticker"]) for d in later if d[4].get("n") and cond(d[4])], cov=1.0)
-        tr = [d for d in data if d[0]["ts"] < cut and d[2] in ("UP", "DOWN")]
+        res["calibrated_selective"] = selective_stack(train, calibration, adaptive_test)
+        tr = [d for d in train_for_holdout if d[2] in ("UP", "DOWN")]
         if len(tr) >= 200 and 0 < sum(d[2] == "UP" for d in tr) < len(tr):
             st = fit_stack([vec(d[3]) for d in tr], [1.0 if d[2] == "UP" else 0.0 for d in tr])
             items = [(abs(st(vec(d[3])) - .5), "UP" if st(vec(d[3])) > .5 else "DOWN", d[2], d[0]["ticker"])

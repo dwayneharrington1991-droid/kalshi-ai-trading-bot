@@ -27,7 +27,7 @@ Claude installs on the Oracle server. Persistent engine status and task queue: `
 | Frozen evaluator | `scripts/research_xex_frozen.py` | one look per test when 100 markets complete |
 | Live shadow scanners | `scripts/scalp_opportunity.py`, `scripts/scalp_chart2.py` | installed on 8770 (`dd62219`) |
 | Master decision shadow recorder | `scripts/scalp_master.py`; ablation `scripts/research_master.py` | implemented, awaiting CI/install |
-| Engine C data + trainer | `scripts/orderbook_service.py` (10-level snapshots, `orderbook_levels.sqlite3`), `scripts/research_engine_c.py` (DeepLOB-lite, TLOB-lite, causal TCN) | capture awaiting install; trainer verified on synthetic data |
+| Engine C data + trainer | `scripts/orderbook_service.py` (10-level snapshots, `orderbook_levels.sqlite3`), `scripts/research_engine_c.py` (DeepLOB-lite, TLOB-lite, causal TCN, LiT-lite, LOBERT-lite) | capture installed 2026-12-02 19:08Z; gather roughly 3 days before training/evaluation |
 | Engine D | `scripts/tsfm_adapters.py`, `scripts/research_engine_d2.py` | Chronos-Bolt tiny/small, Chronos-2, TimesFM 2.5, TiRex zero-shot; no incremental value so far |
 | Engine K | `scripts/research_flip_k2.py` | Kalshi trailing mid is the reference; order flow added nothing yet |
 | Feature-family ablation | `scripts/research_ablation.py` | MOM/CHART/PRESSURE/REVERSAL/CROSS add-one and leave-one-out |
@@ -78,12 +78,29 @@ No accuracy, profitability, or live-trading performance is claimed. No alert, or
 - Fix commit: `a5baf2bcdc36301e218e379477aeb9f19d9bb754` (`Exclude stale Kalshi quotes from shadow records`).
 - The change is shadow-recorder-only and adds no dependencies. It is not deployed or ready for production installation; review and CI are still required.
 - Intended PR base: `fix/opening-selection-learning`, to keep Claude's existing work out of the Copilot change.
-- Draft PR: pending publication.
+- Initial correction was reviewed and merged by Claude into `fix/opening-selection-learning` at `8785730`.
 
 ### Next
 
-1. Publish this isolated correction as a draft PR against `fix/opening-selection-learning`.
-2. Keep Engine C model training deferred until the order-book level history has accumulated enough data; use the current status queue as the source of truth.
+1. Keep Engine C models research-only; await enough captured 10-level history and a CPU PyTorch environment before training or comparing against DEPTH2/TOX baselines.
+2. Run the calibrated master ablation only on a sealed chronological dataset after the shadow recorder has useful coverage; select all thresholds on the calibration slice and report paired market-clustered intervals on the later slice.
+3. Before interpreting the frozen XEX tests, obtain provenance confirming no prospective outcomes were examined during the evaluator clarification window; see the independent-review note below.
+4. Continue contract-price target and exit-policy work using pre-test data only; never refit or select using the protected XEX/FLIP prospective windows.
 
 ### Integration record (Claude)
 - 2026-12-02 ~19:05Z: `a5baf2b` reviewed (correct: stale-quote fields omitted, fail-closed freshness) and merged into `fix/opening-selection-learning`; installed together with the master recorder once CI passes.
+
+### Parallel research update (Copilot)
+
+Branch fast-forwarded to Claude's reviewed coordination head `8785730795f441d2b62f596894b9d23fb6b81b4a` before these changes, then merged Claude's collector-status update `cfbf1e58524c49eaf88f9fbd03ef31e4d43c13d9`. New work remains research-only.
+
+- Engine C: added `lit_lite` (structured 10-second x 2-level patches, spatial self-attention, temporal LSTM) and `lobert_lite` (small causal Transformer over one snapshot token per second). Both use the existing `(batch, window, 10 levels, 5 channels)` input and scalar-logit interface; parameters are analytically below 100k and no dependencies or weights were added. The names indicate adaptations, not reproductions. LiT paper: https://doi.org/10.3389/frai.2025.1616485 (CC BY 4.0); LOBERT paper: https://arxiv.org/abs/2511.12563 (v2, CC BY 4.0). LOBERT's paper is a pretrained message-level encoder; no matching official implementation was located, and these snapshot inputs cannot reproduce its message tokenization or pretraining. No external code or weights are used.
+- Master AI: added time-ordered train/calibration/test slices with a horizon-plus-five-second purge, Platt calibration, calibration-only disagreement/confidence gates, leave-one-engine-out ablation rows, and paired market-clustered CIs against the strongest calibration-slice single engine on identical selected test calls. This is evaluation tooling only; no real shadow data was available here, so no ensemble result is claimed.
+- Frozen evaluator review: the evaluator now verifies normalized SHA-256 digests for both registered candidate model files and rejects changed candidates. This closes a reproducibility gap; the integrity check does not establish that historical prospective outcomes were never viewed.
+- Timing caveat: XEX-CHART2's frozen window begins at 2026-12-02 16:30Z, while the evaluator/clarification commit is timestamped about 18:48Z. The clarification artifact states it preceded any prospective look, but repository history alone cannot verify whether anyone had access to interim observations. Copilot did not read prospective evaluation outputs; request independent provenance before calling the no-look claim verified.
+- Exact changed files: `scripts/research_engine_c.py`, `scripts/research_master.py`, `scripts/research_xex_frozen.py`, `tests/test_research_engine_c.py`, `tests/test_research_xex_frozen.py`, and `tests/test_scalp_master.py`.
+- Tests: `72 passed, 2 skipped` across Engine C, frozen evaluator, master, Smart Scalp service, and opportunity scanner tests. The two skips are model forward/causality checks because PyTorch is not installed in this workspace; those tests run when PyTorch is available. Syntax compilation and `git diff --check` passed.
+- Performance results: none. No order-book history or master shadow JSONL was present for genuine training/evaluation. Do not interpret synthetic unit tests as trading evidence.
+- Runtime notes: existing Engine C training already requires optional PyTorch. New architectures add no package dependency. Analytic sizes are approximately 20.4k LiT-lite and 18.9k LOBERT-lite parameters; forward/training time and peak CPU memory remain unmeasured.
+- Commits: `686a3939116a0f93b4d23dd7f809f0940876f52e` (Engine C models), `184e9c6347a7577c350566bc67b6ccc0cd4e6282` (master ensemble research), `b5cb4f9d82e60aaf7b5309b19dbfa0d2aa1c3735` (frozen candidate hashes), and `015ce0b938a7bee83ec211f6d89ca004b8561520` (handoff update).
+- Branch pushed through `e4ea382217baec159f90c453fad1781e00bd2315`. No Actions run appeared for the branch and the available GitHub tools could not create a draft PR. Draft-PR comparison link (base `fix/opening-selection-learning`): https://github.com/dwayneharrington1991-droid/kalshi-ai-trading-bot/compare/fix/opening-selection-learning...copilot/sledgehammer1-parallel-intelligence?expand=1. Do not install or promote any component.

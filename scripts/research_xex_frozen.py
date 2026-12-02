@@ -90,7 +90,7 @@ def main():
                 calls.append((k[1], p, s))
     res = {}
     for L in (5, 10):
-        # No executable bid at the horizon (clarified 2026-12-02 ~19:00Z, before any prospective look, on development
+        # No executable bid at the horizon (clarified 2026-12-02 ~18:45Z, before any prospective look, on development
         # data only): PRIMARY exits at the first LATER executable bid before the close, else at settlement value
         # (research_xex.late_exit); an unknown outcome is scored as a total loss. Secondary excludes those calls.
         pm, pm_ex, no_bid = {}, {}, 0

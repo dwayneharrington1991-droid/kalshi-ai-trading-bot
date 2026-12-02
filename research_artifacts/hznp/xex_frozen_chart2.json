@@ -14,6 +14,6 @@
  ],
  "independence": "separate from XEX-TOX (03:30Z start) and FLIP1; neither is modified",
  "clarifications": [
-  "2026-12-02T19:10Z, BEFORE any prospective look (pipeline checked on pre-start data only): evaluation by scripts/research_xex_frozen.py. (1) Calls only where >= horizon + delay + 10 s remain before the close (same rule as the live scanner; later decisions have no horizon). (2) If no executable bid exists at the horizon (+4 s tolerance), exit at the first later executable bid before the close, else at settlement value (no fee); unknown outcome = total loss. (3) Markets need >= 95% Coinbase-second coverage; exclusions listed. Decision rule, threshold, model and sample size unchanged."
+  "2026-12-02T18:45Z, BEFORE any prospective look (pipeline checked on pre-start data only): evaluation by scripts/research_xex_frozen.py. (1) Calls only where >= horizon + delay + 10 s remain before the close (same rule as the live scanner; later decisions have no horizon). (2) If no executable bid exists at the horizon (+4 s tolerance), exit at the first later executable bid before the close, else at settlement value (no fee); unknown outcome = total loss. (3) Markets need >= 95% Coinbase-second coverage; exclusions listed. Decision rule, threshold, model and sample size unchanged."
  ]
 }

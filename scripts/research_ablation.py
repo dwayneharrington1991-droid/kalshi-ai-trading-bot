@@ -64,8 +64,13 @@ def main():
     ap.add_argument("--books", nargs="+", required=True)
     ap.add_argument("--cross", nargs="+", required=True)
     ap.add_argument("--split", default="2026-12-02T00:00:00+00:00")
+    ap.add_argument("--deriv-snap", nargs="*", default=[])
+    ap.add_argument("--deriv-liq", nargs="*", default=[])
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
+    if a.deriv_snap:
+        rx.load_deriv(a.deriv_snap, a.deriv_liq)
+        FAM["DERIV"] = G["DERIV"]
     ss = rx.build(a.kalshi, rx.load_books(a.books), rx.load_cross(a.cross))
     train = [s for s in ss if s["opens"] < a.split]
     val = [s for s in ss if s["opens"] >= a.split]

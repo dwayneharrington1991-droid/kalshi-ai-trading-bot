@@ -126,7 +126,79 @@ GROUPS = {
     "DEPTH2": ["b_depth30", "b_wall30", "b_absorb30", "b_cancel30"],
     "REGIME": ["f_meanrev", "f_mom_x_vol"],
     "ANTICIP": ["j_exhaust", "kalshi_lag30"],
+    # Engine F derivatives (perpetual basis, funding, open interest, liquidations); needs --deriv exports
+    "DERIV": ["f_basis", "f_basis_chg300", "f_funding", "f_oi_x_mom300", "f_liq_imb300"],
 }
+DERIV = None    # optional: set by load_deriv(); features stay None (missing flags) without it
+
+
+def load_deriv(snap_paths, liq_paths):
+    """Exports of derivatives.sqlite3: snapshots CSV (ts,venue,mark,index_px,funding,open_interest) and
+    liquidations CSV (venue,ts,side,pos_side,size). Timestamps are local receipt times (observed <= ts)."""
+    global DERIV
+    d = {"basis": {}, "funding": {}, "oi": {}, "liq": []}
+    for path in snap_paths:
+        for r in csv.DictReader(gzip.open(path, "rt")):
+            ts, v = float(r["ts"]), r["venue"]
+            try:
+                mark, idx = float(r["mark"]), float(r["index_px"])
+                d["basis"].setdefault(v, Series())
+                d["basis"][v].t.append(ts)
+                d["basis"][v].v.append((mark / idx - 1) * 1e4)
+            except (TypeError, ValueError, ZeroDivisionError):
+                pass
+            for key, col in (("funding", "funding"), ("oi", "open_interest")):
+                try:
+                    x = float(r[col])
+                except (TypeError, ValueError):
+                    continue
+                d[key].setdefault(v, Series())
+                d[key][v].t.append(ts)
+                d[key][v].v.append(x)
+    for path in liq_paths:
+        for r in csv.DictReader(gzip.open(path, "rt")):
+            try:
+                d["liq"].append((float(r["ts"]), 1 if r["pos_side"] == "short" else -1, float(r["size"])))
+            except (TypeError, ValueError):
+                continue
+    d["liq"].sort()
+    d["liq_t"] = [x[0] for x in d["liq"]]
+    DERIV = d
+    return d
+
+
+def deriv_features(T, sg, books):
+    out = dict.fromkeys(GROUPS["DERIV"])
+    if DERIV is None:
+        return out
+    def mean_at(key, t, age=120):
+        vals = [ser.at(t, age) for ser in DERIV[key].values()]
+        vals = [x for x in vals if x is not None]
+        return sum(vals) / len(vals) if vals else None
+    b, b0 = mean_at("basis", T), mean_at("basis", T - 300)
+    if b is not None:
+        out["f_basis"] = sg * b
+        if b0 is not None:
+            out["f_basis_chg300"] = sg * (b - b0)
+    fu = mean_at("funding", T, age=900)
+    if fu is not None:
+        out["f_funding"] = sg * fu * 1e4
+    chg = []
+    for ser in DERIV["oi"].values():
+        x, x0 = ser.at(T, 120), ser.at(T - 300, 120)
+        if x and x0:
+            chg.append((x / x0 - 1) * 1e4)
+    mid = books.get(("coinbase", "mid"))
+    m, m0 = (mid.at(T), mid.at(T - 300)) if mid else (None, None)
+    if chg and m and m0 and m != m0:
+        out["f_oi_x_mom300"] = (sum(chg) / len(chg)) * sg * (1 if m > m0 else -1)
+    lo, hi = bisect.bisect_right(DERIV["liq_t"], T - 300), bisect.bisect_right(DERIV["liq_t"], T)
+    if hi > lo:
+        tot = sum(x[2] for x in DERIV["liq"][lo:hi])
+        out["f_liq_imb300"] = sg * sum(x[1] * x[2] for x in DERIV["liq"][lo:hi]) / tot if tot else 0.0
+    elif any(DERIV["liq_t"]) and DERIV["liq_t"][0] <= T - 300:
+        out["f_liq_imb300"] = 0.0                    # covered period with no liquidations
+    return out
 
 
 def features(T, side, rows, times, d, books, cross):
@@ -179,6 +251,7 @@ def features(T, side, rows, times, d, books, cross):
         f.update(rsi15=None, bb_z15=None, macd15=None, green_run5=None)
     f["ema9_21_5s"] = None if not c5 else sg * (ema(c5, 9) - ema(c5, 21))
     f.update(extra_features(T, sg, books, opens=T - d, k_mom120=f.get("k_mom120")))
+    f.update(deriv_features(T, sg, books))
     # Kalshi touch microstructure for this contract: queue imbalance and microprice tilt (size-weighted mid - mid)
     r_now = rows[i] if i >= 0 else None
     if r_now is not None:

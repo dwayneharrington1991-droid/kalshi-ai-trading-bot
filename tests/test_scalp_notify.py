@@ -102,32 +102,36 @@ def test_rate_limits_drop_hold_first_and_cap_low_priority_per_market():
     assert sn.decide(buy, 1001, CFG, 0, {"T": CFG["per_market_low"]})[0] == "RATE_LIMITED_NOT_SENT"
 
 
+BUYTXT = "2:02 PM — BUY SIGNAL\nBUY UP @ 30¢\nSELL @ 65¢ — NEXT 2–5 MIN"
+SELLTXT = "2:05 PM — SELL SIGNAL\nSELL UP @ 65¢\nTARGET REACHED"
+
+
 def test_sender_records_latency_and_never_resends(tmp_path):
     o = ob(tmp_path)
     now = OPEN + 200
-    o.queue(now, "PAPER_BUY", "BUY|1", "buy text", ticker="T", expires_at=now + 5, market_opens=OPEN)
+    o.queue(now, "PRED_BUY", "BUY|1", BUYTXT, ticker="T", expires_at=now + 5, market_opens=OPEN)
     sent = []
     res = sn.sender_pass(o, CFG, {"TELEGRAM_BOT_TOKEN": "x", "TELEGRAM_CHAT_ID": "y"}, now + 0.4,
                          send=lambda c, t: sent.append(t) or "m1")
-    assert res and res[0][1] == "SENT" and sent == ["buy text"]
+    assert res and res[0][1] == "SENT" and sent == [BUYTXT]
     (kind, status, _, _, _, err, lat), = rows(o)
     assert status == "SENT" and lat is not None and err is None
     # a second pass (or a restarted sender) sends nothing more
     sn.sender_pass(o, CFG, {"TELEGRAM_BOT_TOKEN": "x", "TELEGRAM_CHAT_ID": "y"}, now + 1, send=lambda c, t: sent.append(t))
-    assert sent == ["buy text"]
+    assert sent == [BUYTXT]
 
 
 def test_failed_or_crashed_send_is_never_retried(tmp_path):
     o = ob(tmp_path)
     now = OPEN + 200
-    o.queue(now, "PAPER_EXIT", "EXIT|1", "exit text", ticker="T", market_opens=OPEN)
+    o.queue(now, "PRED_SELL", "EXIT|1", SELLTXT, ticker="T", market_opens=OPEN)
 
     def boom(c, t):
         raise sn.TelegramHTTPRejected(429)
     sn.sender_pass(o, CFG, {"TELEGRAM_BOT_TOKEN": "x", "TELEGRAM_CHAT_ID": "y"}, now, send=boom)
     assert rows(o)[0][1] == "FAILED" and "429" in rows(o)[0][5]
     # a row left SENDING by a crash mid-send is not picked up again
-    o.queue(now, "PAPER_EXIT", "EXIT|2", "e2", ticker="T", market_opens=OPEN)
+    o.queue(now, "PRED_SELL", "EXIT|2", SELLTXT, ticker="T", market_opens=OPEN)
     o.db.execute("UPDATE notices SET status='SENDING' WHERE dedup_key='EXIT|2'")
     calls = []
     sn.sender_pass(o, CFG, {"TELEGRAM_BOT_TOKEN": "x", "TELEGRAM_CHAT_ID": "y"}, now + 1, send=lambda c, t: calls.append(t))
@@ -145,7 +149,7 @@ def test_expired_buy_is_not_sent(tmp_path):
 
 def test_missing_credentials_never_crash_and_are_reported(tmp_path):
     o = ob(tmp_path)
-    o.queue(OPEN + 200, "PAPER_EXIT", "EXIT|1", "e", ticker="T", market_opens=OPEN)
+    o.queue(OPEN + 200, "PRED_SELL", "EXIT|1", SELLTXT, ticker="T", market_opens=OPEN)
     sn.sender_pass(o, CFG, None, OPEN + 200.5)
     assert rows(o)[0][1] == "NO_CREDENTIALS"
 
@@ -326,7 +330,7 @@ def test_sender_never_persists_raw_transport_errors(tmp_path):
     o = ob(tmp_path)
     now = OPEN + 200
     secret = "fixture-auth-token-private"
-    o.queue(now, "PAPER_EXIT", "EXIT|audit", "paper", ticker="T", market_opens=OPEN)
+    o.queue(now, "PRED_SELL", "EXIT|audit", SELLTXT, ticker="T", market_opens=OPEN)
 
     def send(cred, message):
         raise RuntimeError("transport returned " + cred["TELEGRAM_BOT_TOKEN"])
@@ -438,7 +442,7 @@ def test_reporting_a_manual_sale_invalidates_unsent_position_advice(tmp_path):
 def test_sender_rechecks_expiry_after_claim_before_transport(tmp_path):
     o = ob(tmp_path)
     now = OPEN + 200
-    o.queue(now, "PAPER_BUY", "buy-during-lock", "buy", ticker="T", market_opens=OPEN, expires_at=now + 5)
+    o.queue(now, "PRED_BUY", "buy-during-lock", BUYTXT, ticker="T", market_opens=OPEN, expires_at=now + 5)
     ticks = iter([now + 1, now + 5])
     result = sn.sender_pass(o, CFG, {}, now, send=lambda *_: pytest.fail("expired after claim"),
                             clock=lambda: next(ticks))
@@ -494,10 +498,28 @@ def test_horizon_research_message_uses_locked_prices_and_delivers_once(tmp_path)
     ticks = iter([OPEN + 30.5, OPEN + 30.6, OPEN + 30.8, OPEN + 31, OPEN + 31.1, OPEN + 31.25])
     sn.sender_pass(e.outbox, CFG, {"example": True}, OPEN + 30.5, clock=lambda: next(ticks),
                    send=lambda _cred, text: received.append(text) or "mock-msg")
-    assert received == ["confirmed fill", message[3]]
-    assert rows(e.outbox, "kind='RESEARCH_FORECAST'")[0][-1] == 1.25
-    assert not sn.sender_pass(sn.Outbox(e.outbox.path), CFG, {"example": True}, OPEN + 32,
-                              send=lambda *_: pytest.fail("duplicate research alert"))
+    # owner policy 2026-12-02: the multi-horizon research table is never delivered, even if a config allowed it
+    assert received == ["confirmed fill"]
+    status = e.outbox.db.execute("SELECT status FROM notices WHERE kind='RESEARCH_FORECAST'").fetchone()[0]
+    assert status in ("POLICY_BLOCKED", "KIND_DISABLED_NOT_SENT")
+
+
+def test_policy_gate_blocks_legacy_kinds_even_when_the_config_allows_them(tmp_path):
+    o = ob(tmp_path)
+    now = OPEN + 200
+    cfg = dict(CFG, kinds=sorted(set(CFG["kinds"]) | {"PAPER_BUY", "FINAL5", "RESEARCH_FORECAST"}))
+    o.queue(now, "PAPER_BUY", "L|1", "🟢 PAPER BUY DOWN — 42¢", ticker="T", expires_at=now + 5, market_opens=OPEN)
+    o.queue(now, "FINAL5", "L|2", "🎯 FINAL 5-MINUTE CALL\nTime: x\nDirection: UP", ticker="T", market_opens=OPEN)
+    o.queue(now, "PRED_FINAL5", "L|3", "2:10 PM — FINAL 5 MIN\nDOWN\nConfidence: 92%\nextra line", ticker="T",
+            market_opens=OPEN)
+    o.queue(now, "PRED_FINAL5", "OK|1", "2:10 PM — FINAL 5 MIN\nDOWN\nConfidence: 92%", ticker="T", market_opens=OPEN)
+    sent = []
+    sn.sender_pass(o, cfg, {"TELEGRAM_BOT_TOKEN": "x", "TELEGRAM_CHAT_ID": "y"}, now + 0.2,
+                   send=lambda c, t: sent.append(t) or "m")
+    assert sent == ["2:10 PM — FINAL 5 MIN\nDOWN\nConfidence: 92%"]
+    st = dict(o.db.execute("SELECT dedup_key, status FROM notices").fetchall())
+    assert st["L|1"] == st["L|2"] == st["L|3"] == "POLICY_BLOCKED" and st["OK|1"] == "SENT"
+
 
 
 def test_research_notice_obeys_stale_and_opening_reserve_even_with_custom_config():

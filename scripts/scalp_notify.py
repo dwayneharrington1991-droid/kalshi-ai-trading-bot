@@ -26,6 +26,9 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import telegram_policy  # noqa: E402  - the authoritative notification policy (owner, 2026-12-02)
+
 HOME = Path(os.environ.get("SCALP_HOME", str(Path.home() / "dual-ai-alerts" / "scalp")))
 CRED_FILE = Path(os.path.expanduser(os.environ.get("KALSHI_ALERTS_FILE") or "~/.config/kalshi-8768-alerts.env"))
 LABEL = "PAPER / UNVALIDATED · No order is placed."
@@ -39,8 +42,9 @@ RESEARCH_FORECAST = "RESEARCH_FORECAST"
 RESEARCH_TIMEOUT_S = 2.0
 LIVE_ENTRY_REACTION_S = 3.0
 LIVE_KINDS = frozenset({"LIVE_BUY", "LIVE_SELL", "LIVE_FINAL5"})
-TESTING_BUY, TESTING_SELL = "TESTING_BUY", "TESTING_SELL"   # unvalidated BUY/SELL; lowest priority, opt-in
-KIND_PRIORITY = {TESTING_BUY: P_HOLD, TESTING_SELL: P_HOLD, RESEARCH_FORECAST: P_HOLD, "LIVE_BUY": P_BUY, "LIVE_SELL": P_EXIT, "LIVE_FINAL5": P_INFO,"PAPER_BUY": P_BUY, "PAPER_HOLD": P_HOLD, "PAPER_EXIT": P_EXIT, "PAPER_CLOSED": P_INFO,
+TESTING_BUY, TESTING_SELL = "TESTING_BUY", "TESTING_SELL"   # retired 2026-12-02 (blocked by telegram_policy)
+PRED_FINAL5, PRED_BUY, PRED_SELL = "PRED_FINAL5", "PRED_BUY", "PRED_SELL"   # the owner's three-line formats
+KIND_PRIORITY = {PRED_FINAL5: P_INFO, PRED_BUY: P_BUY, PRED_SELL: P_EXIT, TESTING_BUY: P_HOLD, TESTING_SELL: P_HOLD, RESEARCH_FORECAST: P_HOLD, "LIVE_BUY": P_BUY, "LIVE_SELL": P_EXIT, "LIVE_FINAL5": P_INFO,"PAPER_BUY": P_BUY, "PAPER_HOLD": P_HOLD, "PAPER_EXIT": P_EXIT, "PAPER_CLOSED": P_INFO,
                  "RISK_WARNING": P_EXIT, "TIME_WARNING": P_INFO, "DATA_STALE": P_URGENT, "DATA_RECOVERED": P_INFO,
                  "FEED_FAILURE": P_URGENT, "FINAL5": P_INFO, "MANUAL_HOLD": P_INFO, "MANUAL_EXIT": P_URGENT,
                  "MANUAL_RISK": P_URGENT, "TEST": P_URGENT,
@@ -48,11 +52,11 @@ KIND_PRIORITY = {TESTING_BUY: P_HOLD, TESTING_SELL: P_HOLD, RESEARCH_FORECAST: P
                  "REAL_FILL": P_URGENT, "REAL_CLOSED": P_URGENT, "ACCOUNT_SYNC": P_URGENT, "REAL_EXIT": P_URGENT,
                  "REAL_RISK": P_URGENT, "REAL_TIME": P_URGENT, "REAL_STALE": P_EXIT, "REAL_HOLD": P_INFO}
 # a notice older than this (seconds since it was queued) is not sent: it would describe a past state
-MAX_AGE_S = {TESTING_BUY: 10, TESTING_SELL: 20, RESEARCH_FORECAST: 5, "PAPER_CLOSED": 900, "FINAL5": 120, "DATA_RECOVERED": 300, "TEST": 600, "REAL_FILL": 600,
+MAX_AGE_S = {PRED_FINAL5: 120, PRED_BUY: 10, PRED_SELL: 30, TESTING_BUY: 10, TESTING_SELL: 20, RESEARCH_FORECAST: 5, "PAPER_CLOSED": 900, "FINAL5": 120, "DATA_RECOVERED": 300, "TEST": 600, "REAL_FILL": 600,
              "REAL_CLOSED": 1800, "ACCOUNT_SYNC": 600}
 DEFAULT_MAX_AGE_S = 60
 ACTIVE_MARKET_KINDS = frozenset({
-    TESTING_BUY, TESTING_SELL, RESEARCH_FORECAST, "PAPER_BUY", "PAPER_HOLD", "PAPER_EXIT", "MANUAL_HOLD", "MANUAL_EXIT",
+    PRED_FINAL5, PRED_BUY, PRED_SELL, TESTING_BUY, TESTING_SELL, RESEARCH_FORECAST, "PAPER_BUY", "PAPER_HOLD", "PAPER_EXIT", "MANUAL_HOLD", "MANUAL_EXIT",
     "MANUAL_RISK", "RISK_WARNING", "TIME_WARNING", "FINAL5",
     "REAL_EXIT", "REAL_RISK", "REAL_TIME", "REAL_STALE", "REAL_HOLD",
 }) | LIVE_KINDS
@@ -308,17 +312,32 @@ def real_position(v):
 
 # --- Sledgehammer 1 message formats. Built and tested, but NOT in KIND_PRIORITY, so the outbox cannot deliver
 # them; they become routable only after prospective validation and owner approval.
+def hm(t):
+    """'2:00 PM' (owner's format) for a UTC epoch."""
+    from zoneinfo import ZoneInfo
+    return telegram_policy.hm(datetime.fromtimestamp(t, timezone.utc).astimezone(ZoneInfo(LOCAL_TZ)))
+
+
+def pred_buy(side, at_ts, ask, target):
+    """BUY SIGNAL — only with a model-produced executable SELL target (no target -> no BUY)."""
+    if target is None:
+        return None
+    return f"{hm(at_ts)} — BUY SIGNAL\nBUY {side} @ {cents(ask)}\nSELL @ {cents(target)} — NEXT 2–5 MIN"
+
+
+def pred_sell(side, at_ts, bid, reason):
+    """SELL SIGNAL. reason: TARGET REACHED | FORECAST DETERIORATED | WINDOW ENDED."""
+    px = cents(bid) if bid is not None else "unavailable"
+    return f"{hm(at_ts)} — SELL SIGNAL\nSELL {side} @ {px}\n{reason}"
+
+
+# retired formats kept only for old callers/tests; telegram_policy refuses their kinds
 def testing_buy(side, at_ts, ask, target=None, status="TESTING"):
-    """BUY SIGNAL, exactly three lines. target only if a model actually produced a price target."""
-    t3 = (f"SELL TARGET @ {cents(target)} — next 2–5 minutes" if target is not None
-          else "SELL TARGET unavailable — next 2–5 minutes")
-    return f"{local_time(at_ts)} — BUY SIGNAL · {status}\nBUY {side} @ {cents(ask)}\n{t3}"
+    return pred_buy(side, at_ts, ask, target) or f"{hm(at_ts)} — BUY SIGNAL\nBUY {side} @ {cents(ask)}\nSELL TARGET unavailable"
 
 
 def testing_sell(side, at_ts, bid, reason, status="TESTING"):
-    """SELL SIGNAL, exactly three lines. reason: TARGET REACHED | FORECAST DETERIORATED | 5-MIN WINDOW ENDED."""
-    px = cents(bid) if bid is not None else "unavailable (no executable bid)"
-    return f"{local_time(at_ts)} — SELL SIGNAL · {status}\nSELL {side} @ {px}\n{reason}"
+    return pred_sell(side, at_ts, bid, reason)
 
 
 def _pct(p):
@@ -346,12 +365,12 @@ def flip_cancelled(reason="reversal forecast no longer supported"):
 
 
 def synthetic_previews(at_ts):
-    """Dashboard-only previews of the new formats with made-up numbers, clearly labelled. Never queued or sent."""
+    """Dashboard-only previews of the owner's formats with made-up numbers, clearly labelled. Never queued or sent."""
     tag = "SYNTHETIC PREVIEW — NOT A SIGNAL"
     return [f"[{tag}]\n" + m for m in (
-        testing_buy("DOWN", at_ts, 0.42),
-        testing_sell("DOWN", at_ts, 0.47, "5-MIN WINDOW ENDED"),
-        final5_call("KXBTC15M-26DEC011915-15", "UP", 0.81, at_ts, {"n": 12, "correct": 10}))]
+        pred_buy("UP", at_ts, 0.30, 0.65),
+        pred_sell("UP", at_ts, 0.65, "TARGET REACHED"),
+        final5_call("KXBTC15M-26DEC011915-15", "DOWN", 0.81, at_ts, {"n": 50, "correct": 46}))]
 
 
 def real_closing(v, left, at_ts):
@@ -363,15 +382,15 @@ def real_closing(v, left, at_ts):
             f"TIME REMAINING: {int(left)} SECONDS\n{value}\nTIME {local_time(at_ts)} · MANUAL DECISION REQUIRED")
 
 
-def final5_call(ticker, forecast, p_call, at_ts, history=None, unavailable=False, status="TESTING"):
-    """FINAL 5 MIN, exactly three lines (owner's format). The confidence shown is this system's own MEASURED hit
-    rate for past calls at the same price level (prospective FINAL 5 MIN records), only with enough samples;
-    otherwise 'not calibrated'. The Kalshi price itself is never shown as a confidence. WAIT carries none."""
-    head = f"{local_time(at_ts)} — FINAL 5 MIN" + (f" · {status}" if status else "")
+def final5_call(ticker, forecast, p_call, at_ts, history=None, unavailable=False, status=None):
+    """FINAL 5 MIN, exactly three lines (owner's format). Confidence = this system's own MEASURED hit rate for past
+    calls at the same price level (prospective records, n >= FINAL5_HISTORY_MIN), else 'not calibrated'. The Kalshi
+    price is never shown as a confidence. WAIT carries none."""
+    head = f"{hm(at_ts)} — FINAL 5 MIN"
     if unavailable or forecast not in ("UP", "DOWN") or p_call is None:
-        return f"{head}\nWAIT\nConfidence: none (no call)"
+        return f"{head}\nWAIT\nConfidence: none"
     if history and history.get("n", 0) >= FINAL5_HISTORY_MIN:
-        conf = f"Confidence: {round(100 * history['correct'] / history['n'])}% (measured, n={history['n']})"
+        conf = f"Confidence: {round(100 * history['correct'] / history['n'])}%"
     else:
         conf = "Confidence: not calibrated"
     return f"{head}\n{forecast}\n{conf}"
@@ -548,6 +567,12 @@ def sender_pass(ob, cfg, cred, now, send=telegram_send, *, clock=None):
         if verdict != "SEND":
             ob.db.execute("UPDATE notices SET status=?, error=? WHERE id=? AND status='QUEUED'", (verdict, reason, id_))
             done.append((id_, verdict))
+            continue
+        allowed, why = telegram_policy.check(kind, text)
+        if not allowed:
+            ob.db.execute("UPDATE notices SET status='POLICY_BLOCKED', error=? WHERE id=? AND status='QUEUED'",
+                          (why, id_))
+            done.append((id_, "POLICY_BLOCKED"))
             continue
         if cred is None:
             ob.db.execute("UPDATE notices SET status='NO_CREDENTIALS', error='private credentials file unusable' "

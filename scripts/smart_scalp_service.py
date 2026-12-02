@@ -1047,7 +1047,7 @@ class Engine:
         p_dir = None if forecast == "WAIT" else (p if forecast == "UP" else 1 - p)   # probability of the call
         if unavailable:
             if t <= FINAL5_AT_S + FINAL5_NOTIFY_LATE_S:
-                self.notify(ts, "FINAL5", f"FINAL5|{m['ticker']}",
+                self.notify(ts, notify.PRED_FINAL5, f"PRED_FINAL5|{m['ticker']}",
                             notify.final5_call(m["ticker"], "WAIT", None, ts, None, unavailable=True))
             return
         self.preview(ts, text := preview.final5_alert(m["ticker"], forecast, p_dir,
@@ -1056,7 +1056,7 @@ class Engine:
                                               {"label": "retrospective holdout only (FRONTIER1 minute 10); "
                                                         "probability is unvalidated"}, None,
                                               remaining_s=m["closes"] - ts))
-        self.notify(ts, "FINAL5", f"FINAL5|{m['ticker']}",
+        self.notify(ts, notify.PRED_FINAL5, f"PRED_FINAL5|{m['ticker']}",
                     notify.final5_call(m["ticker"], forecast, p_dir, ts, self.final5_history(p_dir, m["ticker"])))
 
     def final5_history(self, p_call, exclude_ticker=None):

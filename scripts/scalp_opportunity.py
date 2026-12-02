@@ -129,7 +129,7 @@ class ToxScanner:
         self.recent = (self.recent + [{"side": pos["side"], "entry": pos["entry"], "exit": bid, "net": net,
                                        "closed_at": ts}])[-10:]
         self._emit("SELL", {"ts": ts, "ticker": pos["ticker"], "side": pos["side"], "id": pos["id"], "bid": bid,
-                            "reason": "5-MIN WINDOW ENDED"})
+                            "reason": "WINDOW ENDED"})
 
     def step(self, ts, market, row, quote_fresh, intel, ctx=None):
         if self.model is None:

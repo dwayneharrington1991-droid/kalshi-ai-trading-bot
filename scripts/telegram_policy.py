@@ -1,0 +1,52 @@
+"""THE authoritative Telegram notification policy (owner, 2026-12-02). Every sender must call check() before
+sending; anything that fails is NOT sent and is recorded as POLICY_BLOCKED.
+
+Exactly four prediction notifications, exactly three lines each:
+
+    2:00 PM — FIRST 6 MIN        2:02 PM — BUY SIGNAL           2:05 PM — SELL SIGNAL        2:10 PM — FINAL 5 MIN
+    UP | DOWN | WAIT             BUY UP @ 30¢                   SELL UP @ 65¢                DOWN
+    Confidence: 85%              SELL @ 65¢ — NEXT 2–5 MIN      TARGET REACHED               Confidence: 92%
+
+Confidence is either a measured/calibrated percentage, 'not calibrated', or 'none' (WAIT). A BUY must carry a
+model-produced SELL target; a BUY without one is not allowed. Besides these, only genuine account facts and safety
+warnings may be sent (ALLOWED_OTHER kinds). Legacy kinds (combined-AI openings, minute-6 four-line updates,
+multi-horizon forecast tables, paper/research notices, flip warnings) are refused by kind AND by text shape.
+Stand-alone: no imports beyond the standard library, so every service (8768 alert runner, 8770 sender) can use it.
+"""
+import re
+
+PREDICTION_KINDS = {"PRED_FIRST6", "PRED_BUY", "PRED_SELL", "PRED_FINAL5"}
+# genuine account facts and safety warnings (unchanged behaviour)
+ALLOWED_OTHER = {"REAL_FILL", "REAL_CLOSED", "ACCOUNT_SYNC", "REAL_RISK", "REAL_TIME", "REAL_STALE", "MANUAL_EXIT",
+                 "MANUAL_RISK", "DATA_STALE", "FEED_FAILURE", "TEST", "WATCHDOG"}
+_T = r"(1[0-2]|[1-9]):[0-5]\d (AM|PM)"
+_P = r"\d{1,2}(\.\d{1,2})?¢"
+FORMATS = {
+    "PRED_FIRST6": re.compile(rf"^{_T} — FIRST 6 MIN\n(UP|DOWN|WAIT)\nConfidence: (\d{{1,3}}%|not calibrated|none)$"),
+    "PRED_FINAL5": re.compile(rf"^{_T} — FINAL 5 MIN\n(UP|DOWN|WAIT)\nConfidence: (\d{{1,3}}%|not calibrated|none)$"),
+    "PRED_BUY": re.compile(rf"^{_T} — BUY SIGNAL\nBUY (UP|DOWN) @ {_P}\nSELL @ {_P} — NEXT 2–5 MIN$"),
+    "PRED_SELL": re.compile(rf"^{_T} — SELL SIGNAL\nSELL (UP|DOWN) @ ({_P}|unavailable)\n"
+                            r"(TARGET REACHED|FORECAST DETERIORATED|WINDOW ENDED)$"),
+}
+
+
+def check(kind, text):
+    """(True, None) if this notice may be sent; otherwise (False, reason)."""
+    if kind in PREDICTION_KINDS:
+        if not isinstance(text, str) or not FORMATS[kind].match(text):
+            return False, f"{kind} text does not match the authorised three-line format"
+        if kind in ("PRED_FIRST6", "PRED_FINAL5"):
+            lines = text.split("\n")
+            if lines[1] == "WAIT" and lines[2] != "Confidence: none":
+                return False, "WAIT carries no confidence"
+            if lines[1] != "WAIT" and lines[2] == "Confidence: none":
+                return False, "a directional call needs a measured confidence or 'not calibrated'"
+        return True, None
+    if kind in ALLOWED_OTHER:
+        return True, None
+    return False, f"kind {kind!r} is not an authorised Telegram notification"
+
+
+def hm(local_dt):
+    """'2:00 PM' from a timezone-aware datetime (no leading zero, no seconds, no zone)."""
+    return local_dt.strftime("%I:%M %p").lstrip("0")

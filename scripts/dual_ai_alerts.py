@@ -25,6 +25,12 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.request import urlopen
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import telegram_policy  # noqa: E402  - the authoritative notification policy (owner, 2026-12-02)
+
+FIRST6_SEND_WINDOW_S = 120        # a FIRST 6 MIN notice older than this after the open is never sent (stale)
+FIRST6_CONF_MIN_N = 30            # measured confidence needs at least this many settled calls in the bin
+
 BASE = "http://127.0.0.1:8768"
 THRESHOLD = 0.55
 GENERATED_MAX_S = 150          # opening record must be made within 150 s of the market open
@@ -159,6 +165,8 @@ def deliver(send, cfg, text, attempts=3, sleep=time.sleep):
             if body.get("ok") and (body.get("result") or {}).get("message_id"):
                 return "SENT", body["result"]["message_id"], None
             last = "telegram answered without ok/message_id"
+        except PolicyBlocked:
+            raise                                      # policy refusals are final, never retried
         except Exception as exc:                       # never log credentials: type and provider reason only
             last = f"{type(exc).__name__}: {getattr(exc, 'reason', '')}"[:200]
         sleep(2 * (i + 1))
@@ -180,11 +188,87 @@ def step(ledger, send, cfg, state, challenger, now, log=print):
         ledger.db.commit()
     except Exception:
         pass
-    status, mid, err = deliver(send, cfg, text)
+    # Owner policy 2026-12-02: the combined-AI opening message is no longer sent; the frozen calls are still
+    # recorded above (dashboard, scoreboards and accuracy tracking unchanged).
+    status, mid, err = "POLICY_SUPPRESSED", None, "legacy opening message retired (telegram_policy)"
     ledger.result(d["ticker"], status, mid, err)
     log(json.dumps({"at": now.isoformat(), "ticker": d["ticker"], "kind": kind, "status": status,
                     "message_id": mid, "error": err}))
     return status
+
+
+class PolicyBlocked(Exception):
+    pass
+
+
+def policy_send(raw):
+    """Wrap a sender: a text the policy refuses raises PolicyBlocked and is never sent."""
+    def send(channel, cfg, text, kind=None):
+        ok, why = telegram_policy.check(kind or _kind_of(text), text)
+        if not ok:
+            raise PolicyBlocked(why)
+        return raw(channel, cfg, text)
+    return send
+
+
+def _kind_of(text):
+    head = (text or "").split("\n", 1)[0]
+    for key, kind in ((" — FIRST 6 MIN", "PRED_FIRST6"), (" — FINAL 5 MIN", "PRED_FINAL5"),
+                      (" — BUY SIGNAL", "PRED_BUY"), (" — SELL SIGNAL", "PRED_SELL")):
+        if head.endswith(key):
+            return kind
+    if head.startswith("8768 WATCHDOG"):
+        return "WATCHDOG"
+    return "LEGACY"
+
+
+def first6_confidence(db, p_up, version):
+    """Measured hit rate of past settled FIRST 6 MIN calls of this model version in the same confidence bin."""
+    c = max(p_up, 1 - p_up)
+    lo = min(int(c * 20) / 20, 0.95)
+    rows = db.execute("SELECT f.direction, o.outcome FROM first6 f JOIN first6_outcomes o USING(ticker) WHERE f.version=? "
+                      "AND f.direction IN ('UP','DOWN') AND o.outcome IN ('UP','DOWN') AND "
+                      "MAX(f.p_up, 1 - f.p_up) >= ? AND MAX(f.p_up, 1 - f.p_up) < ?", (version, lo, lo + 0.05)).fetchall()
+    if len(rows) < FIRST6_CONF_MIN_N:
+        return "not calibrated"
+    return f"{round(100 * sum(d == o for d, o in rows) / len(rows))}%"
+
+
+def first6_notify(db, send, cfg, now, log=print, tz="America/Denver"):
+    """Send the owner's three-line FIRST 6 MIN notice for a freshly locked FIRST 6 MIN prediction (once per market)."""
+    from zoneinfo import ZoneInfo
+    db.execute("CREATE TABLE IF NOT EXISTS first6_deliveries(ticker TEXT PRIMARY KEY, at TEXT, status TEXT, "
+               "message_id INTEGER, error TEXT, text TEXT)")
+    sent = 0
+    for ticker, opens_at, p_up, direction, version in db.execute(
+            "SELECT ticker, opens_at, p_up, direction, version FROM first6 WHERE ticker NOT IN "
+            "(SELECT ticker FROM first6_deliveries)").fetchall():
+        opened = datetime.fromisoformat(opens_at)
+        age = (now - opened).total_seconds()
+        if not 0 <= age <= FIRST6_SEND_WINDOW_S:
+            db.execute("INSERT OR IGNORE INTO first6_deliveries VALUES (?,?,?,?,?,?)",
+                       (ticker, now.isoformat(), "STALE_NOT_SENT", None, f"{age:.0f} s after the open", None))
+            continue
+        conf = "none" if direction not in ("UP", "DOWN") else first6_confidence(db, p_up, version)
+        text = (f"{telegram_policy.hm(opened.astimezone(ZoneInfo(tz)))} — FIRST 6 MIN\n"
+                f"{direction if direction in ('UP', 'DOWN') else 'WAIT'}\nConfidence: {conf}")
+        if db.execute("INSERT OR IGNORE INTO first6_deliveries VALUES (?,?,?,?,?,?)",
+                      (ticker, now.isoformat(), "SENDING", None, None, text)).rowcount != 1:
+            continue                                 # claimed BEFORE sending: never delivered twice
+        db.commit()
+        try:
+            status, mid, err = deliver(lambda ch, c, t: send(ch, c, t, kind="PRED_FIRST6"), cfg, text, attempts=2)
+        except PolicyBlocked as exc:
+            status, mid, err = "POLICY_BLOCKED", None, str(exc)
+        db.execute("INSERT INTO first6_deliveries_log(ticker, at, status, message_id, error) VALUES (?,?,?,?,?)",
+                   (ticker, datetime.now(timezone.utc).isoformat(), status, mid, err))
+        db.execute("INSERT INTO deliveries(ticker, at, status, message_id, error) VALUES (?,?,?,?,?)",
+                   (ticker, datetime.now(timezone.utc).isoformat(), status, mid, err))
+        db.commit()
+        log(json.dumps({"at": now.isoformat(), "first6": ticker, "status": status, "message_id": mid, "error": err}))
+        sent += status == "SENT"
+    db.commit()
+    return sent
 
 
 def market_history(pages=3, fetch=None):
@@ -219,11 +303,15 @@ def main(argv=None):
     if "telegram" not in phone_alerts.channels(cfg):
         print("telegram not configured; nothing sent"); return 2
     ledger = Ledger(a.db)
+    ledger.db.execute("CREATE TABLE IF NOT EXISTS first6_deliveries_log(id INTEGER PRIMARY KEY, ticker TEXT, at TEXT, "
+                      "status TEXT, message_id INTEGER, error TEXT)")
+    ledger.db.commit()
+    send = policy_send(phone_alerts.send)           # every Telegram text from this service passes the policy
     runner = None
     try:                                           # minute-6 research rides in the same loop (one service)
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         from minute6_runner import Minute6Runner, server_candles
-        runner = Minute6Runner(a.db, str(Path(a.db).with_name("minute6_latest.json")), phone_alerts.send, cfg,
+        runner = Minute6Runner(a.db, str(Path(a.db).with_name("minute6_latest.json")), send, cfg,
                                candles=lambda: server_candles(fetch_json),
                                history=market_history, log=lambda s: print(s, flush=True))
     except Exception as exc:
@@ -234,7 +322,7 @@ def main(argv=None):
         state = None
         try:
             state = fetch_json("/api/state")
-            step(ledger, phone_alerts.send, cfg, state, fetch_json("/api/challenger-opening"),
+            step(ledger, send, cfg, state, fetch_json("/api/challenger-opening"),
                  datetime.now(timezone.utc), log=lambda s: print(s, flush=True))
         except Exception as exc:
             print(json.dumps({"at": datetime.now(timezone.utc).isoformat(), "error": type(exc).__name__}), flush=True)
@@ -243,6 +331,10 @@ def main(argv=None):
                 runner.step(state)
             except Exception as exc:
                 print(json.dumps({"at": datetime.now(timezone.utc).isoformat(), "minute6_error": type(exc).__name__}), flush=True)
+            try:                                       # FIRST 6 MIN notice (isolated: never stops the loop)
+                first6_notify(ledger.db, send, cfg, datetime.now(timezone.utc), log=lambda s: print(s, flush=True))
+            except Exception as exc:
+                print(json.dumps({"at": datetime.now(timezone.utc).isoformat(), "first6_notify_error": type(exc).__name__}), flush=True)
         time.sleep(a.poll)
     print(json.dumps({"ended": datetime.now(timezone.utc).isoformat()}), flush=True)
     return 0

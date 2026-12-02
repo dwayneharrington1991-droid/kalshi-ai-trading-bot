@@ -192,7 +192,9 @@ def gather(pid, state, now):
     checks["telegram alert service"] = (active == "active", active)
     try:
         db = sqlite3.connect(f"file:{BASE / 'sent.sqlite3'}?mode=ro", uri=True)
-        last = db.execute("SELECT status, at FROM deliveries ORDER BY id DESC LIMIT 1").fetchone()
+        # policy-suppressed legacy openings are not delivery failures; FIRST 6 MIN deliveries are logged here too
+        last = db.execute("SELECT status, at FROM deliveries WHERE status NOT IN ('POLICY_SUPPRESSED') "
+                          "ORDER BY id DESC LIMIT 1").fetchone()
         checks["telegram delivery"] = (last is None or last[0] == "SENT", f"last delivery {last}")
         seen = db.execute("SELECT MAX(seen_at) FROM outcomes7").fetchone()[0]
         sgap = (now - _ts(seen)).total_seconds() / 60 if seen else None

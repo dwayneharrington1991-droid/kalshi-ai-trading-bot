@@ -47,7 +47,9 @@ KALSHI_HOST = "api.elections.kalshi.com"
 KALSHI_BASE = "/trade-api/v2"
 UA = {"User-Agent": "btc-paper-research-client", "Accept": "application/json"}
 FINAL5_AT_S = 600.0
-FINAL5_GRACE_S = TICK_S * 2
+FINAL5_GRACE_S = 10.0          # decision window after minute 10 (a slow Kalshi poll used to skip the call)
+FINAL5_QUOTE_LEAD_S = 2.0      # a quote observed up to this long before 10:00 counts as the minute-10 quote
+FINAL5_NOTIFY_LATE_S = 30.0    # an unavailable-quote WAIT is sent only this soon after 10:00 (else recorded silently)
 FINAL5_MAX_SPREAD = 0.10
 STALE_S = 10.0
 INACTIVE_S = 15.0
@@ -693,8 +695,13 @@ class Engine:
                 self.errors = (self.errors + [f"live signal journal unavailable: {type(exc).__name__}"])[-5:]
         # 4) final 5-minute outlook
         elif (FINAL5_AT_S <= t <= FINAL5_AT_S + FINAL5_GRACE_S and
-                self.usable_quote(t, FINAL5_AT_S) and m["ticker"] not in self.final5_done):
+                self.usable_quote(t, FINAL5_AT_S - FINAL5_QUOTE_LEAD_S) and m["ticker"] not in self.final5_done):
             self.final5(ts, t, feats)
+        elif (FINAL5_AT_S + FINAL5_GRACE_S < t <= FINAL5_AT_S + 60 and m["ticker"] not in self.final5_done
+              and self.times and self.times[0] < FINAL5_AT_S):
+            # watched the market through minute 10 but got no fresh quote in the window: an honest WAIT (never a
+            # direction from older or later quotes; a restart after minute 10 still records nothing)
+            self.final5(ts, t, {"UP": None}, unavailable=True)
         return out
 
     def manage(self, pos, t, ts, f, fm):
@@ -1008,6 +1015,11 @@ class Engine:
                             expires_at=expiry)
             return
         p_dir = None if forecast == "WAIT" else (p if forecast == "UP" else 1 - p)   # probability of the call
+        if unavailable:
+            if t <= FINAL5_AT_S + FINAL5_NOTIFY_LATE_S:
+                self.notify(ts, "FINAL5", f"FINAL5|{m['ticker']}",
+                            notify.final5_call(m["ticker"], "WAIT", None, ts, None, unavailable=True))
+            return
         self.preview(ts, text := preview.final5_alert(m["ticker"], forecast, p_dir,
                                               dist, ub, ua, last["db"], last["da"], agree,
                                               last["quote_age"] if p_k is not None else last["ref_age"],

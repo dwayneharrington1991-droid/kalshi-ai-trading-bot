@@ -305,13 +305,14 @@ def real_position(v):
     return f"{head}\n{when}{est} · {held} · {mk} · {tail}"
 
 
-def final5_call(ticker, forecast, p_call, at_ts, history=None):
+def final5_call(ticker, forecast, p_call, at_ts, history=None, unavailable=False):
     """FINAL 5-MINUTE CALL in the owner's format. Two different numbers, never mixed:
       * Kalshi-implied: the market price of the called side at the call (not a model claim);
       * Historical accuracy: this system's own measured hit rate for past calls at the same price level
         (prospective FINAL 5 MIN records), shown only with enough samples. WAIT carries neither."""
     close = ticker_close_ts(ticker)
-    lines = ["🎯 FINAL 5-MINUTE CALL", f"Time: {local_time(at_ts)}", f"Direction: {forecast}"]
+    lines = ["🎯 FINAL 5-MINUTE CALL", f"Time: {local_time(at_ts)}",
+             "Direction: WAIT (no fresh Kalshi quote at the call time)" if unavailable else f"Direction: {forecast}"]
     if forecast in ("UP", "DOWN") and p_call is not None:
         lines.append(f"Kalshi-implied: {round(p_call * 100)}%")
         if history and history.get("n", 0) >= FINAL5_HISTORY_MIN:

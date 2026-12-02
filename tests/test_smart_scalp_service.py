@@ -857,3 +857,17 @@ def test_scalp3_pt_arms_match_the_preregistration_and_stay_silent(tmp_path, monk
     assert all("PT3" not in str(b) for _, b in queued)                       # research arms never notify
     perf = ss.performance(e.ledger)
     assert perf["overall_rule_books"]["completed"] == sum(perf["books"].get(b, {}).get("closed", 0) for b in ss.SIGNAL_BOOKS)
+
+
+def test_final5_tolerates_a_slow_quote_and_records_wait_when_none_arrives(tmp_path):
+    e = engine(tmp_path)
+    feed(e, 540, 596, lambda t: 0.10, lambda t: 99800 + (t % 20) * 3)
+    e.add_row(OPEN + 599.5, quote(0.10, 0.12), 99800, OPEN + 599.0)   # quote observed 1 s before 10:00
+    e.step(OPEN + 607.0)                                                # slow poll: first step 7 s after 10:00
+    row = e.ledger.db.execute("SELECT forecast, detail FROM final5").fetchone()
+    assert row[0] == "DOWN" and json.loads(row[1])["unavailable_at_cutoff"] is False
+    e2 = engine(tmp_path / "b") if (tmp_path / "b").mkdir() is None else None
+    feed(e2, 540, 590, lambda t: 0.10, lambda t: 99800 + (t % 20) * 3)  # feed stops before minute 10
+    e2.step(OPEN + 612.0)
+    row = e2.ledger.db.execute("SELECT forecast, detail FROM final5").fetchone()
+    assert row[0] == "WAIT" and json.loads(row[1])["unavailable_at_cutoff"] is True

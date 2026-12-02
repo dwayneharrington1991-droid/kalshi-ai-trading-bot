@@ -76,7 +76,7 @@ git -C "$repo" merge-base --is-ancestor "$prior" "$sha"
 stage=$(mktemp -d "$root/.scalp_horizons.XXXXXXXX")
 mkdir "$stage/scripts"
 chmod 0755 "$stage" "$stage/scripts"
-for f in smart_scalp_service.py smart_scalp_page.html research_scalp.py scalp_alert_preview.py scalp_notify.py scalp_account.py scalp_live.py scalp_horizons.py scalp_opportunity.py scalp_chart2.py scalp_master.py; do
+for f in smart_scalp_service.py smart_scalp_page.html research_scalp.py scalp_alert_preview.py scalp_notify.py scalp_account.py scalp_live.py scalp_horizons.py scalp_opportunity.py scalp_chart2.py scalp_master.py scalp_relay.py sledgehammer_panel.py; do
     git -C "$repo" show "$sha:scripts/$f" > "$stage/scripts/$f"
 done
 git -C "$repo" show "$sha:research_artifacts/scalp2/logistic_target_hit.json" > "$stage/scripts/logistic_target_hit.json"

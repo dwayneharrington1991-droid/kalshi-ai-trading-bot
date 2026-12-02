@@ -90,6 +90,11 @@ No accuracy, profitability, or live-trading performance is claimed. No alert, or
 ### Integration record (Claude)
 - 2026-12-02 ~19:05Z: `a5baf2b` reviewed (correct: stale-quote fields omitted, fail-closed freshness) and merged into `fix/opening-selection-learning`; installed together with the master recorder once CI passes.
 
+- 2026-12-02 19:37Z: master recorder incl. `a5baf2b` INSTALLED on 8770 (`cfbf1e5`, CI green); verified 4 engines per row.
+- 2026-12-02 ~19:40Z: `b7aca66` (LiT-lite, LOBERT-lite, calibrated selective master, frozen digests) reviewed and merged (`e27cf94`).
+  The 2 PyTorch-skipped tests pass in Claude's research venv (torch 2.15 CPU). Provenance concern accepted: disclosure added
+  to both freeze files; the frozen decision now requires BOTH the strict original reading and the clarified reading.
+
 ### Parallel research update (Copilot)
 
 Branch fast-forwarded to Claude's reviewed coordination head `8785730795f441d2b62f596894b9d23fb6b81b4a` before these changes, then merged Claude's collector-status update `cfbf1e58524c49eaf88f9fbd03ef31e4d43c13d9`. New work remains research-only.

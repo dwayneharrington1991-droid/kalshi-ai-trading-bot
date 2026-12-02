@@ -39,6 +39,8 @@ from scalp_horizons import HorizonJournal, scoreboard as horizon_scoreboard  # n
 from scalp_opportunity import ToxScanner, ChartScanner  # noqa: E402
 from scalp_chart2 import CoinbaseHistory  # noqa: E402
 from scalp_master import MasterShadow  # noqa: E402
+from scalp_relay import TestingRelay  # noqa: E402
+import sledgehammer_panel  # noqa: E402
 import scalp_notify as notify  # noqa: E402
 from scalp_account import market_close_ts  # noqa: E402
 
@@ -295,6 +297,7 @@ class Engine:
         self.chart_summary, self.chart_summary_at = {}, 0.0
         self.cb_history = None               # per-second Coinbase rows for CHART2 (created in main())
         self.master = None                   # SHADOW master decision recorder (created in main())
+        self.master_last = None
         self.horizon_view = None
         self.horizon_scores = None
         self.horizon_scored_at = None
@@ -1953,6 +1956,9 @@ def main():
     next_disc, next_slow, ref_cache = 0.0, 0.0, (None, None)
     engine.cb_history = CoinbaseHistory()
     engine.master = MasterShadow()
+    relay = TestingRelay(engine.notify)      # TESTING BUY/SELL three-line notices (opt-in kinds)
+    engine.tox.on_event = relay.hook(engine.tox.BOOK)
+    engine.chart.on_event = relay.hook(engine.chart.BOOK)
     threading.Thread(target=slow_worker, args=(engine, ledger, HOME / "horizons.sqlite3"), name="slow-work",
                      daemon=True).start()
     while True:
@@ -2023,7 +2029,7 @@ def main():
                 engine.errors = (engine.errors + [f"{iso(ts)} opportunity scanner {type(exc).__name__}"])[-5:]
             try:
                 if engine.master is not None and engine.master.due(ts, engine.market):
-                    engine.master.record(ts, engine.market, engine.rows[-1] if engine.rows else None, fresh,
+                    engine.master_last = engine.master.record(ts, engine.market, engine.rows[-1] if engine.rows else None, fresh,
                                          engine.tox.view_cache, engine.chart.view_cache,
                                          kalshi_mom120(engine, ts), intel)
             except Exception as exc:  # noqa: BLE001 - shadow recorder never disturbs the paper service
@@ -2052,6 +2058,10 @@ def main():
                 "opportunity_scanner_chart2": engine.chart_summary,
                 "master_shadow": engine.master.summary() if engine.master is not None else None,
                 "flip_monitor": flip_monitor(engine, ts),
+                "sledgehammer": sledgehammer_panel.build(iso(ts), engine.tox_summary, engine.chart_summary,
+                                                         engine.master_last, intel, flip_monitor(engine, ts),
+                                                         engine.live_final5 if active_market else None,
+                                                         bool(active_market)),
                 "message_previews": notify.synthetic_previews(ts),
                 "live_signals": {
                     "enabled": engine.live_enabled, "experimental": True,

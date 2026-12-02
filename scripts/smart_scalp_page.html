@@ -33,11 +33,15 @@ details summary{cursor:pointer;color:var(--muted);font-size:13px;min-height:44px
 <div class="scroll"><table class="horizon-table"><thead><tr><th>Horizon</th><th>Call</th><th>UP contract</th><th>DOWN contract</th></tr></thead><tbody id="horizon-rows"></tbody></table></div>
 <div class="lbl horizon-meta">RISE and FALL are research forecasts for each contract’s executable bid. The Call column is the actionable decision.</div>
 </section>
+<details class="card" id="sh1box"><summary class="lbl">SLEDGEHAMMER 1 RESEARCH · MASTER AI + engines A–K · TESTING (not validated, dashboard only)</summary>
+<div class="lbl" id="sh1label"></div><div class="scroll"><table id="sh1"></table></div>
+<div class="lbl">RESEARCH SCOREBOARD · each target scored separately · WAIT never counted</div><div class="scroll"><table id="sh1board"></table></div>
 <section class="card" id="intelcard"><div class="lbl">MARKET INTELLIGENCE · live Coinbase / Kraken · walls are displayed resting orders; executed = aggressor trades</div><div class="scroll"><table id="intel"></table></div><div id="intelmeta" class="lbl">—</div></section>
 <section class="card" id="scancard"><div class="lbl">OPPORTUNITY SCANNER · both contracts, every second, whole market · SHADOW (frozen XEX-TOX, not validated, no alerts)</div><div id="scan" class="horizon-meta">—</div><div id="scanlog" class="lbl"></div></section>
 <section class="card" id="scancard2"><div class="lbl">OPPORTUNITY SCANNER 2 · chart intelligence (Engine A) · SHADOW (frozen XEX-CHART2, not validated, no alerts)</div><div id="scan2" class="horizon-meta">—</div><div id="scanlog2" class="lbl"></div></section>
 <section class="card" id="flipcard"><div class="lbl">FLIP MONITOR · final 120 s · shadow (no alerts)</div><div id="flip" class="horizon-meta">—</div></section>
 <details class="card"><summary class="lbl">NEW TELEGRAM FORMATS · synthetic preview (not sent, not signals)</summary><pre id="msgprev" style="white-space:pre-wrap"></pre></details>
+</details>
 <div class="banner legacy-signal">PAPER / SHADOW MODE · no orders are placed · scalp Telegram notices are labelled PAPER / UNVALIDATED and are not trading instructions · no strategy is validated</div>
 <div id="stale" class="banner" style="color:#fff;background:#7f1d1d;border-color:#f85149" hidden>DATA NOT CURRENT — do not act on any recommendation until the feed recovers</div>
 <div id="health" class="lbl">checking…</div><div id="valid" class="banner research-card" style="color:#91a5be;border-color:#263448;background:#0b1420"></div>
@@ -154,6 +158,17 @@ function renderIntel(mi){
   $('intel').innerHTML=rows.map((r,i)=>'<tr>'+r.map(c=>(i?'<td>':'<th>')+escH(c)+(i?'</td>':'</th>')).join('')+'</tr>').join('');
   $('intelmeta').textContent=mi.status?('Snapshot '+mi.status+(mi.snapshot_age_s!=null?' · '+mi.snapshot_age_s+' s old':'')+' · one-sided = (buy − sell) / (buy + sell) of executed BTC'):'—';
 }
+function renderSH1(x){
+  const t=document.getElementById('sh1'), b=document.getElementById('sh1board'), l=document.getElementById('sh1label');
+  if(!t||!b)return;
+  const E=v=>String(v==null?'—':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  if(!x||!x.engines){t.innerHTML='<tr><td>UNAVAILABLE</td></tr>';b.innerHTML='';return;}
+  if(l)l.textContent=x.label||'';
+  t.innerHTML='<tr><th>Engine</th><th>Status</th><th>Prediction</th><th>Target</th><th>Horizon</th><th>Confidence</th><th>Detail</th></tr>'+
+    x.engines.map(r=>`<tr><td>${E(r.engine)} · ${E(r.name)}</td><td>${E(r.status)}</td><td><b>${E(r.prediction)}</b></td><td>${E(r.target)}</td><td>${E(r.horizon)}</td><td>${E(r.confidence)}</td><td>${E(r.detail)}</td></tr>`).join('');
+  b.innerHTML='<tr><th>Engine</th><th>Target</th><th>Correct</th><th>Incorrect</th><th>Pending</th><th>Accuracy</th><th>Evaluated</th><th>Sim. net</th></tr>'+
+    Object.entries(x.scoreboard||{}).map(([k,r])=>`<tr><td>${E(k)}</td><td>${E(r.target)}</td><td>${E(r.correct)}</td><td>${E(r.incorrect)}</td><td>${E(r.pending)}</td><td>${r.accuracy==null?'—':E(Math.round(r.accuracy*100)+'%')}</td><td>${E(r.evaluated)}</td><td>${r.simulated_net==null?'—':E('$'+r.simulated_net)}</td></tr>`).join('');
+}
 function renderScan(o,elId,logId){
   const el=$(elId||'scan');
   if(!o.status){el.textContent='—';return}
@@ -259,7 +274,7 @@ document.body.classList.toggle('live-mode',!!liveView);
 $('livecard').hidden=!liveView;
 sig=liveView?null:s.active_signal||null;
 horizonView=s.scalp_horizons||null;
-renderIntel(s.market_intel||{});renderFlip(s.flip_monitor);renderScan(s.opportunity_scanner||{});renderScan(s.opportunity_scanner_chart2||{},'scan2','scanlog2');
+renderSH1(s.sledgehammer);renderIntel(s.market_intel||{});renderFlip(s.flip_monitor);renderScan(s.opportunity_scanner||{});renderScan(s.opportunity_scanner_chart2||{},'scan2','scanlog2');
 $('msgprev').textContent=(s.message_previews||[]).join('\n\n');
 const scores=s.scalp_horizon_scores||{};
 $('horizon-scores').innerHTML='<tr><th>Horizon</th><th>Correct</th><th>Wrong</th><th>WAIT</th><th>FLAT</th><th>Unverifiable</th><th>Accuracy</th><th>Coverage</th><th>N</th></tr>'

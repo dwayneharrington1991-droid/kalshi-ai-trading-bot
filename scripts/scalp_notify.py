@@ -39,7 +39,8 @@ RESEARCH_FORECAST = "RESEARCH_FORECAST"
 RESEARCH_TIMEOUT_S = 2.0
 LIVE_ENTRY_REACTION_S = 3.0
 LIVE_KINDS = frozenset({"LIVE_BUY", "LIVE_SELL", "LIVE_FINAL5"})
-KIND_PRIORITY = {RESEARCH_FORECAST: P_HOLD, "LIVE_BUY": P_BUY, "LIVE_SELL": P_EXIT, "LIVE_FINAL5": P_INFO,"PAPER_BUY": P_BUY, "PAPER_HOLD": P_HOLD, "PAPER_EXIT": P_EXIT, "PAPER_CLOSED": P_INFO,
+TESTING_BUY, TESTING_SELL = "TESTING_BUY", "TESTING_SELL"   # unvalidated BUY/SELL; lowest priority, opt-in
+KIND_PRIORITY = {TESTING_BUY: P_HOLD, TESTING_SELL: P_HOLD, RESEARCH_FORECAST: P_HOLD, "LIVE_BUY": P_BUY, "LIVE_SELL": P_EXIT, "LIVE_FINAL5": P_INFO,"PAPER_BUY": P_BUY, "PAPER_HOLD": P_HOLD, "PAPER_EXIT": P_EXIT, "PAPER_CLOSED": P_INFO,
                  "RISK_WARNING": P_EXIT, "TIME_WARNING": P_INFO, "DATA_STALE": P_URGENT, "DATA_RECOVERED": P_INFO,
                  "FEED_FAILURE": P_URGENT, "FINAL5": P_INFO, "MANUAL_HOLD": P_INFO, "MANUAL_EXIT": P_URGENT,
                  "MANUAL_RISK": P_URGENT, "TEST": P_URGENT,
@@ -47,11 +48,11 @@ KIND_PRIORITY = {RESEARCH_FORECAST: P_HOLD, "LIVE_BUY": P_BUY, "LIVE_SELL": P_EX
                  "REAL_FILL": P_URGENT, "REAL_CLOSED": P_URGENT, "ACCOUNT_SYNC": P_URGENT, "REAL_EXIT": P_URGENT,
                  "REAL_RISK": P_URGENT, "REAL_TIME": P_URGENT, "REAL_STALE": P_EXIT, "REAL_HOLD": P_INFO}
 # a notice older than this (seconds since it was queued) is not sent: it would describe a past state
-MAX_AGE_S = {RESEARCH_FORECAST: 5, "PAPER_CLOSED": 900, "FINAL5": 120, "DATA_RECOVERED": 300, "TEST": 600, "REAL_FILL": 600,
+MAX_AGE_S = {TESTING_BUY: 10, TESTING_SELL: 20, RESEARCH_FORECAST: 5, "PAPER_CLOSED": 900, "FINAL5": 120, "DATA_RECOVERED": 300, "TEST": 600, "REAL_FILL": 600,
              "REAL_CLOSED": 1800, "ACCOUNT_SYNC": 600}
 DEFAULT_MAX_AGE_S = 60
 ACTIVE_MARKET_KINDS = frozenset({
-    RESEARCH_FORECAST, "PAPER_BUY", "PAPER_HOLD", "PAPER_EXIT", "MANUAL_HOLD", "MANUAL_EXIT",
+    TESTING_BUY, TESTING_SELL, RESEARCH_FORECAST, "PAPER_BUY", "PAPER_HOLD", "PAPER_EXIT", "MANUAL_HOLD", "MANUAL_EXIT",
     "MANUAL_RISK", "RISK_WARNING", "TIME_WARNING", "FINAL5",
     "REAL_EXIT", "REAL_RISK", "REAL_TIME", "REAL_STALE", "REAL_HOLD",
 }) | LIVE_KINDS
@@ -60,7 +61,7 @@ SAFETY_KINDS = frozenset({"REAL_RISK", "REAL_TIME", "REAL_STALE"})
 EXPIRY_MARGIN_S = 1.0         # an expiring signal must arrive with at least this much life left, else not sent
 
 # routine/explanatory notices kept OFF Telegram by default (still recorded and shown on the dashboard)
-QUIET_KINDS = frozenset({"PAPER_HOLD", "PAPER_CLOSED", "RISK_WARNING", "TIME_WARNING", "DATA_RECOVERED",
+QUIET_KINDS = frozenset({TESTING_BUY, TESTING_SELL, "PAPER_HOLD", "PAPER_CLOSED", "RISK_WARNING", "TIME_WARNING", "DATA_RECOVERED",
                          "MANUAL_HOLD", "REAL_HOLD", "REAL_EXIT"})
 
 DEFAULT_CONFIG = {
@@ -307,6 +308,19 @@ def real_position(v):
 
 # --- Sledgehammer 1 message formats. Built and tested, but NOT in KIND_PRIORITY, so the outbox cannot deliver
 # them; they become routable only after prospective validation and owner approval.
+def testing_buy(side, at_ts, ask, target=None, status="TESTING"):
+    """BUY SIGNAL, exactly three lines. target only if a model actually produced a price target."""
+    t3 = (f"SELL TARGET @ {cents(target)} — next 2–5 minutes" if target is not None
+          else "SELL TARGET unavailable — next 2–5 minutes")
+    return f"{local_time(at_ts)} — BUY SIGNAL · {status}\nBUY {side} @ {cents(ask)}\n{t3}"
+
+
+def testing_sell(side, at_ts, bid, reason, status="TESTING"):
+    """SELL SIGNAL, exactly three lines. reason: TARGET REACHED | FORECAST DETERIORATED | 5-MIN WINDOW ENDED."""
+    px = cents(bid) if bid is not None else "unavailable (no executable bid)"
+    return f"{local_time(at_ts)} — SELL SIGNAL · {status}\nSELL {side} @ {px}\n{reason}"
+
+
 def _pct(p):
     return "—" if p is None else f"{round(p * 100)}¢"
 
@@ -335,10 +349,9 @@ def synthetic_previews(at_ts):
     """Dashboard-only previews of the new formats with made-up numbers, clearly labelled. Never queued or sent."""
     tag = "SYNTHETIC PREVIEW — NOT A SIGNAL"
     return [f"[{tag}]\n" + m for m in (
-        buy_signal("DOWN", at_ts, 0.42, 0.58, 0.55, 0.60, 120, 300, 0.60),
-        sell_signal("DOWN", at_ts, 0.42, 0.58, "Target reached"),
-        flip_warning("UP", "DOWN", 0.06, 0.40, 75, 0.20),
-        flip_cancelled())]
+        testing_buy("DOWN", at_ts, 0.42),
+        testing_sell("DOWN", at_ts, 0.47, "5-MIN WINDOW ENDED"),
+        final5_call("KXBTC15M-26DEC011915-15", "UP", 0.81, at_ts, {"n": 12, "correct": 10}))]
 
 
 def real_closing(v, left, at_ts):
@@ -350,25 +363,18 @@ def real_closing(v, left, at_ts):
             f"TIME REMAINING: {int(left)} SECONDS\n{value}\nTIME {local_time(at_ts)} · MANUAL DECISION REQUIRED")
 
 
-def final5_call(ticker, forecast, p_call, at_ts, history=None, unavailable=False):
-    """FINAL 5-MINUTE CALL in the owner's format. Two different numbers, never mixed:
-      * Kalshi-implied: the market price of the called side at the call (not a model claim);
-      * Historical accuracy: this system's own measured hit rate for past calls at the same price level
-        (prospective FINAL 5 MIN records), shown only with enough samples. WAIT carries neither."""
-    close = ticker_close_ts(ticker)
-    lines = ["🎯 FINAL 5-MINUTE CALL", f"Time: {local_time(at_ts)}",
-             "Direction: WAIT (no fresh Kalshi quote at the call time)" if unavailable else f"Direction: {forecast}"]
-    if forecast in ("UP", "DOWN") and p_call is not None:
-        lines.append(f"Kalshi-implied: {round(p_call * 100)}%")
-        if history and history.get("n", 0) >= FINAL5_HISTORY_MIN:
-            lines.append(f"Historical accuracy at this level: {round(100 * history['correct'] / history['n'])}% "
-                         f"(n={history['n']})")
-        else:
-            lines.append("Calibrated confidence: not enough history yet")
-    if close is not None:
-        lines.append(f"Market closes: {local_time(close)}")
-    lines.append("Research only · manual trading only")
-    return "\n".join(lines)
+def final5_call(ticker, forecast, p_call, at_ts, history=None, unavailable=False, status="TESTING"):
+    """FINAL 5 MIN, exactly three lines (owner's format). The confidence shown is this system's own MEASURED hit
+    rate for past calls at the same price level (prospective FINAL 5 MIN records), only with enough samples;
+    otherwise 'not calibrated'. The Kalshi price itself is never shown as a confidence. WAIT carries none."""
+    head = f"{local_time(at_ts)} — FINAL 5 MIN" + (f" · {status}" if status else "")
+    if unavailable or forecast not in ("UP", "DOWN") or p_call is None:
+        return f"{head}\nWAIT\nConfidence: none (no call)"
+    if history and history.get("n", 0) >= FINAL5_HISTORY_MIN:
+        conf = f"Confidence: {round(100 * history['correct'] / history['n'])}% (measured, n={history['n']})"
+    else:
+        conf = "Confidence: not calibrated"
+    return f"{head}\n{forecast}\n{conf}"
 
 
 FINAL5_HISTORY_MIN = 30

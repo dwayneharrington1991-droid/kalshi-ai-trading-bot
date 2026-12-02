@@ -922,13 +922,12 @@ def test_final_five_minute_call_format():
     tk = "KXBTC15M-26DEC011915-15"                         # closes 19:15 ET = 00:15 UTC = 5:15 PM MST
     at = datetime(2026, 12, 2, 0, 10, 1, tzinfo=timezone.utc).timestamp()
     msg = sn.final5_call(tk, "DOWN", 0.93, at, {"n": 41, "correct": 38})
-    assert msg.splitlines() == ["🎯 FINAL 5-MINUTE CALL", "Time: 5:10:01 PM MST", "Direction: DOWN",
-                                "Kalshi-implied: 93%", "Historical accuracy at this level: 93% (n=41)",
-                                "Market closes: 5:15:00 PM MST", "Research only · manual trading only"]
+    assert msg.splitlines() == ["5:10:01 PM MST — FINAL 5 MIN · TESTING", "DOWN", "Confidence: 93% (measured, n=41)"]
     few = sn.final5_call(tk, "UP", 0.61, at, {"n": 7, "correct": 6})
-    assert "Calibrated confidence: not enough history yet" in few and "Historical accuracy" not in few
+    assert few.splitlines()[1:] == ["UP", "Confidence: not calibrated"] and "61" not in few
     wait = sn.final5_call(tk, "WAIT", None, at)
-    assert "Confidence" not in wait and "Direction: WAIT" in wait
+    assert wait.splitlines()[1:] == ["WAIT", "Confidence: none (no call)"]
+    assert len(sn.final5_call(tk, "UP", .7, at, unavailable=True).splitlines()) == 3
 
 
 def test_partial_fills_of_one_order_across_two_polls_send_one_notice(tmp_path):

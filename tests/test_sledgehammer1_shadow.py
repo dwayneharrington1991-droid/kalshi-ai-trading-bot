@@ -43,11 +43,12 @@ def test_flip_monitor_only_in_final_two_minutes_and_uses_executable_ask(tmp_path
 def test_new_formats_exist_but_cannot_be_delivered():
     for kind in ("BUY_SIGNAL", "SELL_SIGNAL", "FLIP_WARNING", "FLIP_CANCELLED"):
         assert kind not in sn.KIND_PRIORITY and kind not in sn.DEFAULT_CONFIG["kinds"]
+    for kind in (sn.TESTING_BUY, sn.TESTING_SELL):                 # owner-approved TESTING kinds: opt-in only
+        assert kind in sn.KIND_PRIORITY and kind not in sn.DEFAULT_CONFIG["kinds"]
     previews = sn.synthetic_previews(1796180000.0)
-    assert len(previews) == 4 and all(p.startswith("[SYNTHETIC PREVIEW — NOT A SIGNAL]") for p in previews)
-    assert "🟢 BUY SIGNAL — DOWN" in previews[0] and "Target-hit confidence: 60% (calibrated)" in previews[0]
-    assert previews[2].splitlines()[1] == "🚨 FLIP WARNING!" and "Potential flip: UP → DOWN" in previews[2]
-    assert sn.flip_cancelled().startswith("⚠️ FLIP WARNING CANCELLED")
+    assert len(previews) == 3 and all(p.startswith("[SYNTHETIC PREVIEW — NOT A SIGNAL]") for p in previews)
+    assert all(len(p.splitlines()) == 4 for p in previews)          # tag line + exactly three lines
+    assert "BUY SIGNAL · TESTING" in previews[0] and "FINAL 5 MIN" in previews[2]
 
 
 def test_reporting_reads_never_block_the_quote_loop(tmp_path):

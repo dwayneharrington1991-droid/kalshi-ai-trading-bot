@@ -75,6 +75,14 @@ class ToxScanner:
     def __init__(self, ledger, model=None):
         self.ledger, self.model = ledger, model if model is not None else self.load()
         self.ticker, self.open, self.last_signal, self.recent, self.view_cache = None, [], {}, [], {}
+        self.on_event = None      # optional callback(kind 'BUY'|'SELL', details); failures never affect scanning
+
+    def _emit(self, kind, d):
+        if self.on_event is not None:
+            try:
+                self.on_event(kind, d)
+            except Exception:  # noqa: BLE001 - notification problems never disturb the scanner
+                pass
 
     def load(self):
         return load_model()
@@ -120,6 +128,8 @@ class ToxScanner:
                         signal_id=pos["id"], reason=reason)
         self.recent = (self.recent + [{"side": pos["side"], "entry": pos["entry"], "exit": bid, "net": net,
                                        "closed_at": ts}])[-10:]
+        self._emit("SELL", {"ts": ts, "ticker": pos["ticker"], "side": pos["side"], "id": pos["id"], "bid": bid,
+                            "reason": "5-MIN WINDOW ENDED"})
 
     def step(self, ts, market, row, quote_fresh, intel, ctx=None):
         if self.model is None:
@@ -154,6 +164,7 @@ class ToxScanner:
             self.last_signal[side] = ts
             self.open.append({"id": sid, "ts": ts, "ticker": market["ticker"], "side": side, "entry": ask,
                               "exit_at": ts + DELAY_S + HORIZON_S})
+            self._emit("BUY", {"ts": ts, "ticker": market["ticker"], "side": side, "id": sid, "ask": ask})
         self.view_cache = {"status": "SCANNING", "p_bid_rise": probs, "call_above": self.call_floor(),
                            "seconds_left": int(left), "open": [{"side": o["side"], "entry": o["entry"],
                                                                 "exits_in_s": int(o["exit_at"] - ts)} for o in self.open],

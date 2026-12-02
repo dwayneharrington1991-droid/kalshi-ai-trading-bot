@@ -9,8 +9,15 @@ Architectures (small, CPU-trainable; ideas from the literature, not reproduction
   deeplob_lite   Conv over levels (DeepLOB-style spatial conv) -> causal temporal conv -> GRU -> logit
   tlob_lite      separate attention over time and over levels (TLOB-style dual attention), 2 small blocks
   causal_tcn     dilated causal temporal conv baseline on level-flattened features
+  lit_lite       structured temporal/level patches, spatial self-attention, then temporal LSTM
+  lobert_lite    causal Transformer over per-second book-state tokens
 Each is compared with a logistic model on hand-made depth features (imbalance at 1/5/10 levels, change over 10 s)
-on a chronological split, with market/day-clustered evaluation. Nothing here is imported by services.
+on a chronological split, with market/day-clustered evaluation. The LiT/LOBERT labels describe compact,
+research-only architecture analogues; they are not reproductions of published implementations or pretrained
+weights. LiT is informed by Xiao et al., Frontiers in AI (2025), DOI 10.3389/frai.2025.1616485; LOBERT refers
+to Linna et al., arXiv:2511.12563v2 (2026). The LOBERT paper is message-level and pretrained; this project has
+snapshot inputs, so its supervised encoder is only tensor-compatible, not a faithful reproduction. No external
+code or weights are bundled. Nothing here is imported by services.
 """
 import argparse
 import json
@@ -120,7 +127,57 @@ def build_models(W):
             z = self.net(x.reshape(B, Wn, L * C).transpose(1, 2))
             return self.head(z[:, :, -1]).squeeze(-1)
 
-    return {"deeplob_lite": DeepLOBLite, "tlob_lite": TLOBLite, "causal_tcn": CausalTCN}
+    class LiTLite(nn.Module):
+        """Structured LOB patches with spatial attention and sequential temporal aggregation."""
+        def __init__(self):
+            super().__init__()
+            self.patch_t, self.patch_l, self.d = 10, 2, 32
+            self.patch = nn.Linear(self.patch_t * self.patch_l * 5, self.d)
+            self.level_position = nn.Parameter(torch.zeros(1, N_LEVELS // self.patch_l, self.d))
+            self.spatial = nn.TransformerEncoderLayer(self.d, 4, 64, dropout=0.1, activation="gelu",
+                                                      batch_first=True, norm_first=True)
+            self.temporal = nn.LSTM(self.d, self.d, batch_first=True)
+            self.head = nn.Linear(self.d, 1)
+
+        def forward(self, x):
+            B, Wn, L, C = x.shape
+            if Wn % self.patch_t or L != N_LEVELS or C != 5:
+                raise ValueError(f"LiT-lite expects (B, W, {N_LEVELS}, 5) with W divisible by {self.patch_t}")
+            n_time, n_level = Wn // self.patch_t, L // self.patch_l
+            z = x.reshape(B, n_time, self.patch_t, n_level, self.patch_l, C)
+            z = z.permute(0, 1, 3, 2, 4, 5).reshape(B * n_time, n_level, -1)
+            z = self.patch(z) + self.level_position
+            z = self.spatial(z).reshape(B, n_time, n_level, self.d).mean(dim=2)
+            z, _ = self.temporal(z)
+            return self.head(z[:, -1]).squeeze(-1)
+
+    class LOBERTLite(nn.Module):
+        """Causal Transformer encoder over one flattened book-state token per second."""
+        def __init__(self):
+            super().__init__()
+            d = 32
+            self.inp = nn.Sequential(nn.Linear(N_LEVELS * 5, d), nn.LayerNorm(d))
+            self.blocks = nn.ModuleList([
+                nn.TransformerEncoderLayer(d, 4, 64, dropout=0.1, activation="gelu",
+                                           batch_first=True, norm_first=True)
+                for _ in range(2)
+            ])
+            self.norm = nn.LayerNorm(d)
+            self.head = nn.Linear(d, 1)
+
+        def encode(self, x):
+            B, Wn, L, C = x.shape
+            z = self.inp(x.reshape(B, Wn, L * C))
+            mask = torch.triu(torch.ones(Wn, Wn, dtype=torch.bool, device=x.device), diagonal=1)
+            for block in self.blocks:
+                z = block(z, src_mask=mask)
+            return self.norm(z)
+
+        def forward(self, x):
+            return self.head(self.encode(x)[:, -1]).squeeze(-1)
+
+    return {"deeplob_lite": DeepLOBLite, "tlob_lite": TLOBLite, "causal_tcn": CausalTCN,
+            "lit_lite": LiTLite, "lobert_lite": LOBERTLite}
 
 
 def train_eval(name, Xtr, ytr, Xva, yva, epochs=8, seed=0):
@@ -194,7 +251,7 @@ def main():
     from sklearn.linear_model import LogisticRegression
     lr = LogisticRegression(max_iter=500).fit(H[:cut], Y[:cut])
     rep["results"]["logistic_hand_features"] = score(lr.predict_proba(H[cut + emb:])[:, 1], Y[cut + emb:])
-    for name in ("causal_tcn", "deeplob_lite", "tlob_lite"):
+    for name in ("causal_tcn", "deeplob_lite", "tlob_lite", "lit_lite", "lobert_lite"):
         p, npar = train_eval(name, X[:cut], Y[:cut], X[cut + emb:], Y[cut + emb:])
         rep["results"][name] = dict(score(p, Y[cut + emb:]), params=int(npar))
         print(name, rep["results"][name], flush=True)

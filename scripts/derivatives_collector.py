@@ -39,7 +39,9 @@ def num(x):
 def parse_kraken(d):
     t = (d or {}).get("ticker") or {}
     return {"venue": "kraken_PF_XBTUSD", "mark": num(t.get("markPrice")), "index_px": num(t.get("indexPrice")),
-            "funding": num(t.get("fundingRate")), "open_interest": num(t.get("openInterest")), "oi_unit": "contracts"}
+            # relativeFundingRate is comparable with Deribit/OKX; Kraken's 'fundingRate' is an absolute amount
+            "funding": num(t.get("relativeFundingRate")), "open_interest": num(t.get("openInterest")),
+            "oi_unit": "contracts"}
 
 
 def parse_deribit(d):

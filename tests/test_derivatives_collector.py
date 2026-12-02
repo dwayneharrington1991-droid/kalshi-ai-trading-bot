@@ -6,7 +6,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import derivatives_collector as dc  # noqa: E402
 
 KRAKEN = {"result": "success", "ticker": {"symbol": "PF_XBTUSD", "markPrice": 60059.84, "indexPrice": 60061.2,
-                                          "fundingRate": -0.12, "openInterest": 2611.53}}
+                                          "fundingRate": 0.8073, "relativeFundingRate": 1.3439e-05,
+                                          "openInterest": 2611.53}}
 DERIBIT = {"result": [{"instrument_name": "BTC-PERPETUAL", "mark_price": 60072.37, "estimated_delivery_price": 60070.1,
                        "current_funding": 4.806e-5, "open_interest": 840666230}]}
 OKX_OI = {"code": "0", "data": [{"instId": "BTC-USDT-SWAP", "oiCcy": "33206.66", "oiUsd": "1996720039.01"}]}
@@ -18,7 +19,7 @@ OKX_LIQ = {"code": "0", "data": [{"details": [
 
 def test_parsers_map_public_fields_and_reject_malformed_values():
     assert dc.parse_kraken(KRAKEN) == {"venue": "kraken_PF_XBTUSD", "mark": 60059.84, "index_px": 60061.2,
-                                       "funding": -0.12, "open_interest": 2611.53, "oi_unit": "contracts"}
+                                       "funding": 1.3439e-05, "open_interest": 2611.53, "oi_unit": "contracts"}
     d = dc.parse_deribit(DERIBIT)
     assert d["funding"] == 4.806e-5 and d["oi_unit"] == "usd"
     o = dc.parse_okx(OKX_OI, OKX_FUND)

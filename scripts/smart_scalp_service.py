@@ -40,6 +40,7 @@ from scalp_opportunity import ToxScanner, ChartScanner  # noqa: E402
 from scalp_chart2 import CoinbaseHistory  # noqa: E402
 from scalp_master import MasterShadow  # noqa: E402
 from scalp_relay import TestingRelay  # noqa: E402
+from scalp_targets import TargetScalper  # noqa: E402
 import sledgehammer_panel  # noqa: E402
 import scalp_notify as notify  # noqa: E402
 from scalp_account import market_close_ts  # noqa: E402
@@ -298,6 +299,8 @@ class Engine:
         self.cb_history = None               # per-second Coinbase rows for CHART2 (created in main())
         self.master = None                   # SHADOW master decision recorder (created in main())
         self.master_last = None
+        self.targets = None                  # live BUY/SELL with model-produced targets (created in main())
+        self.targets_summary, self.targets_summary_at = {}, 0.0
         self.horizon_view = None
         self.horizon_scores = None
         self.horizon_scored_at = None
@@ -1962,9 +1965,14 @@ def main():
             return bool(r) and r[0] == "SENT"
         except Exception:  # noqa: BLE001 - unknown delivery -> do not send a SELL
             return False
-    relay = TestingRelay(engine.notify, delivered=_delivered if engine.outbox is not None else None)
-    engine.tox.on_event = relay.hook(engine.tox.BOOK)
-    engine.chart.on_event = relay.hook(engine.chart.BOOK)
+    # BUY/SELL notices now come ONLY from the target scalper (frozen target-table-v1); the XEX scanners keep running
+    # in shadow (ledger, master recorder, research panel) but no longer feed Telegram.
+    engine.targets = TargetScalper(ledger, notify=engine.notify,
+                                   delivered=_delivered if engine.outbox is not None else None)
+    try:
+        engine.targets.restore()
+    except sqlite3.Error:
+        pass
     threading.Thread(target=slow_worker, args=(engine, ledger, HOME / "horizons.sqlite3"), name="slow-work",
                      daemon=True).start()
     while True:
@@ -2033,6 +2041,18 @@ def main():
                     engine.tox_summary = dict(engine.tox_summary, **engine.tox.view_cache)
             except Exception as exc:  # noqa: BLE001 - the shadow scanner never disturbs the paper service
                 engine.errors = (engine.errors + [f"{iso(ts)} opportunity scanner {type(exc).__name__}"])[-5:]
+            try:                                   # live BUY/SELL scalps (isolated: never stops the service)
+                if engine.targets is not None:
+                    mkt_t = engine.market
+                    fresh_t = bool(mkt_t and engine.rows and engine.usable_quote(ts - mkt_t["opens"]))
+                    engine.targets.step(ts, mkt_t, engine.rows[-1] if engine.rows else None, fresh_t)
+                    if ts - engine.targets_summary_at >= 30 or not engine.targets_summary:
+                        engine.targets_summary, engine.targets_summary_at = engine.targets.summary(), ts
+                    else:
+                        engine.targets_summary = dict(engine.targets_summary, **engine.targets.last,
+                                                      withheld=dict(engine.targets.withheld))
+            except Exception as exc:  # noqa: BLE001
+                engine.errors = (engine.errors + [f"{iso(ts)} target scalper {type(exc).__name__}"])[-5:]
             try:
                 if engine.master is not None and engine.master.due(ts, engine.market):
                     engine.master_last = engine.master.record(ts, engine.market, engine.rows[-1] if engine.rows else None, fresh,
@@ -2063,6 +2083,7 @@ def main():
                 "opportunity_scanner": engine.tox_summary,
                 "opportunity_scanner_chart2": engine.chart_summary,
                 "master_shadow": engine.master.summary() if engine.master is not None else None,
+                "target_scalper": engine.targets_summary,
                 "flip_monitor": flip_monitor(engine, ts),
                 "sledgehammer": sledgehammer_panel.safe_build(iso(ts), engine.tox_summary, engine.chart_summary,
                                                          engine.master_last, intel, flip_monitor(engine, ts),

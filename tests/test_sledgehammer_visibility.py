@@ -13,7 +13,7 @@ def test_owner_three_line_buy_and_sell_and_no_buy_without_a_target():
     import telegram_policy as tp
     assert sn.pred_buy("UP", 1.8e9, 0.30, None) is None                      # no credible target -> no BUY
     b = sn.pred_buy("UP", 1.8e9, 0.30, 0.65)
-    assert b.splitlines()[1:] == ["BUY UP @ 30%", "SELL @ 65% — NEXT 2–5 MIN"] and b.splitlines()[0].startswith("BUY SIGNAL — ")
+    assert b.splitlines()[1:] == ["🟢 BUY UP @ 30%", "SELL UP @ 65% — NEXT 2–5 MIN"] and b.splitlines()[0].startswith("BUY SIGNAL — ")
     assert tp.check("PRED_BUY", b) == (True, None) and "TESTING" not in b
     s = sn.pred_sell("UP", 1.8e9, 0.65, "TARGET REACHED")
     assert s.splitlines()[1:] == ["SELL UP @ 65%", "TARGET REACHED"] and tp.check("PRED_SELL", s)[0]

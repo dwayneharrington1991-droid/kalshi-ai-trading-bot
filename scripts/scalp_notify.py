@@ -323,7 +323,8 @@ def pred_buy(side, at_ts, ask, target):
     if target is None:
         return None
     pc = telegram_policy.pct
-    return f"BUY SIGNAL — {hm(at_ts)}\nBUY {side} @ {pc(ask)}\nSELL @ {pc(target)} — NEXT 2–5 MIN"
+    mark = "🟢 BUY UP" if side == "UP" else "🔴 BUY DOWN"
+    return f"BUY SIGNAL — {hm(at_ts)}\n{mark} @ {pc(ask)}\nSELL {side} @ {pc(target)} — NEXT 2–5 MIN"
 
 
 def pred_sell(side, at_ts, bid, reason):

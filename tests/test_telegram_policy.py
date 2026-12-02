@@ -8,7 +8,7 @@ import telegram_policy as tp  # noqa: E402
 
 def test_owner_examples_pass_exactly():
     for kind, text in (("PRED_FIRST6", "FIRST 6 MIN — 2:00 PM\n🟢 UP\nConfidence: 85%"),
-                       ("PRED_BUY", "BUY SIGNAL — 2:02 PM\nBUY UP @ 30%\nSELL @ 65% — NEXT 2–5 MIN"),
+                       ("PRED_BUY", "BUY SIGNAL — 2:02 PM\n🟢 BUY UP @ 30%\nSELL UP @ 65% — NEXT 2–5 MIN"),
                        ("PRED_SELL", "SELL SIGNAL — 2:05 PM\nSELL UP @ 65%\nTARGET REACHED"),
                        ("PRED_FINAL5", "FINAL 5 MIN — 2:10 PM\n🔴 DOWN\nConfidence: 92%"),
                        ("PRED_FIRST6", "FIRST 6 MIN — 10:00 AM\n🟡 WAIT\nConfidence: none"),
@@ -28,6 +28,12 @@ def test_anything_else_is_refused():
            ("PAPER_BUY", "x"), ("LEGACY", "COMBINED CALL: UP")]
     for kind, text in bad:
         assert tp.check(kind, text)[0] is False, (kind, text)
+
+
+def test_buy_sides_must_match():
+    assert tp.check("PRED_BUY", "BUY SIGNAL — 3:52 PM\n🔴 BUY DOWN @ 25%\nSELL DOWN @ 55% — NEXT 2–5 MIN")[0]
+    assert tp.check("PRED_BUY", "BUY SIGNAL — 3:52 PM\n🔴 BUY DOWN @ 25%\nSELL UP @ 55% — NEXT 2–5 MIN")[0] is False
+    assert tp.check("PRED_BUY", "BUY SIGNAL — 3:52 PM\n🟢 BUY UP @ 25%\nSELL DOWN @ 55% — NEXT 2–5 MIN")[0] is False
 
 
 def test_old_layouts_are_refused():

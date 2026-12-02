@@ -4,8 +4,9 @@ sending; anything that fails is NOT sent and is recorded as POLICY_BLOCKED.
 Exactly four prediction notifications, exactly three lines each (owner, 2026-12-02 22:00Z):
 
     FIRST 6 MIN — 2:00 PM          BUY SIGNAL — 2:02 PM          SELL SIGNAL — 2:05 PM        FINAL 5 MIN — 2:10 PM
-    🟢 UP | 🔴 DOWN | 🟡 WAIT       BUY UP @ 30%                  SELL UP @ 65%                🔴 DOWN
-    Confidence: 85%                SELL @ 65% — NEXT 2–5 MIN     TARGET REACHED               Confidence: 92%
+    🟢 UP | 🔴 DOWN | 🟡 WAIT       🟢 BUY UP @ 30%               SELL UP @ 65%                🔴 DOWN
+    Confidence: 85%                SELL UP @ 65% — NEXT 2–5 MIN  TARGET REACHED               Confidence: 92%
+(a BUY DOWN is '🔴 BUY DOWN @ 25%' / 'SELL DOWN @ 55% — NEXT 2–5 MIN'; the SELL side must match the BUY side)
 
 Confidence is either a measured/calibrated percentage, 'not calibrated', or 'none' (WAIT). A BUY must carry a
 model-produced SELL target; a BUY without one is not allowed. Besides these, only genuine account facts and safety
@@ -25,7 +26,7 @@ _DIR = r"(🟢 UP|🔴 DOWN|🟡 WAIT)"
 FORMATS = {
     "PRED_FIRST6": re.compile(rf"^FIRST 6 MIN — {_T}\n{_DIR}\nConfidence: (\d{{1,3}}%|not calibrated|none)$"),
     "PRED_FINAL5": re.compile(rf"^FINAL 5 MIN — {_T}\n{_DIR}\nConfidence: (\d{{1,3}}%|not calibrated|none)$"),
-    "PRED_BUY": re.compile(rf"^BUY SIGNAL — {_T}\nBUY (UP|DOWN) @ {_P}\nSELL @ {_P} — NEXT 2–5 MIN$"),
+    "PRED_BUY": re.compile(rf"^BUY SIGNAL — {_T}\n(🟢 BUY UP|🔴 BUY DOWN) @ {_P}\nSELL (UP|DOWN) @ {_P} — NEXT 2–5 MIN$"),
     "PRED_SELL": re.compile(rf"^SELL SIGNAL — {_T}\nSELL (UP|DOWN) @ ({_P}|unavailable)\n"
                             r"(TARGET REACHED|FORECAST DETERIORATED|WINDOW ENDED)$"),
 }
@@ -43,6 +44,11 @@ def check(kind, text):
     if kind in PREDICTION_KINDS:
         if not isinstance(text, str) or not FORMATS[kind].match(text):
             return False, f"{kind} text does not match the authorised three-line format"
+        if kind == "PRED_BUY":
+            lines = text.split("\n")
+            side = "UP" if lines[1].startswith("🟢 BUY UP") else "DOWN"
+            if not lines[2].startswith(f"SELL {side} @ "):
+                return False, "the SELL target must be for the same contract side as the BUY"
         if kind in ("PRED_FIRST6", "PRED_FINAL5"):
             lines = text.split("\n")
             if lines[1] == DIRECTION["WAIT"] and lines[2] != "Confidence: none":

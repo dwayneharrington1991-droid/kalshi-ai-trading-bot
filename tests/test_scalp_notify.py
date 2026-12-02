@@ -102,7 +102,7 @@ def test_rate_limits_drop_hold_first_and_cap_low_priority_per_market():
     assert sn.decide(buy, 1001, CFG, 0, {"T": CFG["per_market_low"]})[0] == "RATE_LIMITED_NOT_SENT"
 
 
-BUYTXT = "BUY SIGNAL — 2:02 PM\nBUY UP @ 30%\nSELL @ 65% — NEXT 2–5 MIN"
+BUYTXT = "BUY SIGNAL — 2:02 PM\n🟢 BUY UP @ 30%\nSELL UP @ 65% — NEXT 2–5 MIN"
 SELLTXT = "SELL SIGNAL — 2:05 PM\nSELL UP @ 65%\nTARGET REACHED"
 
 

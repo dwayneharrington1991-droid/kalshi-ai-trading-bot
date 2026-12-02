@@ -80,7 +80,7 @@ def guard(method, path, params=None):
             raise WriteBlocked("read-only account monitor: unsupported parameter value")
 
 
-def _https_get(host, url, headers, timeout=8):
+def _https_get(host, url, headers, timeout=4):
     conn = http.client.HTTPSConnection(host, timeout=timeout)
     try:
         conn.request(READ_METHOD, url, headers=headers)
@@ -664,6 +664,8 @@ class Syncer:
                     self.dirty |= self.store.add_fill(raw, self.clock())
                 self.ok["fills"] = self.clock()
                 self.next["fills"] = now + FILL_POLL_S
+                if self.dirty or self.pending_notices:
+                    self.next["positions"] = now          # confirm a new fill against Kalshi's position now
             if now >= self.next["settlements"]:
                 for raw in self.transport.pages("/trade-api/v2/portfolio/settlements", "settlements",
                                                 dict(scoped, min_ts=int(now - 2 * HISTORY_S))):
@@ -690,10 +692,6 @@ class Syncer:
                 self.rebuild(now)
                 self.dirty = False
             self.backoff = 0.0
-            if self.alerted_stale and self.health(self.clock()) == "CONNECTED":
-                self.alerted_stale = False
-                self._queue("ACCOUNT_SYNC", f"ACCOUNT_RECOVERED|{int(now)}", account_message(
-                    "RECOVERED", "Read-only account sync is current again."))
         except RateLimited as exc:
             self.backoff = min(30.0, max(2.0, self.backoff * 2))
             self.retry_at = self.clock() + self.backoff
@@ -798,10 +796,6 @@ class Syncer:
 
     def state(self, now):
         h = self.health(now)
-        if h == "STALE" and not self.alerted_stale and self.ok["fills"]:
-            self.alerted_stale = True
-            self._queue("ACCOUNT_SYNC", f"ACCOUNT_STALE|{int(now)}", account_message(
-                "DATA STALE", f"No successful account read for {now - self.ok['fills']:.0f} s."))
         open_, closed = [], []
         quarantined = self.store.quarantined_tickers()
         for c in self.cycles:
@@ -836,6 +830,49 @@ class Syncer:
                 "poll_s": {"fills": FILL_POLL_S, "positions": POSITIONS_POLL_S, "settlements": SETTLEMENTS_POLL_S}}
 
 
+OUTAGE_AFTER_S = 15.0      # account data must be stale this long before ONE outage notice
+RECOVERY_AFTER_S = 10.0    # and fresh this long before ONE recovery notice
+
+
+class OutageWatch:
+    """Debounced account-sync outage state: one notice when an outage is confirmed, one when it is over."""
+
+    def __init__(self):
+        self.down_since, self.up_since, self.alerted = None, None, False
+
+    def update(self, now, down, detail=""):
+        if down:
+            self.up_since = None
+            self.down_since = self.down_since if self.down_since is not None else now
+            if not self.alerted and now - self.down_since >= OUTAGE_AFTER_S:
+                self.alerted = True
+                return ("ACCOUNT_STALE|%d" % int(self.down_since),
+                        account_message("DATA STALE", f"Positions unverified: {detail}. One notice per outage."))
+            return None
+        self.down_since = None
+        self.up_since = self.up_since if self.up_since is not None else now
+        if self.alerted and now - self.up_since >= RECOVERY_AFTER_S:
+            self.alerted = False
+            return ("ACCOUNT_RECOVERED|%d" % int(now), account_message("RECOVERED", "Read-only account sync is current again."))
+        return None
+
+
+def data_freshness(state, now, worker_tick_at):
+    """Account-data health at write time, independent of the heartbeat: fills AND positions must have been read
+    successfully within STALE_S, and the polling worker must still be cycling."""
+    if state.get("status") != "READ_ONLY_VERIFIED":
+        return state.get("health") or state.get("status"), state.get("reason")
+    ok = state.get("last_ok") or {}
+    ages = {k: (now - ok[k]) if ok.get(k) else None for k in ("fills", "positions")}
+    if worker_tick_at is None or now - worker_tick_at > STALE_S:
+        return "STALE", "account polling stalled"
+    stale = {k: a for k, a in ages.items() if a is None or not 0 <= a <= STALE_S}
+    if stale:
+        return "STALE", "last successful " + ", ".join(f"{k} read {a:.0f} s ago" if a is not None else f"{k} never read"
+                                                     for k, a in stale.items())
+    return state.get("health"), state.get("reason")
+
+
 def write_state(state, path=None):
     path = Path(path) if path else HOME / "account_state.json"
     tmp = path.with_suffix(".json.tmp")
@@ -854,28 +891,64 @@ def run():
         outbox = scalp_notify.Outbox(HOME / "notify.sqlite3")
     except Exception:  # noqa: BLE001 - alerts optional; the dashboard state still updates
         outbox = None
-    syncer, loaded_for = Syncer(store, outbox), None
+    import threading
+    syncer, shared, lock = Syncer(store, outbox), {"state": None, "tick_at": None}, threading.Lock()
+
+    def worker():
+        """All Kalshi requests and journal work happen here; a slow request never stops the heartbeat."""
+        loaded_for = None
+        while True:
+            now = time.time()
+            env = read_env_file()
+            if env is None:
+                syncer.transport, loaded_for = None, None
+                syncer.status, syncer.reason = "NOT_CONFIGURED", "no read-only key configured on the server"
+            elif loaded_for != env:
+                try:
+                    syncer.transport = ReadOnlyTransport(env["KALSHI_READONLY_KEY_ID"],
+                                                         load_signer(env["KALSHI_READONLY_KEY_FILE"]))
+                    syncer.key_id, loaded_for = env["KALSHI_READONLY_KEY_ID"], env
+                    syncer.next["scope"] = 0.0
+                except AccountError as exc:
+                    syncer.transport, loaded_for = None, None
+                    syncer.status, syncer.reason = "KEY_UNUSABLE", str(exc)
+            try:
+                syncer.tick()
+                st = syncer.state(time.time())
+                with lock:
+                    shared["state"], shared["tick_at"] = st, time.time()
+            except Exception as exc:  # noqa: BLE001 - keep polling; the heartbeat reports the stall
+                syncer._err(f"worker {type(exc).__name__}")
+            time.sleep(max(0.2, 0.5 - (time.time() - now)))
+
+    threading.Thread(target=worker, name="account-poll", daemon=True).start()
+    watch, notices = OutageWatch(), None
+    try:
+        import scalp_notify
+        notices = scalp_notify.Outbox(HOME / "notify.sqlite3")      # the heartbeat thread's own connection
+    except Exception:  # noqa: BLE001
+        notices = None
     while True:
         now = time.time()
-        env = read_env_file()
-        if env is None:
-            syncer.transport, loaded_for = None, None
-            syncer.status, syncer.reason = "NOT_CONFIGURED", "no read-only key configured on the server"
-        elif loaded_for != env:
-            try:
-                syncer.transport = ReadOnlyTransport(env["KALSHI_READONLY_KEY_ID"],
-                                                     load_signer(env["KALSHI_READONLY_KEY_FILE"]))
-                syncer.key_id, loaded_for = env["KALSHI_READONLY_KEY_ID"], env
-                syncer.next["scope"] = 0.0
-            except AccountError as exc:
-                syncer.transport, loaded_for = None, None
-                syncer.status, syncer.reason = "KEY_UNUSABLE", str(exc)
-        syncer.tick()
+        with lock:
+            st, tick_at = dict(shared["state"] or {"status": syncer.status, "reason": syncer.reason,
+                                                   "health": syncer.status, "open": [], "closed": [],
+                                                   "last_ok": dict(syncer.ok)}), shared["tick_at"]
+        health, reason = data_freshness(st, now, tick_at)
+        st.update(updated_at=now, heartbeat_at=now, worker_tick_at=tick_at, health=health, reason=reason,
+                  data_age_s={k: (round(now - v, 2) if v else None) for k, v in (st.get("last_ok") or {}).items()})
+        if st.get("status") == "READ_ONLY_VERIFIED":
+            event = watch.update(now, health != "CONNECTED", reason or "account data not current")
+            if event is not None and notices is not None:
+                try:
+                    notices.queue(now, "ACCOUNT_SYNC", event[0], event[1])
+                except sqlite3.Error:
+                    pass
         try:
-            write_state(syncer.state(time.time()))
-        except (OSError, sqlite3.Error, ValueError) as exc:
-            syncer._err(f"state {type(exc).__name__}")
-        time.sleep(max(0.2, 0.5 - (time.time() - now)))
+            write_state(st)
+        except (OSError, ValueError):
+            pass
+        time.sleep(max(0.1, 0.5 - (time.time() - now)))
 
 
 def main(argv=None):

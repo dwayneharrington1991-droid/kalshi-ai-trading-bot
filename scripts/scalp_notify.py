@@ -287,7 +287,10 @@ def real_position(v):
         head, tail = f"⚠️ NEAR RISK LIMIT {side} — {cents(bid)}", "Manual decision"
     elif state == "TIME RUNNING OUT":
         head, tail = f"⏱ {v.get('seconds_left')}s LEFT {side} — {cents(bid)}", "Manual decision"
-    elif state in ("DATA STALE", "NO BID"):
+    elif state == "NO BID":
+        head = f"⚠️ NO FULL-SIZE BID {side}"
+        tail = f"bid size below your {v['qty']:g} contracts · value unknown"
+    elif state == "DATA STALE":
         head, tail = f"⚠️ DATA STALE {side} — value unknown", v["reason"]
     elif state == "CHECK POSITION":
         head, tail = f"⚠️ CHECK POSITION {side}", "account and fills disagree"

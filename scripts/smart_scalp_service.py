@@ -104,7 +104,9 @@ TIME_WARN_S = 30.0           # time warning this long before the registered maxi
 # YOUR REAL positions: auto-synced READ-ONLY by kalshi-scalp-account (this process never sees the Kalshi key; it only
 # reads that service's state file). The bot never buys or sells; it only reports.
 ACCOUNT_STATE = "account_state.json"
-ACCOUNT_SERVICE_DOWN_S = 15.0  # the account syncer rewrites its state every ~0.5 s
+ACCOUNT_SERVICE_DOWN_S = 15.0  # the account syncer's heartbeat rewrites its state every ~0.5 s
+ACCOUNT_CLOCK_SKEW_S = 2.0     # a heartbeat newer than this loop's timestamp is current, not "from the future"
+ACCOUNT_DATA_STALE_S = 15.0    # fills AND positions must have been read within this (heartbeat is not data)
 SETTLE_NOTICE_MAX_S = 1800.0  # paper settlement summaries only within 30 min of the market close
 REAL_STALE_REARM_S = 120.0     # a new DATA STALE alert needs >= this long continuously priced since the last one
 REAL_STALE_MIN_GAP_S = 300.0   # and at most one DATA STALE alert per position per 5 minutes (flicker-proof)
@@ -300,6 +302,7 @@ class Engine:
         self.real_stale = {}         # cycle id -> stale episode start
         self.real_stale_last = {}    # cycle id -> last DATA STALE alert time
         self.real_priced = {}        # cycle id -> start of the current continuously-priced stretch
+        self.acct_hb_down, self.acct_hb_up, self.acct_hb_alerted = None, None, False
 
     def notify(self, ts, kind, key, text, **kw):
         """Queue a paper notice (never sends; never raises into the trading loop). True if newly queued."""
@@ -1049,8 +1052,14 @@ class Engine:
                 self.account_mtime = mtime
             except (OSError, KeyError, TypeError, ValueError):
                 return dict(self.account, health="SERVICE DOWN", reason="account snapshot unreadable")
-        if not 0 <= ts - self.account.get("updated_at", 0) <= ACCOUNT_SERVICE_DOWN_S:
-            return dict(self.account, health="SERVICE DOWN")
+        # The heartbeat proves the account service is alive; it does not prove the account data is current.
+        if not -ACCOUNT_CLOCK_SKEW_S <= ts - self.account.get("updated_at", 0) <= ACCOUNT_SERVICE_DOWN_S:
+            return dict(self.account, health="SERVICE DOWN", reason="account service heartbeat lost")
+        ok = self.account.get("last_ok") or {}
+        if self.account.get("health") == "CONNECTED" and any(
+                not isinstance(ok.get(k), (int, float))
+                or not -ACCOUNT_CLOCK_SKEW_S <= ts - ok[k] <= ACCOUNT_DATA_STALE_S for k in ("fills", "positions")):
+            return dict(self.account, health="ACCOUNT DATA STALE", reason="fills/positions not read recently")
         return self.account
 
     def real_limits(self, home=None):
@@ -1122,6 +1131,7 @@ class Engine:
         acct = self.load_account(ts, home)
         limits = self.real_limits(home)
         health = acct.get("health")
+        self.account_heartbeat_watch(ts, health, bool(acct.get("open")))
         views = []
         for c in acct.get("open") or []:
             try:
@@ -1136,6 +1146,28 @@ class Engine:
         return {"health": health, **{k: acct.get(k) for k in keep}, "limits": limits, "positions": views,
                 "closed": (acct.get("closed") or [])[-10:]}
 
+    def account_heartbeat_watch(self, ts, health, has_positions):
+        """The account service sends its own (debounced) outage/recovery notices while it is alive. If its heartbeat
+        is lost while positions are held, it cannot; the engine sends ONE notice per outage and ONE recovery."""
+        down = health == "SERVICE DOWN" and (has_positions or self.acct_hb_alerted)
+        if down:
+            self.acct_hb_up = None
+            self.acct_hb_down = self.acct_hb_down if self.acct_hb_down is not None else ts
+            if not self.acct_hb_alerted and ts - self.acct_hb_down >= ACCOUNT_SERVICE_DOWN_S:
+                self.acct_hb_alerted = True
+                self.notify(ts, "ACCOUNT_SYNC", f"ACCOUNT_HEARTBEAT_LOST|{int(self.acct_hb_down)}",
+                            "⚠️ ACCOUNT SYNC DOWN\nPositions unverified: account service not responding. "
+                            "One notice per outage.", ticker=None, expires_at=None)
+        else:
+            self.acct_hb_down = None
+            if self.acct_hb_alerted:
+                self.acct_hb_up = self.acct_hb_up if self.acct_hb_up is not None else ts
+                if ts - self.acct_hb_up >= 10.0:
+                    self.acct_hb_alerted = False
+                    self.notify(ts, "ACCOUNT_SYNC", f"ACCOUNT_HEARTBEAT_BACK|{int(ts)}",
+                                "✅ ACCOUNT SYNC RECOVERED\nRead-only account service responding again.",
+                                ticker=None, expires_at=None)
+
     def real_notify(self, v, ts):
         """Alerts for YOUR confirmed position: each (position, state, quantity) at most once; HOLD only on a state
         change (in profit / below entry), first >= 30 s after the first fill, then at most every 180 s."""
@@ -1143,6 +1175,8 @@ class Engine:
         kw = {"book": "account", "ticker": v["ticker"], "position_id": cid}
         if v.get("quote_at") and state not in ("DATA STALE", "NO BID"):
             kw["expires_at"] = datetime.fromisoformat(v["quote_at"]).timestamp() + sc.MAX_QUOTE_AGE_S
+        if state == "DATA STALE" and str(v.get("reason", "")).startswith("account sync"):
+            return               # account outage: one debounced ACCOUNT_SYNC notice covers it (dashboard shows it)
         if state in ("DATA STALE", "NO BID"):
             self.real_priced.pop(cid, None)
             if (v["seconds_left"] and cid not in self.real_stale
@@ -1788,7 +1822,7 @@ def main():
                 recent = []
             alive = ts - engine.last_ok <= INACTIVE_S
             try:
-                engine.state["account"] = engine.real_positions(ts)
+                engine.state["account"] = engine.real_positions(now_ts())
             except Exception as exc:  # noqa: BLE001
                 engine.errors = (engine.errors + [f"{iso(ts)} account {type(exc).__name__}"])[-5:]
             active_market = engine.market if engine.market and ts < engine.market["closes"] else None

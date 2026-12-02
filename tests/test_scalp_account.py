@@ -331,14 +331,23 @@ def test_permission_denied_and_rate_limit_back_off(tmp_path):
     assert len(rec.calls) == n + 1
 
 
-def test_stale_account_sync_is_reported_once(tmp_path):
-    clock = Clock(T0)
-    sy, _, ob = syncer(tmp_path, account_routes([]), clock)
-    sy.tick()
-    clock.t += sa.STALE_S + 5
-    assert sy.state(clock.t)["health"] == "STALE"
-    sy.state(clock.t + 1)
-    assert [k for k, _, _ in notices(ob)] == ["ACCOUNT_SYNC"]
+def test_stale_account_sync_is_reported_once_and_recovery_once():
+    w = sa.OutageWatch()
+    events = [w.update(T0 + k, True, "fills read 30 s ago") for k in range(0, 40)]       # 40 s outage
+    sent = [e for e in events if e]
+    assert len(sent) == 1 and sent[0][0] == f"ACCOUNT_STALE|{int(T0)}" and "DATA STALE" in sent[0][1]
+    flap = [w.update(T0 + 40 + k, k % 3 == 0, "x") for k in range(30)]                    # flapping: no new notices
+    assert not any(flap)
+    rec = [w.update(T0 + 70 + k, False) for k in range(15)]
+    assert [e[0].split("|")[0] for e in rec if e] == ["ACCOUNT_RECOVERED"]
+
+
+def test_heartbeat_is_not_data_freshness():
+    st = {"status": "READ_ONLY_VERIFIED", "health": "CONNECTED", "last_ok": {"fills": T0 - 30, "positions": T0 - 1}}
+    assert sa.data_freshness(st, T0, worker_tick_at=T0 - 0.5)[0] == "STALE"        # alive, but fills too old
+    st["last_ok"]["fills"] = T0 - 1
+    assert sa.data_freshness(st, T0, worker_tick_at=T0 - 0.5) == ("CONNECTED", None)
+    assert sa.data_freshness(st, T0, worker_tick_at=T0 - 20) == ("STALE", "account polling stalled")
 
 
 def test_reconciliation_waits_for_a_fresh_snapshot_then_flags_mismatch_and_settlement(tmp_path):
@@ -385,7 +394,7 @@ def account_file(tmp_path, ts, open_, health_ts=None):
     path = tmp_path / "account_state.json"
     path.write_text(json.dumps({
         "updated_at": ts if health_ts is None else health_ts, "health": "CONNECTED", "status": "READ_ONLY_VERIFIED",
-        "last_ok": {"fills": ts}, "open": open_, "closed": []}))
+        "last_ok": {"fills": ts, "positions": ts}, "open": open_, "closed": []}))
     _MTIME[0] += 1_000_000_000                # each rewrite gets a distinct mtime (coarse Windows clocks repeat it)
     import os
     os.utime(path, ns=(_MTIME[0], _MTIME[0]))
@@ -826,3 +835,49 @@ def test_check_position_for_a_closed_market_never_reaches_telegram(tmp_path):
         e.real_notify(v, OPEN + 300)
     keys = [k for (k,) in e.outbox.db.execute("SELECT dedup_key FROM notices WHERE kind='REAL_RISK'")]
     assert len(keys) == 1 and "|live|" in keys[0]
+
+
+def test_slow_kalshi_requests_never_stop_the_heartbeat(tmp_path, monkeypatch):
+    """The real run() loop with a fake Kalshi endpoint that takes 3 s per request: the heartbeat keeps writing every
+    ~0.5 s while the worker waits, and data freshness is reported separately from the heartbeat."""
+    import threading
+    import time as _t
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    pem = tmp_path / "k.pem"
+    pem.write_bytes(Ed25519PrivateKey.generate().private_bytes(serialization.Encoding.PEM,
+                                                               serialization.PrivateFormat.PKCS8,
+                                                               serialization.NoEncryption()))
+    pem.chmod(0o600)
+    env = tmp_path / "ro.env"
+    env.write_text(f"KALSHI_READONLY_KEY_ID=test-key\nKALSHI_READONLY_KEY_FILE={pem}\n")
+    env.chmod(0o600)
+    monkeypatch.setattr(sa, "HOME", tmp_path)
+    original_read = sa.read_env_file
+    monkeypatch.setattr(sa, "read_env_file", lambda path=None: original_read(env))
+    rec = Recorder(account_routes([], []))
+
+    def slow(host, url, headers):
+        _t.sleep(3.0)
+        return rec(host, url, headers)
+
+    real = sa.ReadOnlyTransport
+    monkeypatch.setattr(sa, "ReadOnlyTransport", lambda key_id, signer: real(key_id, signer, opener=slow))
+    threading.Thread(target=sa.run, daemon=True).start()
+    seen = []
+    t_end = _t.time() + 5.0
+    while _t.time() < t_end:
+        try:
+            s = json.loads((tmp_path / "account_state.json").read_text())
+            seen.append((_t.time(), s["heartbeat_at"], s.get("worker_tick_at")))
+        except (OSError, ValueError, KeyError):
+            pass
+        _t.sleep(0.1)
+    beats = sorted({b for _, b, _ in seen})
+    assert len(beats) >= 6 and max(b - a for a, b in zip(beats, beats[1:])) < 1.5   # heartbeat never blocked
+    # the worker was stuck in its first 3 s request (no completed tick yet) while the heartbeat kept writing
+    early = [w for t, b, w in seen if b - seen[0][1] < 2.5]
+    assert early and all(w is None for w in early)
+    final = json.loads((tmp_path / "account_state.json").read_text())
+    assert final["health"] != "CONNECTED" or final["data_age_s"]["fills"] is not None   # never "fresh" without data
+    assert all(u.split("?")[0] in sa.ALLOWED_GET for _, u, _ in rec.calls)            # still GET-only

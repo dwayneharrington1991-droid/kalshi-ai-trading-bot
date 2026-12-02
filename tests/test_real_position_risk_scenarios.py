@@ -85,10 +85,16 @@ def test_stale_quote_and_stale_account_never_report_a_price(tmp_path):
     assert v["state"] == "DATA STALE" and v["bid"] is None and v["net_est"] is None
     step(e, tmp_path, OPEN + 332, [c], phone)                          # same stale episode: no repeat
     assert heads(phone) == ["⚠️ DATA STALE UP — value unknown"] and "Value unknown" in phone.msgs[0]
+    # account service heartbeat lost while a position is held: dashboard DATA STALE at once, ONE Telegram notice
+    # once the outage persists 15 s, ONE recovery notice after 10 s healthy (never one per position per flip)
     e2, phone2 = t.engine_at(tmp_path / "b", 300) if (tmp_path / "b").mkdir() is None else (None, None), Phone()
-    v = step(e2, tmp_path / "b", OPEN + 302, [c], phone2, ub=0.40, health_ts=OPEN + 250)["positions"][0]
-    assert v["state"] == "DATA STALE" and v["net_est"] is None
-    assert heads(phone2) == ["⚠️ DATA STALE UP — value unknown"]
+    for k in range(12):                                             # 24 s of lost heartbeat
+        v = step(e2, tmp_path / "b", OPEN + 302 + 2 * k, [c], phone2, ub=0.40, health_ts=OPEN + 250)["positions"][0]
+        assert v["state"] == "DATA STALE" and v["net_est"] is None
+    assert heads(phone2) == ["⚠️ ACCOUNT SYNC DOWN"]
+    for k in range(10):                                             # 20 s healthy again
+        step(e2, tmp_path / "b", OPEN + 330 + 2 * k, [c], phone2, ub=0.40)
+    assert heads(phone2) == ["⚠️ ACCOUNT SYNC DOWN", "✅ ACCOUNT SYNC RECOVERED"]
 
 
 def test_live_market_mismatch_warns_but_historical_mismatch_stays_on_the_dashboard(tmp_path):
@@ -141,10 +147,10 @@ def test_flickering_bid_size_sends_one_stale_warning_not_a_flood(tmp_path):
         ts = OPEN + 122 + 2 * k
         e.add_row(ts, t.quote(0.40, 0.42, size=5 if k % 2 else 100), 100000, ts - 0.5)
         step(e, tmp_path, ts, [c], phone)
-    assert heads(phone) == ["⚠️ DATA STALE UP — value unknown"]
+    assert heads(phone) == ["⚠️ NO FULL-SIZE BID UP"]          # liquidity, not stale data
     for k in range(90):                                      # 3 minutes continuously priced, then stale again
         ts = OPEN + 362 + 2 * k
         step(e, tmp_path, ts, [c], phone, ub=0.40)
     e.add_row(OPEN + 544, t.quote(0.40, 0.42, size=5), 100000, OPEN + 543.5)
     step(e, tmp_path, OPEN + 544, [c], phone)
-    assert heads(phone) == ["⚠️ DATA STALE UP — value unknown"] * 2     # a genuine new episode after >5 min
+    assert heads(phone) == ["⚠️ NO FULL-SIZE BID UP"] * 2     # a genuine new episode after >5 min

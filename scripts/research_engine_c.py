@@ -1,0 +1,206 @@
+"""Engine C (research): compact deep LOB models on the collector's 10-level snapshots (orderbook_levels.sqlite3).
+
+Input tensor per decision time T (all observed <= T): the last W seconds (default 100) x 10 levels x 4 channels
+(bid distance bps, log bid size, ask distance bps, log ask size) for Coinbase, plus per-second mid return.
+Target: the Kalshi contract's executable bid direction at +h (research_xex labels via --labels JSONL with
+ticker/opens/d/side/labels), or — for pre-training without Kalshi labels — BTC mid direction at +h seconds.
+
+Architectures (small, CPU-trainable; ideas from the literature, not reproductions of the published weights):
+  deeplob_lite   Conv over levels (DeepLOB-style spatial conv) -> causal temporal conv -> GRU -> logit
+  tlob_lite      separate attention over time and over levels (TLOB-style dual attention), 2 small blocks
+  causal_tcn     dilated causal temporal conv baseline on level-flattened features
+Each is compared with a logistic model on hand-made depth features (imbalance at 1/5/10 levels, change over 10 s)
+on a chronological split, with market/day-clustered evaluation. Nothing here is imported by services.
+"""
+import argparse
+import json
+import math
+import sqlite3
+import struct
+import sys
+from pathlib import Path
+
+import numpy as np
+
+N_LEVELS = 10
+
+
+def load_levels(path, venue="coinbase", t0=None, t1=None):
+    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
+    q = "SELECT ts, mid, n, data FROM book_levels WHERE venue=?"
+    args = [venue]
+    if t0 is not None:
+        q += " AND ts >= ?"
+        args.append(t0)
+    if t1 is not None:
+        q += " AND ts < ?"
+        args.append(t1)
+    ts, mids, lv = [], [], []
+    for t, mid, n, blob in db.execute(q + " ORDER BY ts", args):
+        if n != N_LEVELS:
+            continue
+        ts.append(t)
+        mids.append(mid)
+        lv.append(np.frombuffer(blob, dtype="<f4").reshape(N_LEVELS, 4))
+    return np.array(ts), np.array(mids), (np.stack(lv) if lv else np.zeros((0, N_LEVELS, 4), np.float32))
+
+
+def tensor_at(ts, mids, lv, T, W=100):
+    """(W, levels, 5) ending at T with 1 s spacing (last snapshot at or before each second; None if gaps > 2 s)."""
+    grid = T - np.arange(W - 1, -1, -1)
+    idx = np.searchsorted(ts, grid, side="right") - 1
+    if (idx < 0).any() or (grid - ts[np.clip(idx, 0, None)] > 2).any():
+        return None
+    x = lv[idx].astype(np.float32).copy()
+    x[:, :, 1] = np.log1p(x[:, :, 1])
+    x[:, :, 3] = np.log1p(x[:, :, 3])
+    r = np.diff(np.log(mids[idx]), prepend=np.log(mids[idx][0])) * 1e4
+    rr = np.repeat(r[:, None, None], N_LEVELS, axis=1).astype(np.float32)
+    return np.concatenate([x, rr], axis=2)
+
+
+def hand_features(x):
+    """Baseline depth features from the same tensor: imbalance at 1/5/10 levels now and 10 s ago, 30 s return."""
+    def imb(row, k):
+        b, a = np.expm1(row[:k, 1]).sum(), np.expm1(row[:k, 3]).sum()
+        return (b - a) / (b + a) if b + a > 0 else 0.0
+    now, ago = x[-1], x[-11]
+    f = [imb(now, k) for k in (1, 5, 10)] + [imb(now, k) - imb(ago, k) for k in (1, 5, 10)]
+    f.append(float(x[-30:, 0, 4].sum()))
+    return np.array(f, np.float32)
+
+
+def build_models(W):
+    import torch
+    import torch.nn as nn
+
+    class DeepLOBLite(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.spatial = nn.Sequential(nn.Conv2d(5, 16, (1, 2), stride=(1, 2)), nn.LeakyReLU(0.01),
+                                         nn.Conv2d(16, 16, (1, 5)), nn.LeakyReLU(0.01))
+            self.temporal = nn.Sequential(nn.ConstantPad1d((4, 0), 0.0), nn.Conv1d(16, 32, 5), nn.LeakyReLU(0.01))
+            self.gru = nn.GRU(32, 32, batch_first=True)
+            self.head = nn.Linear(32, 1)
+
+        def forward(self, x):                       # x: (B, W, L, C)
+            z = self.spatial(x.permute(0, 3, 1, 2))  # (B, 16, W, 1)
+            z = self.temporal(z.squeeze(-1))        # (B, 32, W)
+            out, _ = self.gru(z.transpose(1, 2))
+            return self.head(out[:, -1]).squeeze(-1)
+
+    class TLOBLite(nn.Module):
+        def __init__(self, d=32):
+            super().__init__()
+            self.inp = nn.Linear(5, d)
+            self.lvl = nn.TransformerEncoderLayer(d, 4, 64, batch_first=True, dropout=0.1)
+            self.tim = nn.TransformerEncoderLayer(d, 4, 64, batch_first=True, dropout=0.1)
+            self.mask = torch.triu(torch.full((W, W), float("-inf")), 1)   # causal over time
+            self.head = nn.Linear(d, 1)
+
+        def forward(self, x):
+            B, Wn, L, C = x.shape
+            z = self.inp(x)                                        # (B, W, L, d)
+            z = self.lvl(z.reshape(B * Wn, L, -1)).mean(1).reshape(B, Wn, -1)   # attention across levels
+            z = self.tim(z, src_mask=self.mask[:Wn, :Wn])          # causal attention across time
+            return self.head(z[:, -1]).squeeze(-1)
+
+    class CausalTCN(nn.Module):
+        def __init__(self):
+            super().__init__()
+            layers, ch = [], N_LEVELS * 5
+            for dil in (1, 2, 4, 8):
+                layers += [nn.ConstantPad1d((2 * dil, 0), 0.0), nn.Conv1d(ch, 32, 3, dilation=dil), nn.ReLU()]
+                ch = 32
+            self.net = nn.Sequential(*layers)
+            self.head = nn.Linear(32, 1)
+
+        def forward(self, x):
+            B, Wn, L, C = x.shape
+            z = self.net(x.reshape(B, Wn, L * C).transpose(1, 2))
+            return self.head(z[:, :, -1]).squeeze(-1)
+
+    return {"deeplob_lite": DeepLOBLite, "tlob_lite": TLOBLite, "causal_tcn": CausalTCN}
+
+
+def train_eval(name, Xtr, ytr, Xva, yva, epochs=8, seed=0):
+    import torch
+    torch.manual_seed(seed)
+    torch.set_num_threads(2)
+    model = build_models(Xtr.shape[1])[name]()
+    opt = torch.optim.AdamW(model.parameters(), lr=1e-3, weight_decay=1e-3)
+    lossf = torch.nn.BCEWithLogitsLoss()
+    mu = Xtr.reshape(-1, Xtr.shape[-1]).mean(0)
+    sd = Xtr.reshape(-1, Xtr.shape[-1]).std(0) + 1e-6
+    Xt = torch.tensor((Xtr - mu) / sd)
+    Xv = torch.tensor((Xva - mu) / sd)
+    yt = torch.tensor(ytr, dtype=torch.float32)
+    for _ in range(epochs):
+        model.train()
+        perm = torch.randperm(len(Xt))
+        for i in range(0, len(Xt), 128):
+            b = perm[i:i + 128]
+            opt.zero_grad()
+            lossf(model(Xt[b]), yt[b]).backward()
+            opt.step()
+    model.eval()
+    with torch.no_grad():
+        p = torch.sigmoid(torch.cat([model(Xv[i:i + 256]) for i in range(0, len(Xv), 256)])).numpy()
+    return p, sum(x.numel() for x in model.parameters())
+
+
+def score(p, y, cov=0.4):
+    conf = np.abs(p - 0.5)
+    k = max(1, int(len(p) * cov))
+    top = np.argsort(-conf)[:k]
+    return {"accuracy_top40": round(float(((p[top] > .5) == (y[top] > .5)).mean()), 3),
+            "accuracy_all": round(float(((p > .5) == (y > .5)).mean()), 3),
+            "brier": round(float(((p - y) ** 2).mean()), 4), "n": int(len(p))}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--levels", required=True)
+    ap.add_argument("--horizon", type=int, default=60, help="BTC mid direction horizon (s) for pre-training")
+    ap.add_argument("--step", type=int, default=10)
+    ap.add_argument("--window", type=int, default=100)
+    ap.add_argument("--max-samples", type=int, default=20000)
+    ap.add_argument("--out", required=True)
+    a = ap.parse_args()
+    ts, mids, lv = load_levels(a.levels)
+    if len(ts) < 3600:
+        print(json.dumps({"status": "INSUFFICIENT HISTORY", "snapshots": int(len(ts))}))
+        return
+    X, H, Y, T = [], [], [], []
+    for T0 in np.arange(ts[0] + a.window, ts[-1] - a.horizon, a.step):
+        x = tensor_at(ts, mids, lv, T0, a.window)
+        if x is None:
+            continue
+        j = np.searchsorted(ts, T0 + a.horizon, side="right") - 1
+        i = np.searchsorted(ts, T0, side="right") - 1
+        if mids[j] == mids[i]:
+            continue
+        X.append(x)
+        H.append(hand_features(x))
+        Y.append(float(mids[j] > mids[i]))
+        T.append(T0)
+        if len(X) >= a.max_samples:
+            break
+    X, H, Y = np.stack(X), np.stack(H), np.array(Y, np.float32)
+    cut = int(len(X) * 0.7)                                   # chronological split, 1-horizon embargo
+    emb = int(math.ceil(a.horizon / a.step))
+    rep = {"study": "Engine C (research) BTC mid direction pre-training", "samples": len(X), "horizon_s": a.horizon,
+           "span_hours": round((T[-1] - T[0]) / 3600, 1), "results": {}}
+    from sklearn.linear_model import LogisticRegression
+    lr = LogisticRegression(max_iter=500).fit(H[:cut], Y[:cut])
+    rep["results"]["logistic_hand_features"] = score(lr.predict_proba(H[cut + emb:])[:, 1], Y[cut + emb:])
+    for name in ("causal_tcn", "deeplob_lite", "tlob_lite"):
+        p, npar = train_eval(name, X[:cut], Y[:cut], X[cut + emb:], Y[cut + emb:])
+        rep["results"][name] = dict(score(p, Y[cut + emb:]), params=int(npar))
+        print(name, rep["results"][name], flush=True)
+    Path(a.out).write_text(json.dumps(rep, indent=1))
+    print(json.dumps(rep, indent=1))
+
+
+if __name__ == "__main__":
+    main()

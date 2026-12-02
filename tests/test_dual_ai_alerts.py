@@ -111,6 +111,7 @@ def test_first6_notice_three_lines_once_and_never_stale(tmp_path, monkeypatch):
     assert s.calls == ["FIRST 6 MIN — 10:45 AM\n🟡 WAIT\nConfidence: none"]
     assert dual.first6_notify(db, send, {}, OPEN + timedelta(seconds=30), log=lambda x: None) == 0   # once
     assert db.execute("SELECT status FROM deliveries").fetchall() == [("SENT",)]
+    assert db.execute("SELECT status, message_id FROM first6_deliveries WHERE ticker='KX-A'").fetchone() == ("SENT", 101)
     late = OPEN + timedelta(minutes=15)
     db.execute("INSERT INTO first6 VALUES ('KX-B', ?, ?, 0.7, 'UP', 'v0', 1.0)", (late.isoformat(), late.isoformat()))
     assert dual.first6_notify(db, send, {}, late + timedelta(seconds=200), log=lambda x: None) == 0   # stale

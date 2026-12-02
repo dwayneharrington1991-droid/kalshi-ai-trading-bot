@@ -260,6 +260,7 @@ def first6_notify(db, send, cfg, now, log=print, tz="America/Denver"):
             status, mid, err = deliver(lambda ch, c, t: send(ch, c, t, kind="PRED_FIRST6"), cfg, text, attempts=2)
         except PolicyBlocked as exc:
             status, mid, err = "POLICY_BLOCKED", None, str(exc)
+        db.execute("UPDATE first6_deliveries SET status=?, message_id=?, error=? WHERE ticker=?", (status, mid, err, ticker))
         db.execute("INSERT INTO first6_deliveries_log(ticker, at, status, message_id, error) VALUES (?,?,?,?,?)",
                    (ticker, datetime.now(timezone.utc).isoformat(), status, mid, err))
         db.execute("INSERT INTO deliveries(ticker, at, status, message_id, error) VALUES (?,?,?,?,?)",

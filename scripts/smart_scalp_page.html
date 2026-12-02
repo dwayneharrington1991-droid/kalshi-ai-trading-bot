@@ -33,6 +33,9 @@ details summary{cursor:pointer;color:var(--muted);font-size:13px;min-height:44px
 <div class="scroll"><table class="horizon-table"><thead><tr><th>Horizon</th><th>Call</th><th>UP contract</th><th>DOWN contract</th></tr></thead><tbody id="horizon-rows"></tbody></table></div>
 <div class="lbl horizon-meta">RISE and FALL are research forecasts for each contract’s executable bid. The Call column is the actionable decision.</div>
 </section>
+<section class="card" id="intelcard"><div class="lbl">MARKET INTELLIGENCE · live Coinbase / Kraken · walls are displayed resting orders; executed = aggressor trades</div><div class="scroll"><table id="intel"></table></div><div id="intelmeta" class="lbl">—</div></section>
+<section class="card" id="flipcard"><div class="lbl">FLIP MONITOR · final 120 s · shadow (no alerts)</div><div id="flip" class="horizon-meta">—</div></section>
+<details class="card"><summary class="lbl">NEW TELEGRAM FORMATS · synthetic preview (not sent, not signals)</summary><pre id="msgprev" style="white-space:pre-wrap"></pre></details>
 <div class="banner legacy-signal">PAPER / SHADOW MODE · no orders are placed · scalp Telegram notices are labelled PAPER / UNVALIDATED and are not trading instructions · no strategy is validated</div>
 <div id="stale" class="banner" style="color:#fff;background:#7f1d1d;border-color:#f85149" hidden>DATA NOT CURRENT — do not act on any recommendation until the feed recovers</div>
 <div id="health" class="lbl">checking…</div><div id="valid" class="banner research-card" style="color:#91a5be;border-color:#263448;background:#0b1420"></div>
@@ -138,6 +141,25 @@ function renderLive(){
 }
 const horizons=[120,180,240,300];
 let horizonView=null,horizonRows=null;
+function fmtNum(x,d){return x==null?'—':Number(x).toFixed(d)}
+function renderIntel(mi){
+  const rows=[['Venue','Status','Mid','Bid wall (BTC @ $)','Ask wall (BTC @ $)','Executed 60 s buy/sell','One-sided 60 s','One-sided 5 min']];
+  for(const [k,v] of Object.entries(mi.venues||{})){
+    const w=x=>x?fmtNum(x.size_btc,2)+' @ '+fmtNum(x.price,0):'—';const e=v.executed||{};const m=e['60s']||{},f=e['300s']||{};
+    rows.push([k,v.status||'—',fmtNum(v.mid,0),w(v.bid_wall),w(v.ask_wall),fmtNum(m.buy_btc,2)+' / '+fmtNum(m.sell_btc,2),
+      m.one_sided==null?'—':Math.round(100*m.one_sided)+'%',f.one_sided==null?'—':Math.round(100*f.one_sided)+'%']);}
+  const escH=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  $('intel').innerHTML=rows.map((r,i)=>'<tr>'+r.map(c=>(i?'<td>':'<th>')+escH(c)+(i?'</td>':'</th>')).join('')+'</tr>').join('');
+  $('intelmeta').textContent=mi.status?('Snapshot '+mi.status+(mi.snapshot_age_s!=null?' · '+mi.snapshot_age_s+' s old':'')+' · one-sided = (buy − sell) / (buy + sell) of executed BTC'):'—';
+}
+function renderFlip(f){
+  const el=$('flip');
+  if(!f){el.textContent='No live market.';return}
+  if(!f.active){el.textContent='Monitoring starts in the final 120 s ('+f.seconds_left+' s left).';return}
+  if(f.status!=='SHADOW'){el.textContent=f.seconds_left+' s left · '+f.status;return}
+  el.textContent=f.seconds_left+' s left · leader '+f.leader+' · trailing '+f.trailing+' ask '+Math.round(100*f.trailing_ask)+'¢ × '+fmtNum(f.trailing_ask_size,0)
+    +' · Kalshi-implied flip '+Math.round(100*f.kalshi_implied_flip)+'% (market price, not an AI forecast)';
+}
 function renderHorizons(){
   const t=now()/1000;
   const h=horizonView;
@@ -225,6 +247,8 @@ document.body.classList.toggle('live-mode',!!liveView);
 $('livecard').hidden=!liveView;
 sig=liveView?null:s.active_signal||null;
 horizonView=s.scalp_horizons||null;
+renderIntel(s.market_intel||{});renderFlip(s.flip_monitor);
+$('msgprev').textContent=(s.message_previews||[]).join('\n\n');
 const scores=s.scalp_horizon_scores||{};
 $('horizon-scores').innerHTML='<tr><th>Horizon</th><th>Correct</th><th>Wrong</th><th>WAIT</th><th>FLAT</th><th>Unverifiable</th><th>Accuracy</th><th>Coverage</th><th>N</th></tr>'
   +horizons.map(h=>{const v=scores[h]||{};const col=[v.correct,v.wrong,v.wait,v.flat,v.invalid,v.accuracy==null?'—':Math.round(100*v.accuracy)+'%',v.coverage==null?'—':Math.round(100*v.coverage)+'%',v.eligible];

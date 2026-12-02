@@ -305,6 +305,42 @@ def real_position(v):
     return f"{head}\n{when}{est} · {held} · {mk} · {tail}"
 
 
+# --- Sledgehammer 1 message formats. Built and tested, but NOT in KIND_PRIORITY, so the outbox cannot deliver
+# them; they become routable only after prospective validation and owner approval.
+def _pct(p):
+    return "—" if p is None else f"{round(p * 100)}¢"
+
+
+def buy_signal(side, at_ts, entry, target, exit_lo, exit_hi, window_lo_s, window_hi_s, target_hit_p):
+    return (f"🟢 BUY SIGNAL — {side}\nTime: {local_time(at_ts)}\nEntry: {_pct(entry)}\nPredicted target: {_pct(target)}\n"
+            f"Exit zone: {_pct(exit_lo)}–{_pct(exit_hi)}\nSell window: {window_lo_s // 60}–{window_hi_s // 60} min\n"
+            f"Target-hit confidence: {round(target_hit_p * 100)}% (calibrated)")
+
+
+def sell_signal(side, at_ts, entry, exit_px, reason):
+    return (f"🔴 SELL SIGNAL — {side}\nTime: {local_time(at_ts)}\nEntry: {_pct(entry)}\nExit: {_pct(exit_px)}\n"
+            f"Reason: {reason}")
+
+
+def flip_warning(from_side, to_side, entry, target, seconds_left, flip_p):
+    return (f"🚨 FLIP WARNING!\nPotential flip: {from_side} → {to_side}\nEntry: {_pct(entry)}\nPredicted target: {_pct(target)}\n"
+            f"Time remaining: {int(seconds_left)} s\nFlip confidence: {round(flip_p * 100)}% (calibrated settlement-flip)")
+
+
+def flip_cancelled(reason="reversal forecast no longer supported"):
+    return f"⚠️ FLIP WARNING CANCELLED\nReason: {reason}"
+
+
+def synthetic_previews(at_ts):
+    """Dashboard-only previews of the new formats with made-up numbers, clearly labelled. Never queued or sent."""
+    tag = "SYNTHETIC PREVIEW — NOT A SIGNAL"
+    return [f"[{tag}]\n" + m for m in (
+        buy_signal("DOWN", at_ts, 0.42, 0.58, 0.55, 0.60, 120, 300, 0.60),
+        sell_signal("DOWN", at_ts, 0.42, 0.58, "Target reached"),
+        flip_warning("UP", "DOWN", 0.06, 0.40, 75, 0.20),
+        flip_cancelled())]
+
+
 def real_closing(v, left, at_ts):
     """⏱️ MARKET CLOSING SOON for a confirmed position; price and net only from a fresh full-size bid."""
     priced = v.get("bid") is not None and v.get("net_est") is not None and v.get("state") not in ("NO BID", "DATA STALE")

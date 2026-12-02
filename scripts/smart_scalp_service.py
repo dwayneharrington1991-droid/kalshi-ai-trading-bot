@@ -1444,6 +1444,67 @@ def tp_metrics(ledger):
     return res
 
 
+ORDERBOOK_LATEST = HOME.parent / "orderbook_latest.json"   # written every second by the read-only collector
+FLIP_MONITOR_S = 120.0
+
+
+def market_intel(now, path=None):
+    """Engine B live view from the collector's per-second snapshot: walls (displayed resting size) are kept apart
+    from executed aggressor volume. Read-only, ~10 KB per second; UNAVAILABLE rather than guessed."""
+    try:
+        snap = json.loads(Path(path or ORDERBOOK_LATEST).read_text())
+        age = now - float(snap["generated_at"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return {"status": "UNAVAILABLE", "venues": {}}
+    venues = {}
+    for key, v in (snap.get("venues") or {}).items():
+        if not isinstance(v, dict):
+            continue
+        walls = [w for w in (v.get("walls") or []) if isinstance(w, dict)]
+        def biggest(side):
+            w = max((w for w in walls if w.get("side") == side), key=lambda w: w.get("size_btc") or 0, default=None)
+            return None if w is None else {"size_btc": w.get("size_btc"), "price": w.get("price")}
+        flow = {}
+        for win in ("60s", "300s"):
+            x = (v.get("trades") or {}).get(win) or {}
+            b, s = x.get("buy_btc"), x.get("sell_btc")
+            ok = isinstance(b, (int, float)) and isinstance(s, (int, float)) and b + s > 0
+            flow[win] = {"buy_btc": b, "sell_btc": s, "covered_s": x.get("covered_s"),
+                         "one_sided": round((b - s) / (b + s), 4) if ok else None}
+        venues[key] = {"status": v.get("status"), "age_s": v.get("age_s"), "mid": v.get("mid"),
+                       "best_bid": v.get("best_bid"), "best_ask": v.get("best_ask"),
+                       "bid_wall": biggest("bid"), "ask_wall": biggest("ask"), "cvd_btc": v.get("cvd_btc"),
+                       "executed": flow}
+    fresh = 0 <= age <= 5 and all(x.get("status") == "LIVE" for x in venues.values()) and bool(venues)
+    return {"status": "LIVE" if fresh else "STALE", "snapshot_age_s": round(age, 2), "venues": venues}
+
+
+def flip_monitor(engine, now):
+    """Engine K shadow view for the final 120 s: trailing contract, its executable ask and size, and the
+    Kalshi-implied flip probability (trailing mid; a market price, NOT an AI forecast). No alerts are sent:
+    FLIP1-K found Kalshi's own price better calibrated than the FLIP-G research model."""
+    m = engine.market
+    if m is None or not engine.rows or now >= m["closes"]:
+        return None
+    left = m["closes"] - now
+    if left > FLIP_MONITOR_S:
+        return {"active": False, "seconds_left": int(left)}
+    t = now - m["opens"]
+    if not engine.usable_quote(t):
+        return {"active": True, "seconds_left": int(left), "status": "DATA STALE"}
+    r = engine.rows[-1]
+    ub, ua, db, da = r["ub"], r["ua"], r["db"], r["da"]
+    if None in (ub, ua, db, da):
+        return {"active": True, "seconds_left": int(left), "status": "NO TWO-SIDED QUOTE"}
+    up_mid, down_mid = (ub + ua) / 2, (db + da) / 2
+    trailing = "UP" if up_mid < down_mid else "DOWN"
+    ask, size = (ua, r["uas"]) if trailing == "UP" else (da, r["das"])
+    return {"active": True, "seconds_left": int(left), "status": "SHADOW", "leader": "DOWN" if trailing == "UP" else "UP",
+            "trailing": trailing, "trailing_ask": ask, "trailing_ask_size": size,
+            "kalshi_implied_flip": round(up_mid if trailing == "UP" else down_mid, 4),
+            "label": "Kalshi-implied flip probability (market price, not an AI forecast); shadow only"}
+
+
 def performance(ledger):
     with ledger.lock:
         rows = ledger.db.execute("SELECT kind, book, net, detail, ticker FROM events WHERE kind IN "
@@ -1879,6 +1940,9 @@ def main():
                 "telegram": tg, "notices": recent, "active_signal": engine.active_signal,
                 "scalp_horizons": engine.horizon_view if view and alive and active_market else None,
                 "scalp_horizon_scores": engine.horizon_scores,
+                "market_intel": market_intel(ts),
+                "flip_monitor": flip_monitor(engine, ts),
+                "message_previews": notify.synthetic_previews(ts),
                 "live_signals": {
                     "enabled": engine.live_enabled, "experimental": True,
                     "ticker": active_market["ticker"] if active_market else None,

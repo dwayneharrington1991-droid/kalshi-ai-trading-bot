@@ -32,6 +32,11 @@ file used all of Dec 2 (overlap with XEX-TOX) and are superseded by the re-run w
 - Dashboard: collapsed SLEDGEHAMMER 1 RESEARCH section (MASTER + A-K, research scoreboard). API 0.18 s.
 - Shadow scanners feeding TESTING BUY are NOT profitable so far (pressure 120 scored, 44% profitable, -$7.17).
 
+## 2026-12-02 21:11Z — 8770 `b291267` installed (fix + owner formats), 90 s installer soak + 90 s watch passed
+- 0 restarts, 0 errors, research panel 12 rows, scanners SCANNING (passed through DATA STALE at start-up), API
+  0.02-0.22 s, 3.8% CPU / 123 MB. Telegram: FINAL 5 MIN three lines; TESTING BUY/SELL (SELL only after a
+  delivered BUY). FIRST 6 MIN Telegram format = 8768 production minute-6 message: unchanged, awaiting owner decision.
+
 ## 2026-12-02 20:46Z — INCIDENT: 8770 crash after installing `2162fa4`; rolled back to `cfbf1e5` at 20:47:44
 - Cause: research panel concatenated scanner 'open' fields; a DATA STALE view holds a count (int) -> TypeError out
   of the main loop; systemd restarted 8770 once (~16 s down). Same code in `9449de7` (no crash in its 30 min).

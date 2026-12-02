@@ -36,7 +36,8 @@ import research_scalp as sc  # noqa: E402
 import scalp_alert_preview as preview  # noqa: E402
 from scalp_live import LiveScalp  # noqa: E402
 from scalp_horizons import HorizonJournal, scoreboard as horizon_scoreboard  # noqa: E402
-from scalp_opportunity import ToxScanner  # noqa: E402
+from scalp_opportunity import ToxScanner, ChartScanner  # noqa: E402
+from scalp_chart2 import CoinbaseHistory  # noqa: E402
 import scalp_notify as notify  # noqa: E402
 from scalp_account import market_close_ts  # noqa: E402
 
@@ -285,6 +286,13 @@ class Engine:
         except sqlite3.Error:
             pass
         self.tox_summary, self.tox_summary_at = {}, 0.0
+        self.chart = ChartScanner(ledger)    # SHADOW scanner for the frozen XEX-CHART2 (Engine A)
+        try:
+            self.chart.restore()
+        except sqlite3.Error:
+            pass
+        self.chart_summary, self.chart_summary_at = {}, 0.0
+        self.cb_history = None               # per-second Coinbase rows for CHART2 (created in main())
         self.horizon_view = None
         self.horizon_scores = None
         self.horizon_scored_at = None
@@ -352,6 +360,7 @@ class Engine:
         self.market, self.rows, self.times = m, [], []
         self.live_scalp.new_market(m, ts)
         self.tox.new_market(m["ticker"])
+        self.chart.new_market(m["ticker"])
         with self.ledger.lock:
             prior = self.ledger.db.execute("SELECT forecast FROM final5 WHERE ticker=?", (m["ticker"],)).fetchone()
         self.live_final5 = prior[0] if prior else None
@@ -1642,6 +1651,22 @@ def performance(ledger):
             "excluded_for_data_defects": sorted(f"{b} {t}" for b, t in excluded)}
 
 
+def kalshi_mom120(engine, ts):
+    """Per contract: executable bid change over the last 120 s in cents (as research_xex k_mom120)."""
+    m = engine.market
+    if m is None or not engine.rows:
+        return {}
+    t = ts - m["opens"]
+    i, j = sc.last_at_or_before(engine.times, t), sc.last_at_or_before(engine.times, t - 120)
+    out = {}
+    for side in ("UP", "DOWN"):
+        bk = sc.SIDES[side][2]
+        b = engine.rows[i][bk] if i >= 0 else None
+        pb = engine.rows[j][bk] if j >= 0 else None
+        out[side] = None if b is None or pb is None else (b - pb) * 100
+    return out
+
+
 class ReadOnlyLedger:
     """Separate read-only connection for heavy reporting queries (never holds the writer's lock)."""
 
@@ -1924,6 +1949,7 @@ def main():
                scalp2p_model_sha256=engine.tp_sha,
                version=STRATEGY_VERSION, execution_version=EXECUTION_VERSION, strategies=STRATEGIES)
     next_disc, next_slow, ref_cache = 0.0, 0.0, (None, None)
+    engine.cb_history = CoinbaseHistory()
     threading.Thread(target=slow_worker, args=(engine, ledger, HOME / "horizons.sqlite3"), name="slow-work",
                      daemon=True).start()
     while True:
@@ -1974,6 +2000,17 @@ def main():
                 mkt = engine.market
                 fresh = bool(mkt and engine.rows and engine.usable_quote(ts - mkt["opens"]))
                 engine.tox.step(ts, mkt, engine.rows[-1] if engine.rows else None, fresh, intel)
+                if engine.cb_history is not None:
+                    try:
+                        engine.cb_history.refresh(ts)
+                    except sqlite3.Error:
+                        engine.cb_history.db = None
+                    ctx = {"books": engine.cb_history.books, "now": ts, "k_mom120": kalshi_mom120(engine, ts)}
+                    engine.chart.step(ts, mkt, engine.rows[-1] if engine.rows else None, fresh, intel, ctx)
+                    if ts - engine.chart_summary_at >= 30 or not engine.chart_summary:
+                        engine.chart_summary, engine.chart_summary_at = engine.chart.summary(), ts
+                    else:
+                        engine.chart_summary = dict(engine.chart_summary, **engine.chart.view_cache)
                 if ts - engine.tox_summary_at >= 30 or not engine.tox_summary:
                     engine.tox_summary, engine.tox_summary_at = engine.tox.summary(), ts
                 else:
@@ -2001,6 +2038,7 @@ def main():
                 "scalp_horizon_scores": engine.horizon_scores,
                 "market_intel": intel,
                 "opportunity_scanner": engine.tox_summary,
+                "opportunity_scanner_chart2": engine.chart_summary,
                 "flip_monitor": flip_monitor(engine, ts),
                 "message_previews": notify.synthetic_previews(ts),
                 "live_signals": {

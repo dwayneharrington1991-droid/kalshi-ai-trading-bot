@@ -71,3 +71,65 @@ def test_stale_data_blocks_signals_and_restart_reopens_pending_entries(tmp_path)
     assert len(s2.open) == 1 and s2.open[0]["side"] == "UP"
     summary = s2.summary()
     assert summary["signals"] == 1 and "not validated" in summary["label"]
+
+
+def _books(n=600, t0=1000.0):
+    import math as _m
+    import scalp_chart2 as c2
+    b = {("coinbase", k): c2.Series() for k in ("mid", "buy_1s", "sell_1s", "cvd")}
+    cvd = 0.0
+    for i in range(n):
+        t = t0 + i
+        mid = 60000 + 30 * _m.sin(i / 37) + 0.05 * i
+        buy, sell = 0.5 + 0.4 * _m.sin(i / 11) ** 2, 0.4 + 0.3 * _m.cos(i / 13) ** 2
+        cvd += buy - sell
+        for k, v in (("mid", mid), ("buy_1s", buy), ("sell_1s", sell), ("cvd", cvd)):
+            b[("coinbase", k)].t.append(t)
+            b[("coinbase", k)].v.append(v)
+    return b
+
+
+def test_live_chart2_features_equal_the_research_code():
+    import pytest
+    pytest.importorskip("numpy")
+    import research_xex as rx
+    import scalp_chart2 as c2
+    books = _books()
+    for T, sg, opens, mom in ((1550.0, 1, 1100.0, 3.0), (1599.0, -1, 1300.0, -12.0), (1450.0, 1, 1449.0, None)):
+        live = c2.chart2(books, T, sg, opens, mom)
+        ref = rx.extra_features(T, sg, books, opens=opens, k_mom120=mom)
+        assert {k: live[k] for k in c2.FEATURES} == {k: ref[k] for k in c2.FEATURES}
+
+
+def test_chart_scanner_pinned_floor_and_machinery(tmp_path, monkeypatch):
+    assert so.load_model(ROOT / "research_artifacts/hznp/xex_chart2_model.json", so.CHART2_SHA)["features"][0] == "a_vwap_dev"
+    model = so.load_model(ROOT / "research_artifacts/hznp/xex_chart2_model.json", so.CHART2_SHA)
+    s = so.ChartScanner(ss.Ledger(tmp_path / "l.sqlite3"), model)
+    s.new_market(MKT["ticker"])
+    books = _books(n=900, t0=OPEN + 100 - 899)                 # newest Coinbase row at the decision time
+    ctx = {"books": books, "now": OPEN + 100, "k_mom120": {"UP": 1.0, "DOWN": -1.0}}
+    probs = iter([0.69, 0.10, 0.71, 0.10])                    # UP below the floor once, then at/above it
+    monkeypatch.setattr(s, "probability", lambda side, ts, market, intel, c: next(probs))
+    s.step(OPEN + 100, MKT, row(.40), True, None, ctx)
+    s.step(OPEN + 102, MKT, row(.40), True, None, dict(ctx, now=OPEN + 102))
+    sig = kinds(s, "SHADOW_CHART2_SIGNAL")
+    assert sig == [("UP", .42, None)] and s.view_cache["call_above"] == 0.70
+    stale = dict(ctx, now=OPEN + 900)                          # Coinbase rows too old -> no signal
+    s.step(OPEN + 200, MKT, row(.40), True, None, stale)
+    assert s.view_cache["status"] == "DATA STALE"
+
+
+def test_coinbase_history_reads_incrementally_and_stays_bounded(tmp_path):
+    import sqlite3
+    import scalp_chart2 as c2
+    db = tmp_path / "ob.sqlite3"
+    con = sqlite3.connect(db)
+    con.execute("CREATE TABLE book_seconds(ts REAL, venue TEXT, status TEXT, mid REAL, buy_1s REAL, sell_1s REAL, cvd REAL)")
+    con.executemany("INSERT INTO book_seconds VALUES (?,?,?,?,?,?,?)",
+                    [(1000.0 + i, v, "LIVE", 60000.0 + i, 0.1, 0.2, float(i)) for i in range(3000) for v in ("coinbase", "kraken")])
+    con.commit()
+    h = c2.CoinbaseHistory(db)
+    assert h.refresh(4000.0) == 1799                           # rows in (now - 30 min, now], Coinbase only
+    con.execute("INSERT INTO book_seconds VALUES (4000.0, 'coinbase', 'LIVE', 1, 0.1, 0.2, 1)")
+    con.commit()
+    assert h.refresh(4000.5) == 1 and len(h.books[("coinbase", "mid")].t) <= 1801

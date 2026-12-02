@@ -1,14 +1,15 @@
-"""Continuous opportunity scanner (SHADOW; research only, no alerts, no orders).
+"""Continuous opportunity scanners (SHADOW; research only, no alerts, no orders).
 
-Runs the frozen XEX-TOX model (research_artifacts/hznp/xex_tox_model.json, sha256 pinned) on both contracts on
-every engine step for the whole market. Each qualifying opportunity is recorded in the append-only ledger as a
-hypothetical 1-contract entry at the executable ask at decision time; it is closed at the first executable bid at
-decision + 5 s + 300 s (both fees). Scanning never stops after a signal or an exit: per side a 60 s cooldown and at
-most 3 open shadow entries prevent duplicates, and new independent opportunities are taken for the rest of the
-market while enough time remains for the 5-minute horizon.
+Each scanner runs a frozen, sha256-pinned model on BOTH contracts on every engine step for the whole market and
+records each qualifying opportunity in the append-only ledger as a hypothetical 1-contract entry at the executable
+ask at decision time, closed at the first executable bid at decision + 5 s + 300 s (both fees). Scanning never stops
+after a signal or an exit: per side a 60 s cooldown and at most 3 open entries prevent duplicates, and new
+independent opportunities are taken for the rest of the market while enough time remains for the 5-minute horizon.
 
-Live features use the collector's rolling 60 s / 300 s executed-volume windows, a close but not byte-identical
-equivalent of the per-second rows the frozen offline test uses; the offline prospective test stays authoritative.
+  ToxScanner     frozen XEX-TOX (one-sided executed volume), live inputs = collector 60 s / 300 s windows
+  ChartScanner   frozen XEX-CHART2 (Engine A chart features), live inputs = per-second Coinbase rows (identical code)
+
+The offline frozen prospective tests stay authoritative; these live shadows only demonstrate the pipeline.
 """
 import hashlib
 import json
@@ -17,8 +18,11 @@ from pathlib import Path
 
 import research_scalp as sc
 
-MODEL_PATH = Path(__file__).resolve().parent / "xex_tox_model.json"
+HERE = Path(__file__).resolve().parent
+MODEL_PATH = HERE / "xex_tox_model.json"
 MODEL_SHA = "02df9a18552e58034861bd98f2f6b1a927bc04f41f16fc872ddb1e5e330630fd"   # of the LF-normalized file
+CHART2_PATH = HERE / "xex_chart2_model.json"
+CHART2_SHA = "22f6b5a2ad74986f5f093402a5fe9da7c653df255bf9e9f3c203df82a7a88038"
 BOOK = "XEX_TOX_SHADOW"
 HORIZON_S, DELAY_S = 300.0, 5.0
 COOLDOWN_S, MAX_OPEN = 60.0, 3
@@ -27,13 +31,13 @@ WINDOWS = {"cb_vpin300": ("coinbase", "300s", 300), "kr_vpin300": ("kraken", "30
            "cb_vpin60": ("coinbase", "60s", 60), "kr_vpin60": ("kraken", "60s", 60)}
 
 
-def load_model(path=MODEL_PATH):
+def load_model(path=MODEL_PATH, sha=MODEL_SHA):
     try:
         raw = Path(path).read_bytes()
     except OSError:
         return None
     raw = raw.replace(b"\r\n", b"\n")       # same digest on Windows (CRLF checkout) and Linux (LF)
-    if hashlib.sha256(raw).hexdigest() != MODEL_SHA:
+    if hashlib.sha256(raw).hexdigest() != sha:
         return None
     return json.loads(raw)
 
@@ -64,10 +68,31 @@ def predict(model, feats):
 
 
 class ToxScanner:
+    BOOK, KIND_SIGNAL, KIND_EXIT = BOOK, "SHADOW_TOX_SIGNAL", "SHADOW_TOX_EXIT"
+    MODEL_SHA = MODEL_SHA
+    LABEL = "SHADOW · frozen XEX-TOX · not validated · no alerts"
+
     def __init__(self, ledger, model=None):
-        self.ledger, self.model = ledger, model if model is not None else load_model()
+        self.ledger, self.model = ledger, model if model is not None else self.load()
         self.ticker, self.open, self.last_signal, self.recent, self.view_cache = None, [], {}, [], {}
 
+    def load(self):
+        return load_model()
+
+    # --- model-specific hooks
+    def data_ok(self, intel, ctx):
+        return (intel or {}).get("status") == "LIVE"
+
+    def probability(self, side, ts, market, intel, ctx):
+        return predict(self.model, features(intel, side))
+
+    def qualifies(self, p):
+        return p > 0.5 + self.model["call_threshold"]
+
+    def call_floor(self):
+        return round(0.5 + self.model["call_threshold"], 4)
+
+    # --- shared machinery
     def new_market(self, ticker):
         self.ticker, self.last_signal = ticker, {}
 
@@ -75,9 +100,9 @@ class ToxScanner:
         """Reopen shadow entries that a restart interrupted (signal without exit), from the ledger."""
         with self.ledger.lock:
             sig = self.ledger.db.execute("SELECT id, ts, ticker, side, price, detail FROM events WHERE book=? AND "
-                                         "kind='SHADOW_TOX_SIGNAL'", (BOOK,)).fetchall()
+                                         "kind=?", (self.BOOK, self.KIND_SIGNAL)).fetchall()
             done = {json.loads(d or "{}").get("signal_id") for (d,) in self.ledger.db.execute(
-                "SELECT detail FROM events WHERE book=? AND kind='SHADOW_TOX_EXIT'", (BOOK,))}
+                "SELECT detail FROM events WHERE book=? AND kind=?", (self.BOOK, self.KIND_EXIT))}
         self.open = [{"id": i, "ts": ts, "ticker": tk, "side": sd, "entry": px,
                       "exit_at": json.loads(d or "{}").get("exit_at", ts + DELAY_S + HORIZON_S)}
                      for i, ts, tk, sd, px, d in sig if i not in done]
@@ -91,12 +116,12 @@ class ToxScanner:
             reason = "horizon exit at executable bid"
         else:
             bid, net, reason = None, None, "no fresh executable bid at the horizon (unscored)"
-        self.ledger.add(ts, "SHADOW_TOX_EXIT", BOOK, pos["ticker"], pos["side"], 1, bid, net=net,
+        self.ledger.add(ts, self.KIND_EXIT, self.BOOK, pos["ticker"], pos["side"], 1, bid, net=net,
                         signal_id=pos["id"], reason=reason)
         self.recent = (self.recent + [{"side": pos["side"], "entry": pos["entry"], "exit": bid, "net": net,
                                        "closed_at": ts}])[-10:]
 
-    def step(self, ts, market, row, quote_fresh, intel):
+    def step(self, ts, market, row, quote_fresh, intel, ctx=None):
         if self.model is None:
             self.view_cache = {"status": "MODEL UNAVAILABLE"}
             return
@@ -106,17 +131,16 @@ class ToxScanner:
         if market is None or row is None or ts >= market["closes"]:
             self.view_cache = {"status": "NO MARKET"}
             return
-        if not quote_fresh or (intel or {}).get("status") != "LIVE":
+        if not quote_fresh or not self.data_ok(intel, ctx):
             self.view_cache = {"status": "DATA STALE", "open": len(self.open)}
             return
         left = market["closes"] - ts
-        thr = self.model["call_threshold"]
         probs = {}
         for side in SIDES:
-            p = predict(self.model, features(intel, side))
+            p = self.probability(side, ts, market, intel, ctx)
             probs[side] = round(p, 4)
             ask, asz = row[sc.SIDES[side][0]], row[sc.SIDES[side][1]]
-            if not (p > 0.5 + thr and left >= HORIZON_S + DELAY_S + 10):
+            if not (self.qualifies(p) and left >= HORIZON_S + DELAY_S + 10):
                 continue
             if ask is None or asz is None or asz < 1 or not 0 < ask < 1:
                 continue
@@ -124,26 +148,53 @@ class ToxScanner:
                 continue
             if sum(1 for o in self.open if o["side"] == side and o["ticker"] == market["ticker"]) >= MAX_OPEN:
                 continue
-            sid = self.ledger.add(ts, "SHADOW_TOX_SIGNAL", BOOK, market["ticker"], side, 1, ask, p_rise=round(p, 4),
-                                  threshold=thr, exit_at=ts + DELAY_S + HORIZON_S, model_sha=MODEL_SHA,
-                                  label="shadow; decision ask; not validated")
+            sid = self.ledger.add(ts, self.KIND_SIGNAL, self.BOOK, market["ticker"], side, 1, ask, p_rise=round(p, 4),
+                                  call_floor=self.call_floor(), exit_at=ts + DELAY_S + HORIZON_S,
+                                  model_sha=self.MODEL_SHA, label="shadow; decision ask; not validated")
             self.last_signal[side] = ts
             self.open.append({"id": sid, "ts": ts, "ticker": market["ticker"], "side": side, "entry": ask,
                               "exit_at": ts + DELAY_S + HORIZON_S})
-        self.view_cache = {"status": "SCANNING", "p_bid_rise": probs, "call_above": round(0.5 + thr, 4),
+        self.view_cache = {"status": "SCANNING", "p_bid_rise": probs, "call_above": self.call_floor(),
                            "seconds_left": int(left), "open": [{"side": o["side"], "entry": o["entry"],
                                                                 "exits_in_s": int(o["exit_at"] - ts)} for o in self.open],
                            "recent": self.recent}
 
     def summary(self):
         with self.ledger.lock:
-            n_sig = self.ledger.db.execute("SELECT COUNT(*) FROM events WHERE book=? AND kind='SHADOW_TOX_SIGNAL'",
-                                           (BOOK,)).fetchone()[0]
-            rows = self.ledger.db.execute("SELECT net FROM events WHERE book=? AND kind='SHADOW_TOX_EXIT'",
-                                          (BOOK,)).fetchall()
+            n_sig = self.ledger.db.execute("SELECT COUNT(*) FROM events WHERE book=? AND kind=?",
+                                           (self.BOOK, self.KIND_SIGNAL)).fetchone()[0]
+            rows = self.ledger.db.execute("SELECT net FROM events WHERE book=? AND kind=?",
+                                          (self.BOOK, self.KIND_EXIT)).fetchall()
         nets = [r[0] for r in rows if r[0] is not None]
         return dict(self.view_cache, signals=n_sig, closed=len(rows), scored=len(nets),
                     net_total=round(sum(nets), 2) if nets else 0.0,
                     net_per_scored=round(sum(nets) / len(nets), 4) if nets else None,
-                    wins=sum(1 for v in nets if v > 0),
-                    label="SHADOW · frozen XEX-TOX · not validated · no alerts")
+                    wins=sum(1 for v in nets if v > 0), label=self.LABEL)
+
+
+class ChartScanner(ToxScanner):
+    """Frozen XEX-CHART2 (Engine A): BUY when P(bid rises within 300 s) >= 0.70."""
+    BOOK, KIND_SIGNAL, KIND_EXIT = "XEX_CHART2_SHADOW", "SHADOW_CHART2_SIGNAL", "SHADOW_CHART2_EXIT"
+    MODEL_SHA = CHART2_SHA
+    LABEL = "SHADOW · frozen XEX-CHART2 (chart features) · not validated · no alerts"
+    FLOOR = 0.70
+
+    def load(self):
+        return load_model(CHART2_PATH, CHART2_SHA)
+
+    def data_ok(self, intel, ctx):
+        books = (ctx or {}).get("books") or {}
+        mid = books.get(("coinbase", "mid"))
+        return bool(mid and mid.t and ctx.get("now") is not None and 0 <= ctx["now"] - mid.t[-1] <= 5)
+
+    def probability(self, side, ts, market, intel, ctx):
+        import scalp_chart2
+        sg = 1 if side == "UP" else -1
+        feats = scalp_chart2.chart2(ctx["books"], ts, sg, market["opens"], (ctx.get("k_mom120") or {}).get(side))
+        return predict(self.model, feats)
+
+    def qualifies(self, p):
+        return p >= self.FLOOR
+
+    def call_floor(self):
+        return self.FLOOR

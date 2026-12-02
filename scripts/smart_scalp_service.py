@@ -38,6 +38,7 @@ from scalp_live import LiveScalp  # noqa: E402
 from scalp_horizons import HorizonJournal, scoreboard as horizon_scoreboard  # noqa: E402
 from scalp_opportunity import ToxScanner, ChartScanner  # noqa: E402
 from scalp_chart2 import CoinbaseHistory  # noqa: E402
+from scalp_master import MasterShadow  # noqa: E402
 import scalp_notify as notify  # noqa: E402
 from scalp_account import market_close_ts  # noqa: E402
 
@@ -293,6 +294,7 @@ class Engine:
             pass
         self.chart_summary, self.chart_summary_at = {}, 0.0
         self.cb_history = None               # per-second Coinbase rows for CHART2 (created in main())
+        self.master = None                   # SHADOW master decision recorder (created in main())
         self.horizon_view = None
         self.horizon_scores = None
         self.horizon_scored_at = None
@@ -1950,6 +1952,7 @@ def main():
                version=STRATEGY_VERSION, execution_version=EXECUTION_VERSION, strategies=STRATEGIES)
     next_disc, next_slow, ref_cache = 0.0, 0.0, (None, None)
     engine.cb_history = CoinbaseHistory()
+    engine.master = MasterShadow()
     threading.Thread(target=slow_worker, args=(engine, ledger, HOME / "horizons.sqlite3"), name="slow-work",
                      daemon=True).start()
     while True:
@@ -2018,6 +2021,12 @@ def main():
             except Exception as exc:  # noqa: BLE001 - the shadow scanner never disturbs the paper service
                 engine.errors = (engine.errors + [f"{iso(ts)} opportunity scanner {type(exc).__name__}"])[-5:]
             try:
+                if engine.master is not None and engine.master.due(ts, engine.market):
+                    engine.master.record(ts, engine.market, engine.rows[-1] if engine.rows else None,
+                                         engine.tox.view_cache, engine.chart.view_cache, kalshi_mom120(engine, ts), intel)
+            except Exception as exc:  # noqa: BLE001 - shadow recorder never disturbs the paper service
+                engine.errors = (engine.errors + [f"{iso(ts)} master shadow {type(exc).__name__}"])[-5:]
+            try:
                 tg = json.loads((HOME / "scalp_telegram_status.json").read_text())
             except (OSError, ValueError):
                 tg = {"enabled": False, "note": "sender not running"}
@@ -2039,6 +2048,7 @@ def main():
                 "market_intel": intel,
                 "opportunity_scanner": engine.tox_summary,
                 "opportunity_scanner_chart2": engine.chart_summary,
+                "master_shadow": engine.master.summary() if engine.master is not None else None,
                 "flip_monitor": flip_monitor(engine, ts),
                 "message_previews": notify.synthetic_previews(ts),
                 "live_signals": {

@@ -531,6 +531,15 @@ def evaluate(records, train_end=epoch(CALIBRATION_START), calibration_end=epoch(
     return result
 
 
+def _jsonable(x):
+    """JSON needs string keys: tuple keys (e.g. (horizon, delay)) become 'h|d'."""
+    if isinstance(x, dict):
+        return {("|".join(map(str, k)) if isinstance(k, tuple) else k): _jsonable(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [_jsonable(v) for v in x]
+    return x
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kalshi", nargs="+", required=True)
@@ -550,7 +559,7 @@ def main():
     report["target_net_cents"] = [int(target * 100) for target in TARGETS]
     report["protection"] = "No market opening at/after the XEX-TOX prospective start was read."
     with open(args.out, "x", encoding="utf-8") as handle:
-        json.dump(report, handle, indent=1, allow_nan=False)
+        json.dump(_jsonable(report), handle, indent=1, allow_nan=False)
         handle.write("\n")
     print(json.dumps({"status": report["status"], "n_train": report.get("n_train"),
                       "n_calibration": report.get("n_calibration"), "n_test": report.get("n_test"),

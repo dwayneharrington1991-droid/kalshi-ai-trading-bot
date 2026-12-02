@@ -28,6 +28,7 @@ import research_xex as rx  # noqa: E402
 from research_scalp3_tpx import markets  # noqa: E402
 
 BAR, BTC_CTX, HOR = 5.0, 512, 60
+VAL_END = "2026-12-02T03:30:00+00:00"
 HS = (120, 180, 240, 300)
 
 
@@ -77,7 +78,7 @@ def keys_and_contexts(a, books):
 
 def select(keys, split, n_train):
     tr = [i for i, k in enumerate(keys) if k[1] < split]
-    va = [i for i, k in enumerate(keys) if k[1] >= split]
+    va = [i for i, k in enumerate(keys) if split <= k[1] < VAL_END]      # protected windows never forecast
     random.Random(1).shuffle(tr)
     return sorted(tr[:n_train]) + va
 

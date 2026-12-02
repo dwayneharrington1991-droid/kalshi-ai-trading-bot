@@ -922,11 +922,11 @@ def test_final_five_minute_call_format():
     tk = "KXBTC15M-26DEC011915-15"                         # closes 19:15 ET = 00:15 UTC = 5:15 PM MST
     at = datetime(2026, 12, 2, 0, 10, 1, tzinfo=timezone.utc).timestamp()
     msg = sn.final5_call(tk, "DOWN", 0.93, at, {"n": 41, "correct": 38})
-    assert msg.splitlines() == ["5:10 PM — FINAL 5 MIN", "DOWN", "Confidence: 93%"]
+    assert msg.splitlines() == ["FINAL 5 MIN — 5:10 PM", "🔴 DOWN", "Confidence: 93%"]
     few = sn.final5_call(tk, "UP", 0.61, at, {"n": 7, "correct": 6})
-    assert few.splitlines()[1:] == ["UP", "Confidence: not calibrated"] and "61" not in few
+    assert few.splitlines()[1:] == ["🟢 UP", "Confidence: not calibrated"] and "61" not in few
     wait = sn.final5_call(tk, "WAIT", None, at)
-    assert wait.splitlines()[1:] == ["WAIT", "Confidence: none"]
+    assert wait.splitlines()[1:] == ["🟡 WAIT", "Confidence: none"]
     import telegram_policy as tp
     assert all(tp.check("PRED_FINAL5", m)[0] for m in (msg, few, wait))
 

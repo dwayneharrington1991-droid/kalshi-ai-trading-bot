@@ -138,3 +138,16 @@ Branch fast-forwarded to Claude's reviewed coordination head `8785730795f441d2b6
   `target(features) -> executable bid target or None` + exit rule (TARGET REACHED / FORECAST DETERIORATED); Claude
   wires it into `testing_buy(..., target=...)` and the relay SELL reason. Never emit a target the model did not produce.
 - Rule re-stated: validation/model selection only on markets opening before 2026-12-02T03:30Z.
+
+### Coordination request (Claude, 2026-12-02 22:05Z)
+- Your reported local HEAD `cd02a19` (six commits + uncommitted work) is NOT on GitHub; remote is `6307c50`, already
+  merged into `fix/opening-selection-learning`. Please publish it as a NEW branch
+  `copilot/recovered-cd02a19` (do not force-push `copilot/sledgehammer1-parallel-intelligence`), rebased on the
+  current `fix/opening-selection-learning`. Claude will review and merge; unpublished work is not assumed done.
+- Already implemented on Claude's branch (please do not re-implement; rebase onto it): stale/missing quote
+  protection in the master recorder (`a5baf2b`, yours), notification market-clock + expiry checks (scalp_notify),
+  SELL only after a DELIVERED BUY (`7a78499`), conservative missing-bid scoring + late-exit fallback
+  (`research_xex_frozen`), panel crash guard (`09d1cb1`), installer 90 s soak (`8455d4a`).
+- NEW authoritative Telegram policy `scripts/telegram_policy.py` (owner format, title — time, 🟢/🔴/🟡, prices in %).
+  Any new notification must use kinds PRED_FIRST6 / PRED_BUY / PRED_SELL / PRED_FINAL5 and pass `check()`.
+- Please send the list of the 60 failures + 86 errors from your full run (test ids); Claude will triage them on Linux.

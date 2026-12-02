@@ -213,9 +213,9 @@ def policy_send(raw):
 
 def _kind_of(text):
     head = (text or "").split("\n", 1)[0]
-    for key, kind in ((" — FIRST 6 MIN", "PRED_FIRST6"), (" — FINAL 5 MIN", "PRED_FINAL5"),
-                      (" — BUY SIGNAL", "PRED_BUY"), (" — SELL SIGNAL", "PRED_SELL")):
-        if head.endswith(key):
+    for key, kind in (("FIRST 6 MIN — ", "PRED_FIRST6"), ("FINAL 5 MIN — ", "PRED_FINAL5"),
+                      ("BUY SIGNAL — ", "PRED_BUY"), ("SELL SIGNAL — ", "PRED_SELL")):
+        if head.startswith(key):
             return kind
     if head.startswith("8768 WATCHDOG"):
         return "WATCHDOG"
@@ -250,8 +250,8 @@ def first6_notify(db, send, cfg, now, log=print, tz="America/Denver"):
                        (ticker, now.isoformat(), "STALE_NOT_SENT", None, f"{age:.0f} s after the open", None))
             continue
         conf = "none" if direction not in ("UP", "DOWN") else first6_confidence(db, p_up, version)
-        text = (f"{telegram_policy.hm(opened.astimezone(ZoneInfo(tz)))} — FIRST 6 MIN\n"
-                f"{direction if direction in ('UP', 'DOWN') else 'WAIT'}\nConfidence: {conf}")
+        text = (f"FIRST 6 MIN — {telegram_policy.hm(opened.astimezone(ZoneInfo(tz)))}\n"
+                f"{telegram_policy.DIRECTION[direction if direction in ('UP', 'DOWN') else 'WAIT']}\nConfidence: {conf}")
         if db.execute("INSERT OR IGNORE INTO first6_deliveries VALUES (?,?,?,?,?,?)",
                       (ticker, now.isoformat(), "SENDING", None, None, text)).rowcount != 1:
             continue                                 # claimed BEFORE sending: never delivered twice

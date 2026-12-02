@@ -1,11 +1,11 @@
 """THE authoritative Telegram notification policy (owner, 2026-12-02). Every sender must call check() before
 sending; anything that fails is NOT sent and is recorded as POLICY_BLOCKED.
 
-Exactly four prediction notifications, exactly three lines each:
+Exactly four prediction notifications, exactly three lines each (owner, 2026-12-02 22:00Z):
 
-    2:00 PM — FIRST 6 MIN        2:02 PM — BUY SIGNAL           2:05 PM — SELL SIGNAL        2:10 PM — FINAL 5 MIN
-    UP | DOWN | WAIT             BUY UP @ 30¢                   SELL UP @ 65¢                DOWN
-    Confidence: 85%              SELL @ 65¢ — NEXT 2–5 MIN      TARGET REACHED               Confidence: 92%
+    FIRST 6 MIN — 2:00 PM          BUY SIGNAL — 2:02 PM          SELL SIGNAL — 2:05 PM        FINAL 5 MIN — 2:10 PM
+    🟢 UP | 🔴 DOWN | 🟡 WAIT       BUY UP @ 30%                  SELL UP @ 65%                🔴 DOWN
+    Confidence: 85%                SELL @ 65% — NEXT 2–5 MIN     TARGET REACHED               Confidence: 92%
 
 Confidence is either a measured/calibrated percentage, 'not calibrated', or 'none' (WAIT). A BUY must carry a
 model-produced SELL target; a BUY without one is not allowed. Besides these, only genuine account facts and safety
@@ -20,14 +20,22 @@ PREDICTION_KINDS = {"PRED_FIRST6", "PRED_BUY", "PRED_SELL", "PRED_FINAL5"}
 ALLOWED_OTHER = {"REAL_FILL", "REAL_CLOSED", "ACCOUNT_SYNC", "REAL_RISK", "REAL_TIME", "REAL_STALE", "MANUAL_EXIT",
                  "MANUAL_RISK", "DATA_STALE", "FEED_FAILURE", "TEST", "WATCHDOG"}
 _T = r"(1[0-2]|[1-9]):[0-5]\d (AM|PM)"
-_P = r"\d{1,2}(\.\d{1,2})?¢"
+_P = r"\d{1,2}(\.\d)?%"
+_DIR = r"(🟢 UP|🔴 DOWN|🟡 WAIT)"
 FORMATS = {
-    "PRED_FIRST6": re.compile(rf"^{_T} — FIRST 6 MIN\n(UP|DOWN|WAIT)\nConfidence: (\d{{1,3}}%|not calibrated|none)$"),
-    "PRED_FINAL5": re.compile(rf"^{_T} — FINAL 5 MIN\n(UP|DOWN|WAIT)\nConfidence: (\d{{1,3}}%|not calibrated|none)$"),
-    "PRED_BUY": re.compile(rf"^{_T} — BUY SIGNAL\nBUY (UP|DOWN) @ {_P}\nSELL @ {_P} — NEXT 2–5 MIN$"),
-    "PRED_SELL": re.compile(rf"^{_T} — SELL SIGNAL\nSELL (UP|DOWN) @ ({_P}|unavailable)\n"
+    "PRED_FIRST6": re.compile(rf"^FIRST 6 MIN — {_T}\n{_DIR}\nConfidence: (\d{{1,3}}%|not calibrated|none)$"),
+    "PRED_FINAL5": re.compile(rf"^FINAL 5 MIN — {_T}\n{_DIR}\nConfidence: (\d{{1,3}}%|not calibrated|none)$"),
+    "PRED_BUY": re.compile(rf"^BUY SIGNAL — {_T}\nBUY (UP|DOWN) @ {_P}\nSELL @ {_P} — NEXT 2–5 MIN$"),
+    "PRED_SELL": re.compile(rf"^SELL SIGNAL — {_T}\nSELL (UP|DOWN) @ ({_P}|unavailable)\n"
                             r"(TARGET REACHED|FORECAST DETERIORATED|WINDOW ENDED)$"),
 }
+DIRECTION = {"UP": "🟢 UP", "DOWN": "🔴 DOWN", "WAIT": "🟡 WAIT"}
+
+
+def pct(p):
+    """Contract price as the owner's percent: 0.30 -> '30%', 0.305 -> '30.5%'."""
+    v = round(p * 100, 1)
+    return f"{int(v)}%" if v == int(v) else f"{v}%"
 
 
 def check(kind, text):
@@ -37,9 +45,9 @@ def check(kind, text):
             return False, f"{kind} text does not match the authorised three-line format"
         if kind in ("PRED_FIRST6", "PRED_FINAL5"):
             lines = text.split("\n")
-            if lines[1] == "WAIT" and lines[2] != "Confidence: none":
+            if lines[1] == DIRECTION["WAIT"] and lines[2] != "Confidence: none":
                 return False, "WAIT carries no confidence"
-            if lines[1] != "WAIT" and lines[2] == "Confidence: none":
+            if lines[1] != DIRECTION["WAIT"] and lines[2] == "Confidence: none":
                 return False, "a directional call needs a measured confidence or 'not calibrated'"
         return True, None
     if kind in ALLOWED_OTHER:

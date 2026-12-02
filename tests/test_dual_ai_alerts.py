@@ -80,9 +80,9 @@ def test_policy_send_wrapper_refuses_legacy_text_and_allows_the_four_formats():
     import pytest
     with pytest.raises(dual.PolicyBlocked):
         send("telegram", {}, "KX-A · minute-6 update · expires 18:00 UTC\nCOMBINED CALL: UP")
-    send("telegram", {}, "2:00 PM — FIRST 6 MIN\nWAIT\nConfidence: none")
+    send("telegram", {}, "FIRST 6 MIN — 2:00 PM\n🟡 WAIT\nConfidence: none")
     send("telegram", {}, "8768 WATCHDOG\nserver CPU: 95% for 8 runs")                 # safety warning
-    assert s.calls == ["2:00 PM — FIRST 6 MIN\nWAIT\nConfidence: none", "8768 WATCHDOG\nserver CPU: 95% for 8 runs"]
+    assert s.calls == ["FIRST 6 MIN — 2:00 PM\n🟡 WAIT\nConfidence: none", "8768 WATCHDOG\nserver CPU: 95% for 8 runs"]
 
 
 def _first6_db(tmp_path, rows, outcomes=()):
@@ -108,7 +108,7 @@ def test_first6_notice_three_lines_once_and_never_stale(tmp_path, monkeypatch):
     s = Sender()
     send = dual.policy_send(s)
     assert dual.first6_notify(db, send, {}, OPEN + timedelta(seconds=20), log=lambda x: None) == 1
-    assert s.calls == ["10:45 AM — FIRST 6 MIN\nWAIT\nConfidence: none"]
+    assert s.calls == ["FIRST 6 MIN — 10:45 AM\n🟡 WAIT\nConfidence: none"]
     assert dual.first6_notify(db, send, {}, OPEN + timedelta(seconds=30), log=lambda x: None) == 0   # once
     assert db.execute("SELECT status FROM deliveries").fetchall() == [("SENT",)]
     late = OPEN + timedelta(minutes=15)

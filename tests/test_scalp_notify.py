@@ -102,8 +102,8 @@ def test_rate_limits_drop_hold_first_and_cap_low_priority_per_market():
     assert sn.decide(buy, 1001, CFG, 0, {"T": CFG["per_market_low"]})[0] == "RATE_LIMITED_NOT_SENT"
 
 
-BUYTXT = "2:02 PM — BUY SIGNAL\nBUY UP @ 30¢\nSELL @ 65¢ — NEXT 2–5 MIN"
-SELLTXT = "2:05 PM — SELL SIGNAL\nSELL UP @ 65¢\nTARGET REACHED"
+BUYTXT = "BUY SIGNAL — 2:02 PM\nBUY UP @ 30%\nSELL @ 65% — NEXT 2–5 MIN"
+SELLTXT = "SELL SIGNAL — 2:05 PM\nSELL UP @ 65%\nTARGET REACHED"
 
 
 def test_sender_records_latency_and_never_resends(tmp_path):
@@ -510,13 +510,13 @@ def test_policy_gate_blocks_legacy_kinds_even_when_the_config_allows_them(tmp_pa
     cfg = dict(CFG, kinds=sorted(set(CFG["kinds"]) | {"PAPER_BUY", "FINAL5", "RESEARCH_FORECAST"}))
     o.queue(now, "PAPER_BUY", "L|1", "🟢 PAPER BUY DOWN — 42¢", ticker="T", expires_at=now + 5, market_opens=OPEN)
     o.queue(now, "FINAL5", "L|2", "🎯 FINAL 5-MINUTE CALL\nTime: x\nDirection: UP", ticker="T", market_opens=OPEN)
-    o.queue(now, "PRED_FINAL5", "L|3", "2:10 PM — FINAL 5 MIN\nDOWN\nConfidence: 92%\nextra line", ticker="T",
+    o.queue(now, "PRED_FINAL5", "L|3", "FINAL 5 MIN — 2:10 PM\n🔴 DOWN\nConfidence: 92%\nextra line", ticker="T",
             market_opens=OPEN)
-    o.queue(now, "PRED_FINAL5", "OK|1", "2:10 PM — FINAL 5 MIN\nDOWN\nConfidence: 92%", ticker="T", market_opens=OPEN)
+    o.queue(now, "PRED_FINAL5", "OK|1", "FINAL 5 MIN — 2:10 PM\n🔴 DOWN\nConfidence: 92%", ticker="T", market_opens=OPEN)
     sent = []
     sn.sender_pass(o, cfg, {"TELEGRAM_BOT_TOKEN": "x", "TELEGRAM_CHAT_ID": "y"}, now + 0.2,
                    send=lambda c, t: sent.append(t) or "m")
-    assert sent == ["2:10 PM — FINAL 5 MIN\nDOWN\nConfidence: 92%"]
+    assert sent == ["FINAL 5 MIN — 2:10 PM\n🔴 DOWN\nConfidence: 92%"]
     st = dict(o.db.execute("SELECT dedup_key, status FROM notices").fetchall())
     assert st["L|1"] == st["L|2"] == st["L|3"] == "POLICY_BLOCKED" and st["OK|1"] == "SENT"
 

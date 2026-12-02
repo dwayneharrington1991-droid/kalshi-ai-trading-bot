@@ -322,18 +322,19 @@ def pred_buy(side, at_ts, ask, target):
     """BUY SIGNAL — only with a model-produced executable SELL target (no target -> no BUY)."""
     if target is None:
         return None
-    return f"{hm(at_ts)} — BUY SIGNAL\nBUY {side} @ {cents(ask)}\nSELL @ {cents(target)} — NEXT 2–5 MIN"
+    pc = telegram_policy.pct
+    return f"BUY SIGNAL — {hm(at_ts)}\nBUY {side} @ {pc(ask)}\nSELL @ {pc(target)} — NEXT 2–5 MIN"
 
 
 def pred_sell(side, at_ts, bid, reason):
     """SELL SIGNAL. reason: TARGET REACHED | FORECAST DETERIORATED | WINDOW ENDED."""
-    px = cents(bid) if bid is not None else "unavailable"
-    return f"{hm(at_ts)} — SELL SIGNAL\nSELL {side} @ {px}\n{reason}"
+    px = telegram_policy.pct(bid) if bid is not None else "unavailable"
+    return f"SELL SIGNAL — {hm(at_ts)}\nSELL {side} @ {px}\n{reason}"
 
 
 # retired formats kept only for old callers/tests; telegram_policy refuses their kinds
 def testing_buy(side, at_ts, ask, target=None, status="TESTING"):
-    return pred_buy(side, at_ts, ask, target) or f"{hm(at_ts)} — BUY SIGNAL\nBUY {side} @ {cents(ask)}\nSELL TARGET unavailable"
+    return pred_buy(side, at_ts, ask, target) or f"BUY SIGNAL — {hm(at_ts)}\nBUY {side} @ {cents(ask)}\nSELL TARGET unavailable"
 
 
 def testing_sell(side, at_ts, bid, reason, status="TESTING"):
@@ -386,14 +387,14 @@ def final5_call(ticker, forecast, p_call, at_ts, history=None, unavailable=False
     """FINAL 5 MIN, exactly three lines (owner's format). Confidence = this system's own MEASURED hit rate for past
     calls at the same price level (prospective records, n >= FINAL5_HISTORY_MIN), else 'not calibrated'. The Kalshi
     price is never shown as a confidence. WAIT carries none."""
-    head = f"{hm(at_ts)} — FINAL 5 MIN"
+    head = f"FINAL 5 MIN — {hm(at_ts)}"
     if unavailable or forecast not in ("UP", "DOWN") or p_call is None:
-        return f"{head}\nWAIT\nConfidence: none"
+        return f"{head}\n{telegram_policy.DIRECTION['WAIT']}\nConfidence: none"
     if history and history.get("n", 0) >= FINAL5_HISTORY_MIN:
         conf = f"Confidence: {round(100 * history['correct'] / history['n'])}%"
     else:
         conf = "Confidence: not calibrated"
-    return f"{head}\n{forecast}\n{conf}"
+    return f"{head}\n{telegram_policy.DIRECTION[forecast]}\n{conf}"
 
 
 FINAL5_HISTORY_MIN = 30

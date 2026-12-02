@@ -1,0 +1,148 @@
+"""Continuous opportunity scanner (SHADOW; research only, no alerts, no orders).
+
+Runs the frozen XEX-TOX model (research_artifacts/hznp/xex_tox_model.json, sha256 pinned) on both contracts on
+every engine step for the whole market. Each qualifying opportunity is recorded in the append-only ledger as a
+hypothetical 1-contract entry at the executable ask at decision time; it is closed at the first executable bid at
+decision + 5 s + 300 s (both fees). Scanning never stops after a signal or an exit: per side a 60 s cooldown and at
+most 3 open shadow entries prevent duplicates, and new independent opportunities are taken for the rest of the
+market while enough time remains for the 5-minute horizon.
+
+Live features use the collector's rolling 60 s / 300 s executed-volume windows, a close but not byte-identical
+equivalent of the per-second rows the frozen offline test uses; the offline prospective test stays authoritative.
+"""
+import hashlib
+import json
+import math
+from pathlib import Path
+
+import research_scalp as sc
+
+MODEL_PATH = Path(__file__).resolve().parent / "xex_tox_model.json"
+MODEL_SHA = "4153e3e75aa0165c6387d0c4e1672c7e597dc88e8bc24889cc21afc97b3f2a4b"
+BOOK = "XEX_TOX_SHADOW"
+HORIZON_S, DELAY_S = 300.0, 5.0
+COOLDOWN_S, MAX_OPEN = 60.0, 3
+SIDES = ("UP", "DOWN")
+WINDOWS = {"cb_vpin300": ("coinbase", "300s", 300), "kr_vpin300": ("kraken", "300s", 300),
+           "cb_vpin60": ("coinbase", "60s", 60), "kr_vpin60": ("kraken", "60s", 60)}
+
+
+def load_model(path=MODEL_PATH):
+    try:
+        raw = Path(path).read_bytes()
+    except OSError:
+        return None
+    if hashlib.sha256(raw).hexdigest() != MODEL_SHA:
+        return None
+    return json.loads(raw)
+
+
+def features(intel, side):
+    """Signed one-sided executed-volume share per venue/window toward this contract; None when not covered."""
+    sg = 1 if side == "UP" else -1
+    out = {}
+    venues = (intel or {}).get("venues") or {}
+    for name, (venue, win, w) in WINDOWS.items():
+        x = ((venues.get(venue) or {}).get("executed") or {}).get(win) or {}
+        v, cov = x.get("one_sided"), x.get("covered_s")
+        ok = (isinstance(v, (int, float)) and isinstance(cov, (int, float)) and cov >= 0.5 * w
+              and (venues.get(venue) or {}).get("status") == "LIVE")
+        out[name] = sg * v if ok else None
+    return out
+
+
+def predict(model, feats):
+    n = len(model["features"])
+    xs = [feats.get(f) for f in model["features"]]
+    vec = [0.0 if v is None else float(v) for v in xs] + [1.0 if v is None else 0.0 for v in xs]
+    z = model["b"]
+    for i, x in enumerate(vec):
+        z += model["w"][i] * (x - model["mu"][i]) / model["sd"][i]
+    assert len(vec) == 2 * n
+    return 1 / (1 + math.exp(-max(-35.0, min(35.0, z))))
+
+
+class ToxScanner:
+    def __init__(self, ledger, model=None):
+        self.ledger, self.model = ledger, model if model is not None else load_model()
+        self.ticker, self.open, self.last_signal, self.recent, self.view_cache = None, [], {}, [], {}
+
+    def new_market(self, ticker):
+        self.ticker, self.last_signal = ticker, {}
+
+    def restore(self):
+        """Reopen shadow entries that a restart interrupted (signal without exit), from the ledger."""
+        with self.ledger.lock:
+            sig = self.ledger.db.execute("SELECT id, ts, ticker, side, price, detail FROM events WHERE book=? AND "
+                                         "kind='SHADOW_TOX_SIGNAL'", (BOOK,)).fetchall()
+            done = {json.loads(d or "{}").get("signal_id") for (d,) in self.ledger.db.execute(
+                "SELECT detail FROM events WHERE book=? AND kind='SHADOW_TOX_EXIT'", (BOOK,))}
+        self.open = [{"id": i, "ts": ts, "ticker": tk, "side": sd, "entry": px,
+                      "exit_at": json.loads(d or "{}").get("exit_at", ts + DELAY_S + HORIZON_S)}
+                     for i, ts, tk, sd, px, d in sig if i not in done]
+
+    def _close(self, pos, ts, row, fresh, market):
+        bid = bsz = None
+        if fresh and market and pos["ticker"] == market["ticker"]:
+            bid, bsz = row[sc.SIDES[pos["side"]][2]], row[sc.SIDES[pos["side"]][3]]
+        if bid is not None and bsz is not None and bsz >= 1 and 0 < bid < 1:
+            net = round(sc.exit_net(bid, pos["entry"], 1.0), 4)
+            reason = "horizon exit at executable bid"
+        else:
+            bid, net, reason = None, None, "no fresh executable bid at the horizon (unscored)"
+        self.ledger.add(ts, "SHADOW_TOX_EXIT", BOOK, pos["ticker"], pos["side"], 1, bid, net=net,
+                        signal_id=pos["id"], reason=reason)
+        self.recent = (self.recent + [{"side": pos["side"], "entry": pos["entry"], "exit": bid, "net": net,
+                                       "closed_at": ts}])[-10:]
+
+    def step(self, ts, market, row, quote_fresh, intel):
+        if self.model is None:
+            self.view_cache = {"status": "MODEL UNAVAILABLE"}
+            return
+        for pos in [p for p in self.open if ts >= p["exit_at"]]:
+            self._close(pos, ts, row, quote_fresh, market)
+            self.open.remove(pos)
+        if market is None or row is None or ts >= market["closes"]:
+            self.view_cache = {"status": "NO MARKET"}
+            return
+        if not quote_fresh or (intel or {}).get("status") != "LIVE":
+            self.view_cache = {"status": "DATA STALE", "open": len(self.open)}
+            return
+        left = market["closes"] - ts
+        thr = self.model["call_threshold"]
+        probs = {}
+        for side in SIDES:
+            p = predict(self.model, features(intel, side))
+            probs[side] = round(p, 4)
+            ask, asz = row[sc.SIDES[side][0]], row[sc.SIDES[side][1]]
+            if not (p > 0.5 + thr and left >= HORIZON_S + DELAY_S + 10):
+                continue
+            if ask is None or asz is None or asz < 1 or not 0 < ask < 1:
+                continue
+            if ts - self.last_signal.get(side, -1e9) < COOLDOWN_S:
+                continue
+            if sum(1 for o in self.open if o["side"] == side and o["ticker"] == market["ticker"]) >= MAX_OPEN:
+                continue
+            sid = self.ledger.add(ts, "SHADOW_TOX_SIGNAL", BOOK, market["ticker"], side, 1, ask, p_rise=round(p, 4),
+                                  threshold=thr, exit_at=ts + DELAY_S + HORIZON_S, model_sha=MODEL_SHA,
+                                  label="shadow; decision ask; not validated")
+            self.last_signal[side] = ts
+            self.open.append({"id": sid, "ts": ts, "ticker": market["ticker"], "side": side, "entry": ask,
+                              "exit_at": ts + DELAY_S + HORIZON_S})
+        self.view_cache = {"status": "SCANNING", "p_bid_rise": probs, "call_above": round(0.5 + thr, 4),
+                           "seconds_left": int(left), "open": [{"side": o["side"], "entry": o["entry"],
+                                                                "exits_in_s": int(o["exit_at"] - ts)} for o in self.open],
+                           "recent": self.recent}
+
+    def summary(self):
+        with self.ledger.lock:
+            n_sig = self.ledger.db.execute("SELECT COUNT(*) FROM events WHERE book=? AND kind='SHADOW_TOX_SIGNAL'",
+                                           (BOOK,)).fetchone()[0]
+            rows = self.ledger.db.execute("SELECT net FROM events WHERE book=? AND kind='SHADOW_TOX_EXIT'",
+                                          (BOOK,)).fetchall()
+        nets = [r[0] for r in rows if r[0] is not None]
+        return dict(self.view_cache, signals=n_sig, closed=len(rows), scored=len(nets),
+                    net_total=round(sum(nets), 2) if nets else 0.0,
+                    net_per_scored=round(sum(nets) / len(nets), 4) if nets else None,
+                    wins=sum(1 for v in nets if v > 0),
+                    label="SHADOW · frozen XEX-TOX · not validated · no alerts")

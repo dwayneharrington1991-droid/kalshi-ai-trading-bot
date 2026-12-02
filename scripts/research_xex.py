@@ -267,7 +267,20 @@ def fit(X, y, l2=1.0, iters=400):
         g = Z.T @ (p - y) / len(y) + l2 * w / len(y)
         w -= 0.5 * g
         b -= 0.5 * float((p - y).mean())
-    return lambda X2: 1 / (1 + np.exp(-(((X2 - mu) / sd) @ w + b)))
+    model = lambda X2: 1 / (1 + np.exp(-(((X2 - mu) / sd) @ w + b)))
+    model.params = {"mu": mu.tolist(), "sd": sd.tolist(), "w": w.tolist(), "b": b}
+    return model
+
+
+def export_model(train, cols, h, path):
+    """Freeze the exact fitted model (same deterministic fit as evaluate()) for live shadow use."""
+    tr = [s for s in train if s["labels"].get(h) in ("UP", "DOWN")]
+    model = fit(matrix(tr, cols), np.array([s["labels"][h] == "UP" for s in tr], float))
+    thr = float(np.quantile(np.abs(model(matrix(tr, cols)) - .5), 0.6))
+    out = dict(model.params, features=cols, missing_flags=True, horizon_s=h, call_threshold=thr,
+               train_markets=len({s["ticker"] for s in tr}), train_samples=len(tr))
+    Path(path).write_text(json.dumps(out, indent=1))
+    return model, thr
 
 
 def evaluate(train, val, cols, h):
@@ -382,6 +395,7 @@ def main():
     ap.add_argument("--cross", nargs="+", required=True)
     ap.add_argument("--split", default="2026-12-01T14:00:00+00:00")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--export-tox", help="write the frozen TOXICITY 300 s model parameters to this JSON file")
     a = ap.parse_args()
     books, cross = load_books(a.books), load_cross(a.cross)
     ss = build(a.kalshi, books, cross)
@@ -416,6 +430,9 @@ def main():
             w += not ok
         rep["rule_MOM120_12c_validation"][str(h)] = {"calls": c + w, "accuracy": round(c / (c + w), 3) if c + w else None,
                                                     "coverage": round((c + w) / n, 3) if n else None}
+    if a.export_tox:
+        _, thr = export_model(train, GROUPS["TOXICITY"], 300, a.export_tox)
+        rep["exported_tox"] = {"path": a.export_tox, "call_threshold": thr}
     rep["leadlag_1s"] = leadlag(a.kalshi, books)
     Path(a.out).write_text(json.dumps(rep, indent=1))
     print("train/val markets", rep["train_markets"], rep["validation_markets"])

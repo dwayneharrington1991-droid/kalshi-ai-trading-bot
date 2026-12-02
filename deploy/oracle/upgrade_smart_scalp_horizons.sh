@@ -76,10 +76,11 @@ git -C "$repo" merge-base --is-ancestor "$prior" "$sha"
 stage=$(mktemp -d "$root/.scalp_horizons.XXXXXXXX")
 mkdir "$stage/scripts"
 chmod 0755 "$stage" "$stage/scripts"
-for f in smart_scalp_service.py smart_scalp_page.html research_scalp.py scalp_alert_preview.py scalp_notify.py scalp_account.py scalp_live.py scalp_horizons.py; do
+for f in smart_scalp_service.py smart_scalp_page.html research_scalp.py scalp_alert_preview.py scalp_notify.py scalp_account.py scalp_live.py scalp_horizons.py scalp_opportunity.py; do
     git -C "$repo" show "$sha:scripts/$f" > "$stage/scripts/$f"
 done
 git -C "$repo" show "$sha:research_artifacts/scalp2/logistic_target_hit.json" > "$stage/scripts/logistic_target_hit.json"
+git -C "$repo" show "$sha:research_artifacts/hznp/xex_tox_model.json" > "$stage/scripts/xex_tox_model.json"
 printf '%s\n' "$sha" > "$stage/INSTALLED_COMMIT"
 "$py" -P -c 'import sys; sys.path.insert(0,sys.argv[1]); import smart_scalp_service, scalp_account, scalp_notify' "$stage/scripts"
 backup=$root/scalp_code.prev-${stage##*.}

@@ -36,6 +36,7 @@ import research_scalp as sc  # noqa: E402
 import scalp_alert_preview as preview  # noqa: E402
 from scalp_live import LiveScalp  # noqa: E402
 from scalp_horizons import HorizonJournal, scoreboard as horizon_scoreboard  # noqa: E402
+from scalp_opportunity import ToxScanner  # noqa: E402
 import scalp_notify as notify  # noqa: E402
 from scalp_account import market_close_ts  # noqa: E402
 
@@ -272,6 +273,12 @@ class Engine:
         self.ledger = ledger
         self.market, self.rows, self.times = None, [], []
         self.horizons = None
+        self.tox = ToxScanner(ledger)        # SHADOW continuous opportunity scanner (frozen XEX-TOX)
+        try:
+            self.tox.restore()
+        except sqlite3.Error:
+            pass
+        self.tox_summary, self.tox_summary_at = {}, 0.0
         self.horizon_view = None
         self.horizon_scores = None
         self.horizon_scored_at = None
@@ -337,6 +344,7 @@ class Engine:
                             version=STRATEGY_VERSION, execution_version=EXECUTION_VERSION)
         self.market, self.rows, self.times = m, [], []
         self.live_scalp.new_market(m, ts)
+        self.tox.new_market(m["ticker"])
         with self.ledger.lock:
             prior = self.ledger.db.execute("SELECT forecast FROM final5 WHERE ticker=?", (m["ticker"],)).fetchone()
         self.live_final5 = prior[0] if prior else None
@@ -1921,6 +1929,17 @@ def main():
             except sqlite3.Error:
                 engine.errors = (engine.errors + ["final five minute journal unavailable"])[-5:]
             engine.feed_watch(ts)
+            intel = market_intel(ts)
+            try:
+                mkt = engine.market
+                fresh = bool(mkt and engine.rows and engine.usable_quote(ts - mkt["opens"]))
+                engine.tox.step(ts, mkt, engine.rows[-1] if engine.rows else None, fresh, intel)
+                if ts - engine.tox_summary_at >= 30 or not engine.tox_summary:
+                    engine.tox_summary, engine.tox_summary_at = engine.tox.summary(), ts
+                else:
+                    engine.tox_summary = dict(engine.tox_summary, **engine.tox.view_cache)
+            except Exception as exc:  # noqa: BLE001 - the shadow scanner never disturbs the paper service
+                engine.errors = (engine.errors + [f"{iso(ts)} opportunity scanner {type(exc).__name__}"])[-5:]
             try:
                 tg = json.loads((HOME / "scalp_telegram_status.json").read_text())
             except (OSError, ValueError):
@@ -1940,7 +1959,8 @@ def main():
                 "telegram": tg, "notices": recent, "active_signal": engine.active_signal,
                 "scalp_horizons": engine.horizon_view if view and alive and active_market else None,
                 "scalp_horizon_scores": engine.horizon_scores,
-                "market_intel": market_intel(ts),
+                "market_intel": intel,
+                "opportunity_scanner": engine.tox_summary,
                 "flip_monitor": flip_monitor(engine, ts),
                 "message_previews": notify.synthetic_previews(ts),
                 "live_signals": {

@@ -34,6 +34,7 @@ details summary{cursor:pointer;color:var(--muted);font-size:13px;min-height:44px
 <div class="lbl horizon-meta">RISE and FALL are research forecasts for each contract’s executable bid. The Call column is the actionable decision.</div>
 </section>
 <section class="card" id="intelcard"><div class="lbl">MARKET INTELLIGENCE · live Coinbase / Kraken · walls are displayed resting orders; executed = aggressor trades</div><div class="scroll"><table id="intel"></table></div><div id="intelmeta" class="lbl">—</div></section>
+<section class="card" id="scancard"><div class="lbl">OPPORTUNITY SCANNER · both contracts, every second, whole market · SHADOW (frozen XEX-TOX, not validated, no alerts)</div><div id="scan" class="horizon-meta">—</div><div id="scanlog" class="lbl"></div></section>
 <section class="card" id="flipcard"><div class="lbl">FLIP MONITOR · final 120 s · shadow (no alerts)</div><div id="flip" class="horizon-meta">—</div></section>
 <details class="card"><summary class="lbl">NEW TELEGRAM FORMATS · synthetic preview (not sent, not signals)</summary><pre id="msgprev" style="white-space:pre-wrap"></pre></details>
 <div class="banner legacy-signal">PAPER / SHADOW MODE · no orders are placed · scalp Telegram notices are labelled PAPER / UNVALIDATED and are not trading instructions · no strategy is validated</div>
@@ -152,6 +153,16 @@ function renderIntel(mi){
   $('intel').innerHTML=rows.map((r,i)=>'<tr>'+r.map(c=>(i?'<td>':'<th>')+escH(c)+(i?'</td>':'</th>')).join('')+'</tr>').join('');
   $('intelmeta').textContent=mi.status?('Snapshot '+mi.status+(mi.snapshot_age_s!=null?' · '+mi.snapshot_age_s+' s old':'')+' · one-sided = (buy − sell) / (buy + sell) of executed BTC'):'—';
 }
+function renderScan(o){
+  const el=$('scan');
+  if(!o.status){el.textContent='—';return}
+  const p=o.p_bid_rise||{};
+  let t=o.status+(o.seconds_left!=null?' · '+o.seconds_left+' s left':'');
+  if(o.status==='SCANNING')t+=' · P(bid rises in 5 min) UP '+Math.round(100*(p.UP||0))+'% / DOWN '+Math.round(100*(p.DOWN||0))+'% · shadow entry above '+Math.round(100*o.call_above)+'%';
+  t+=' · open '+((o.open||[]).length||0)+' · signals '+(o.signals||0)+' · scored '+(o.scored||0)+' · net '+(o.net_total==null?'—':(o.net_total>=0?'+$':'-$')+Math.abs(o.net_total).toFixed(2));
+  el.textContent=t;
+  $('scanlog').textContent=(o.recent||[]).slice(-5).map(r=>r.side+' '+Math.round(100*r.entry)+'¢→'+(r.exit==null?'no bid':Math.round(100*r.exit)+'¢')+(r.net==null?'':' '+(r.net>=0?'+':'')+r.net.toFixed(2))).join(' · ');
+}
 function renderFlip(f){
   const el=$('flip');
   if(!f){el.textContent='No live market.';return}
@@ -247,7 +258,7 @@ document.body.classList.toggle('live-mode',!!liveView);
 $('livecard').hidden=!liveView;
 sig=liveView?null:s.active_signal||null;
 horizonView=s.scalp_horizons||null;
-renderIntel(s.market_intel||{});renderFlip(s.flip_monitor);
+renderIntel(s.market_intel||{});renderFlip(s.flip_monitor);renderScan(s.opportunity_scanner||{});
 $('msgprev').textContent=(s.message_previews||[]).join('\n\n');
 const scores=s.scalp_horizon_scores||{};
 $('horizon-scores').innerHTML='<tr><th>Horizon</th><th>Correct</th><th>Wrong</th><th>WAIT</th><th>FLAT</th><th>Unverifiable</th><th>Accuracy</th><th>Coverage</th><th>N</th></tr>'

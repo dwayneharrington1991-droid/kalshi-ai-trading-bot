@@ -41,6 +41,12 @@ def _load(name):
     return m
 
 
+def _padded(chunk):
+    """Left-pad variable-length series with NaN (Chronos-Bolt and TiRex treat NaN as missing)."""
+    n = max(len(c) for c in chunk)
+    return np.stack([np.concatenate([np.full(n - len(c), np.nan, np.float32), c]) for c in chunk])
+
+
 def forecast(name, contexts, horizon, batch=32):
     import torch
     m = _load(name)
@@ -49,14 +55,14 @@ def forecast(name, contexts, horizon, batch=32):
         chunk = [np.asarray(c, dtype=np.float32) for c in contexts[i:i + batch]]
         with torch.no_grad():
             if name.startswith("chronos_bolt"):
-                q, _ = m.predict_quantiles(torch.tensor(np.stack(chunk)), prediction_length=horizon, quantile_levels=Q)
+                q, _ = m.predict_quantiles(torch.tensor(_padded(chunk)), prediction_length=horizon, quantile_levels=Q)
                 out.append(q.numpy())
             elif name == "chronos2":
                 qs, _ = m.predict_quantiles([torch.tensor(c) for c in chunk], prediction_length=horizon,
                                             quantile_levels=Q)
                 out.append(np.stack([np.asarray(x)[0] for x in qs]))       # (variates=1, horizon, q) per series
             elif name == "tirex":
-                q, _ = m.forecast(context=torch.tensor(np.stack(chunk)), prediction_length=horizon)
+                q, _ = m.forecast(context=torch.tensor(_padded(chunk)), prediction_length=horizon)
                 q = np.asarray(q)                                          # levels 0.1 .. 0.9
                 out.append(q[:, :, [0, 4, 8]])
             elif name == "timesfm25":

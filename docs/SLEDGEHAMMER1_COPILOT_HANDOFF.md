@@ -113,3 +113,10 @@ Branch fast-forwarded to Claude's reviewed coordination head `8785730795f441d2b6
 - Data use is bounded to markets opening before 2026-12-02 03:30Z; train/calibration/validation partitions are chronological by market open with a full 15-minute market purge at split boundaries. No real market data was available or evaluated in this workspace; synthetic tests establish code behavior only. Do not infer predictive value or profitability.
 - Validation: 42 passed across contract-price, execution primitives, frozen evaluator, and shadow-horizon/master regression tests; `py_compile` and `git diff --check` passed.
 - Files: `scripts/research_contract_price.py`, `tests/test_research_contract_price.py`. Commit `f2ca49e0ff53d40e34a815a467acfadca81584ca` is published on `copilot/sledgehammer1-parallel-intelligence`; no production installation or promotion.
+
+### Engine K calibration safeguards (commit `44fc153`)
+
+- Updated `scripts/research_flip_k2.py` to use disjoint chronological train/calibration/validation market groups (60/20/20), fit Platt calibration only on its dedicated slice, and report raw versus calibrated validation Brier scores, reliability bins, and market-bootstrap differences against Kalshi's mid.
+- If the calibration slice has fewer than 20 rows or lacks both outcomes, the report marks K2 `UNCALIBRATED` and withholds calibrated metrics instead of presenting raw scores as calibrated probabilities. Malformed leaders, labels, probabilities, and checkpoints now fail explicitly.
+- Synthetic-only validation: 19 passed across K2, the separate strike-crossing/settlement evaluator, and contract-price tests. No FLIP1 rows or prospective outcomes were loaded or used; there are no K2 performance results.
+- Files: `scripts/research_flip_k2.py`, `tests/test_research_flip_k2.py`. Commit `44fc153` is local and ready to publish after this handoff update.

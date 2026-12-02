@@ -49,7 +49,8 @@ def load_books(paths):
             if r["status"] != "LIVE":
                 continue
             ts = float(r["ts"])
-            for k in ("mid", "cvd", "imb_010", "imb_025", "spread", "buy_1s", "sell_1s", "top_bid_wall", "top_ask_wall"):
+            for k in ("mid", "cvd", "imb_010", "imb_025", "spread", "buy_1s", "sell_1s", "top_bid_wall", "top_ask_wall",
+                      "bid_025", "ask_025"):
                 try:
                     v = float(r[k])
                 except (TypeError, ValueError):
@@ -120,6 +121,11 @@ GROUPS = {
     "LAG": ["kalshi_lag30"],
     "KMICRO": ["k_qimb", "k_microtilt"],
     "TOXICITY": ["cb_vpin300", "kr_vpin300", "cb_vpin60", "kr_vpin60"],
+    # Engine A (chart), B (deeper book), F (regime), J (anticipatory) — Sledgehammer 1 research families
+    "CHART2": ["a_vwap_dev", "a_atr_ratio_x_mom", "a_eff300", "a_range_pos", "a_div60"],
+    "DEPTH2": ["b_depth30", "b_wall30", "b_absorb30", "b_cancel30"],
+    "REGIME": ["f_meanrev", "f_mom_x_vol"],
+    "ANTICIP": ["j_exhaust", "kalshi_lag30"],
 }
 
 
@@ -172,6 +178,7 @@ def features(T, side, rows, times, d, books, cross):
     else:
         f.update(rsi15=None, bb_z15=None, macd15=None, green_run5=None)
     f["ema9_21_5s"] = None if not c5 else sg * (ema(c5, 9) - ema(c5, 21))
+    f.update(extra_features(T, sg, books, opens=T - d, k_mom120=f.get("k_mom120")))
     # Kalshi touch microstructure for this contract: queue imbalance and microprice tilt (size-weighted mid - mid)
     r_now = rows[i] if i >= 0 else None
     if r_now is not None:
@@ -200,6 +207,81 @@ def features(T, side, rows, times, d, books, cross):
     cb30 = f["cb_r30"]
     f["kalshi_lag30"] = None if cb30 is None or km_now is None or km_then is None else cb30 / 10 - (km_now - km_then) * 100
     return f
+
+
+def window(ser, T, w):
+    """Values of a per-second series observed in (T - w, T]."""
+    if not ser:
+        return []
+    lo, hi = bisect.bisect_right(ser.t, T - w), bisect.bisect_right(ser.t, T)
+    return ser.v[lo:hi]
+
+
+def extra_features(T, sg, books, opens, k_mom120=None):
+    """Engines A/B/F/J on Coinbase (chart, depth) with Kraken where noted. All inputs observed at or before T."""
+    out = dict.fromkeys(GROUPS["CHART2"] + GROUPS["DEPTH2"] + GROUPS["REGIME"] + ["j_exhaust"])
+    mid = books.get(("coinbase", "mid"))
+    m300 = window(mid, T, 300)
+    if len(m300) < 150:
+        return out
+    buy, sell = books.get(("coinbase", "buy_1s")), books.get(("coinbase", "sell_1s"))
+    vol300 = [a + b for a, b in zip(window(buy, T, 300), window(sell, T, 300))]
+    now = m300[-1]
+    # A: VWAP deviation (bp), volatility expansion x momentum, trend efficiency, range position, divergence
+    if len(vol300) == len(m300) and sum(vol300) > 0:
+        vwap = sum(m * v for m, v in zip(m300, vol300)) / sum(vol300)
+        out["a_vwap_dev"] = sg * (now / vwap - 1) * 1e4
+    steps = [abs(b - a) for a, b in zip(m300[::15], m300[15::15])]
+    m60 = m300[-60:]
+    steps60 = [abs(b - a) for a, b in zip(m60[::15], m60[15::15])]
+    net300 = now - m300[0]
+    if steps and sum(steps) > 0:
+        eff = abs(net300) / sum(steps)
+        out["a_eff300"] = sg * (1 if net300 > 0 else -1) * eff
+        if steps60 and k_mom120 is not None:
+            out["a_atr_ratio_x_mom"] = (sum(steps60) / len(steps60)) / (sum(steps) / len(steps)) * k_mom120
+    mk = window(mid, T, max(1.0, T - opens + 1))
+    if mk:
+        hi, lo = max(mk), min(mk)
+        if hi > lo:
+            pos = (now - lo) / (hi - lo)
+            out["a_range_pos"] = sg * (pos - 0.5) * 2
+            # F: mean reversion pressure at range extremes (contrarian sign)
+            out["f_meanrev"] = -sg * (pos - 0.5) * 2 * (1 if abs(pos - 0.5) > 0.4 else 0)
+    cvd = books.get(("coinbase", "cvd"))
+    c60 = window(cvd, T, 60)
+    if c60 and len(m60) > 1:
+        r60, dc = m60[-1] - m60[0], c60[-1] - c60[0]
+        sgn = lambda x: (x > 0) - (x < 0)
+        out["a_div60"] = sg * (sgn(dc) - sgn(r60)) / 2
+        v60 = vol300[-60:] if len(vol300) >= 120 else None
+        if v60 is not None:
+            prev = sum(vol300[-120:-60])
+            if prev > 0:
+                # J: exhaustion — a move on falling executed volume argues against continuation
+                out["j_exhaust"] = -sg * sgn(r60) * max(0.0, 1 - sum(v60) / prev)
+    if steps and k_mom120 is not None:
+        long = window(mid, T, 1800)
+        st_long = [abs(b - a) for a, b in zip(long[::15], long[15::15])]
+        if st_long and sum(st_long) > 0:
+            out["f_mom_x_vol"] = k_mom120 * (sum(steps) / len(steps)) / (sum(st_long) / len(st_long))
+    # B: deeper book over 30 s (Coinbase 0.25% bands and walls; executed volume explains part of depth changes)
+    bd, ad = books.get(("coinbase", "bid_025")), books.get(("coinbase", "ask_025"))
+    bw, aw = books.get(("coinbase", "top_bid_wall")), books.get(("coinbase", "top_ask_wall"))
+    b30, a30 = window(bd, T, 30), window(ad, T, 30)
+    s30, by30 = sum(window(sell, T, 30)), sum(window(buy, T, 30))
+    if len(b30) > 5 and len(a30) > 5 and b30[0] > 0 and a30[0] > 0 and b30[-1] > 0 and a30[-1] > 0:
+        out["b_depth30"] = sg * (math.log(b30[-1] / b30[0]) - math.log(a30[-1] / a30[0]))
+        tot = b30[-1] + a30[-1]
+        out["b_cancel30"] = sg * (((b30[-1] - b30[0]) + s30) - ((a30[-1] - a30[0]) + by30)) / tot
+    w_b, w_a = window(bw, T, 30), window(aw, T, 30)
+    if len(w_b) > 5 and len(w_a) > 5:
+        out["b_wall30"] = sg * ((w_b[-1] - w_b[0]) - (w_a[-1] - w_a[0]))
+    m30 = m300[-30:]
+    if s30 + by30 > 0 and len(m30) > 1:
+        ret_bp = abs(m30[-1] / m30[0] - 1) * 1e4
+        out["b_absorb30"] = sg * (s30 - by30) / (s30 + by30) * math.exp(-ret_bp / 2)
+    return out
 
 
 def build(paths, books, cross):
@@ -324,7 +406,37 @@ def evaluate(train, val, cols, h):
             "markets_with_calls": len(markets_ok),
             "buy_calls_net_per_signal_by_delay": {L: (round(x[0] / x[1], 4) if x[1] else None) for L, x in nets.items()},
             "buy_calls_fill_rate_by_delay": {L: (round(x[2] / x[1], 3) if x[1] else None) for L, x in nets.items()},
-            "buy_calls_net_per_signal_ci95_markets": {L: cluster_ci(per_market[L]) for L in (5, 10)}}
+            "buy_calls_net_per_signal_ci95_markets": {L: cluster_ci(per_market[L]) for L in (5, 10)},
+            "calibration": calibration(p, [s["labels"][h] == "UP" for s in vv]),
+            "net_by_confidence": net_by_confidence(vv, p, h)}
+
+
+def net_by_confidence(vv, p, h):
+    """BUY calls (predicted bid rise) by minimum probability: count, direction accuracy, net/signal at 5 s and 10 s."""
+    out = {}
+    for floor in (0.55, 0.60, 0.65, 0.70, 0.75):
+        sel = [(s, pi) for s, pi in zip(vv, p) if pi >= floor]
+        if not sel:
+            continue
+        acc = sum(s["labels"][h] == "UP" for s, _ in sel) / len(sel)
+        row = {"n": len(sel), "markets": len({s["ticker"] for s, _ in sel}), "accuracy": round(acc, 3)}
+        for L in (5, 10):
+            nets = [((s["econ"].get(L) or {}).get(h)) for s, _ in sel]
+            row[f"net{L}"] = round(sum(x for x in nets if x is not None) / len(sel), 4)
+        out[str(floor)] = row
+    return out
+
+
+def calibration(p, y, bins=(0.0, 0.3, 0.4, 0.45, 0.5, 0.55, 0.6, 0.7, 1.01)):
+    """Engine G: reliability by predicted-probability band (mean predicted vs observed frequency)."""
+    out = []
+    for lo, hi in zip(bins, bins[1:]):
+        sel = [(pi, yi) for pi, yi in zip(p, y) if lo <= pi < hi]
+        if sel:
+            out.append({"band": f"{lo:.2f}-{min(hi, 1):.2f}", "n": len(sel),
+                        "mean_p": round(sum(a for a, _ in sel) / len(sel), 3),
+                        "observed": round(sum(b for _, b in sel) / len(sel), 3)})
+    return out
 
 
 def cluster_ci(pm, B=2000, seed=3):
@@ -396,6 +508,7 @@ def main():
     ap.add_argument("--split", default="2026-12-01T14:00:00+00:00")
     ap.add_argument("--out", required=True)
     ap.add_argument("--export-tox", help="write the frozen TOXICITY 300 s model parameters to this JSON file")
+    ap.add_argument("--export-group", help="GROUP:HORIZON:path — freeze any feature group's fitted model (TRAIN only)")
     a = ap.parse_args()
     books, cross = load_books(a.books), load_cross(a.cross)
     ss = build(a.kalshi, books, cross)
@@ -409,6 +522,11 @@ def main():
     sets["BASE+CANDLES"] = GROUPS["BASE"] + GROUPS["CANDLES"]
     sets["BASE+FLOW+KMICRO"] = GROUPS["BASE"] + GROUPS["FLOW"] + GROUPS["KMICRO"]
     sets["BASE+FLOW+TOXICITY"] = GROUPS["BASE"] + GROUPS["FLOW"] + GROUPS["TOXICITY"]
+    sets["BASE+TOX"] = GROUPS["BASE"] + GROUPS["TOXICITY"]
+    sets["BASE+TOX+CHART2"] = sets["BASE+TOX"] + GROUPS["CHART2"]
+    sets["BASE+TOX+DEPTH2"] = sets["BASE+TOX"] + GROUPS["DEPTH2"]
+    sets["BASE+TOX+REGIME+ANTICIP"] = sets["BASE+TOX"] + GROUPS["REGIME"] + GROUPS["ANTICIP"]
+    sets["BASE+TOX+A+B+F+J"] = sets["BASE+TOX"] + GROUPS["CHART2"] + GROUPS["DEPTH2"] + GROUPS["REGIME"] + GROUPS["ANTICIP"]
     sets["ALL"] = sum(GROUPS.values(), [])
     rep = {"study": "XEX cross-exchange/cross-crypto/order-flow/candle forecasts of Kalshi bid direction (research)",
            "train_markets": len({s["ticker"] for s in train}), "validation_markets": len({s["ticker"] for s in val}),
@@ -430,6 +548,11 @@ def main():
             w += not ok
         rep["rule_MOM120_12c_validation"][str(h)] = {"calls": c + w, "accuracy": round(c / (c + w), 3) if c + w else None,
                                                     "coverage": round((c + w) / n, 3) if n else None}
+    if a.export_group:
+        grp, hz, path = a.export_group.split(":", 2)
+        cols = sets[grp] if grp in sets else GROUPS[grp]
+        _, thr = export_model(train, cols, int(hz), path)
+        rep["exported_group"] = {"group": grp, "horizon": int(hz), "path": path, "call_threshold": thr}
     if a.export_tox:
         _, thr = export_model(train, GROUPS["TOXICITY"], 300, a.export_tox)
         rep["exported_tox"] = {"path": a.export_tox, "call_threshold": thr}

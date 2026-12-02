@@ -289,9 +289,13 @@ def test_partial_sell_then_close_alerts_with_actual_net(tmp_path):
     positions[0]["position_fp"] = "-3"
     clock.t = T0 + 61
     sy.tick()
+    clock.t = T0 + 62                     # past the 1.5 s order-settle window
+    sy.tick()
     fl.append(fill("s2", "yes", 3, 0.64, 0.03, T0 + 80))
     positions.clear()
     clock.t = T0 + 81
+    sy.tick()
+    clock.t = T0 + 82
     sy.tick()
     n = notices(ob)
     assert [k for k, _, _ in n] == ["REAL_FILL", "REAL_FILL", "REAL_CLOSED"]
@@ -711,6 +715,8 @@ def test_authenticated_fixture_to_dashboard_exit_and_final_pnl(tmp_path):
     broker_fills.append(fill("c", "yes", 1, .58, .02, clock.t))
     positions.clear()
     sync.tick()
+    clock.t += 2                          # past the 1.5 s order-settle window
+    sync.tick()
     sa.write_state(sync.state(clock.t), tmp_path / ss.ACCOUNT_STATE)
     snapshot = view(engine, tmp_path, clock.t)
     assert snapshot["positions"] == []
@@ -898,6 +904,8 @@ def test_partial_fills_of_one_order_send_one_notice(tmp_path):
     positions.clear()
     clock.t = T0 + 61
     sy.tick()
+    clock.t = T0 + 62                     # past the 1.5 s order-settle window
+    sy.tick()
     n = notices(ob)
     assert [k for k, _, _ in n] == ["REAL_FILL", "REAL_CLOSED"]
     lines = n[1][2].splitlines()
@@ -913,9 +921,41 @@ def test_final_five_minute_call_format():
     from datetime import datetime, timezone
     tk = "KXBTC15M-26DEC011915-15"                         # closes 19:15 ET = 00:15 UTC = 5:15 PM MST
     at = datetime(2026, 12, 2, 0, 10, 1, tzinfo=timezone.utc).timestamp()
-    msg = sn.final5_call(tk, "DOWN", 0.93, at)
+    msg = sn.final5_call(tk, "DOWN", 0.93, at, {"n": 41, "correct": 38})
     assert msg.splitlines() == ["🎯 FINAL 5-MINUTE CALL", "Time: 5:10:01 PM MST", "Direction: DOWN",
-                                "Confidence: 93% (Kalshi-implied)", "Market closes: 5:15:00 PM MST",
-                                "Research only · manual trading only"]
+                                "Kalshi-implied: 93%", "Historical accuracy at this level: 93% (n=41)",
+                                "Market closes: 5:15:00 PM MST", "Research only · manual trading only"]
+    few = sn.final5_call(tk, "UP", 0.61, at, {"n": 7, "correct": 6})
+    assert "Calibrated confidence: not enough history yet" in few and "Historical accuracy" not in few
     wait = sn.final5_call(tk, "WAIT", None, at)
     assert "Confidence" not in wait and "Direction: WAIT" in wait
+
+
+def test_partial_fills_of_one_order_across_two_polls_send_one_notice(tmp_path):
+    clock = Clock(T0 + 2)
+    fl = [fill("b1", "no", 5, 0.78, 0.09, T0, order_id="buy-1")]
+    positions = [{"ticker": TK, "position_fp": "-5.00"}]
+    sy, rec, ob = syncer(tmp_path, account_routes(fl, lambda: positions), clock)
+    sy.tick()
+    clock.t += 2
+    sy.tick()
+    assert [k for k, _, _ in notices(ob)] == ["REAL_FILL"]
+    fl.append(fill("s1", "yes", 3, 0.64, 0.03, T0 + 60, order_id="sell-1"))     # first part of the closing order
+    positions[0]["position_fp"] = "-2.00"
+    clock.t = T0 + 60.5
+    sy.tick()
+    assert len(notices(ob)) == 1                                                 # held: the order may continue
+    fl.append(fill("s2", "yes", 2, 0.64, 0.02, T0 + 61, order_id="sell-1"))     # second part, next poll
+    positions.clear()
+    clock.t = T0 + 61.5
+    sy.tick()
+    for k in range(4):
+        clock.t += 0.5
+        sy.tick()
+    n = notices(ob)
+    assert [k for k, _, _ in n] == ["REAL_FILL", "REAL_CLOSED"]
+    assert "36¢ avg × 5 (2 fills)" in n[1][2] and "POSITION CLOSED" in n[1][2]
+    for k in range(10):                                                          # no duplicates afterwards
+        clock.t += 1
+        sy.tick()
+    assert len(notices(ob)) == 2

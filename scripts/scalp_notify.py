@@ -305,17 +305,27 @@ def real_position(v):
     return f"{head}\n{when}{est} · {held} · {mk} · {tail}"
 
 
-def final5_call(ticker, forecast, p_call, at_ts):
-    """FINAL 5-MINUTE CALL in the owner's format. Confidence is the Kalshi-implied probability of the called side at
-    the call time (a market price, not a model claim); WAIT carries no confidence."""
+def final5_call(ticker, forecast, p_call, at_ts, history=None):
+    """FINAL 5-MINUTE CALL in the owner's format. Two different numbers, never mixed:
+      * Kalshi-implied: the market price of the called side at the call (not a model claim);
+      * Historical accuracy: this system's own measured hit rate for past calls at the same price level
+        (prospective FINAL 5 MIN records), shown only with enough samples. WAIT carries neither."""
     close = ticker_close_ts(ticker)
     lines = ["🎯 FINAL 5-MINUTE CALL", f"Time: {local_time(at_ts)}", f"Direction: {forecast}"]
     if forecast in ("UP", "DOWN") and p_call is not None:
-        lines.append(f"Confidence: {round(p_call * 100)}% (Kalshi-implied)")
+        lines.append(f"Kalshi-implied: {round(p_call * 100)}%")
+        if history and history.get("n", 0) >= FINAL5_HISTORY_MIN:
+            lines.append(f"Historical accuracy at this level: {round(100 * history['correct'] / history['n'])}% "
+                         f"(n={history['n']})")
+        else:
+            lines.append("Calibrated confidence: not enough history yet")
     if close is not None:
         lines.append(f"Market closes: {local_time(close)}")
     lines.append("Research only · manual trading only")
     return "\n".join(lines)
+
+
+FINAL5_HISTORY_MIN = 30
 
 
 def final5_short(ticker, forecast):

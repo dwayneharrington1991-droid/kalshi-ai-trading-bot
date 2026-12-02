@@ -1014,7 +1014,28 @@ class Engine:
                                               {"label": "retrospective holdout only (FRONTIER1 minute 10); "
                                                         "probability is unvalidated"}, None,
                                               remaining_s=m["closes"] - ts))
-        self.notify(ts, "FINAL5", f"FINAL5|{m['ticker']}", notify.final5_call(m["ticker"], forecast, p_dir, ts))
+        self.notify(ts, "FINAL5", f"FINAL5|{m['ticker']}",
+                    notify.final5_call(m["ticker"], forecast, p_dir, ts, self.final5_history(p_dir, m["ticker"])))
+
+    def final5_history(self, p_call, exclude_ticker=None):
+        """Measured hit rate of past directional FINAL 5 MIN calls whose Kalshi-implied probability fell in the same
+        10-point band (prospective ledger records with an official outcome; the current market excluded)."""
+        if p_call is None:
+            return None
+        band = min(9, int(p_call * 10))
+        n = correct = 0
+        with self.ledger.lock:
+            rows = self.ledger.db.execute(
+                "SELECT ticker, forecast, outcome, p_up_kalshi FROM final5 WHERE forecast IN ('UP','DOWN') "
+                "AND outcome IN ('UP','DOWN') AND p_up_kalshi IS NOT NULL").fetchall()
+        for ticker, fc, outcome, p_up in rows:
+            if ticker == exclude_ticker:
+                continue
+            p = p_up if fc == "UP" else 1 - p_up
+            if min(9, int(p * 10)) == band:
+                n += 1
+                correct += fc == outcome
+        return {"n": n, "correct": correct, "band": band}
 
     def feed_watch(self, ts):
         """DATA STALE / DATA RECOVERED notices (once per outage) for the live market."""

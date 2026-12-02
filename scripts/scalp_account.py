@@ -49,6 +49,7 @@ ALLOWED_GET = {
 READ_ONLY_SCOPES = {"read", "read::portfolio_balance", "read::block_trade_accept"}
 FILL_POLL_S, POSITIONS_POLL_S, SETTLEMENTS_POLL_S, SCOPE_CHECK_S = 1.0, 5.0, 30.0, 600.0
 STALE_S = 10.0                       # account data older than this is shown as STALE
+ORDER_SETTLE_S = 1.5          # hold a fill notice until its order's latest EXECUTION is at least this old
 NOTIFY_MAX_FILL_AGE_S = 300.0        # a fill first seen later than this after it happened is recorded, not alerted
 HISTORY_S = 86400.0                  # first start: fills of the last 24 h rebuild any open position
 D0 = Decimal(0)
@@ -712,7 +713,7 @@ class Syncer:
                 self.position_snapshot_at = self.ok["positions"] = self.clock()
                 self.next["positions"] = now + POSITIONS_POLL_S
                 positions_refreshed = True
-            if self.dirty or (positions_refreshed and self.pending_notices):
+            if self.dirty or self.pending_notices:        # pending: re-check every tick (order settle, snapshot)
                 self.rebuild(now)
                 self.dirty = False
             self.backoff = 0.0
@@ -781,6 +782,10 @@ class Syncer:
             c = items[0][0]
             evs = [ev for _, ev, _, _, _ in items]
             seen = max(s for _, _, _, _, s in items)
+            if self.clock() - max(e["ts"] for e in evs) < ORDER_SETTLE_S:
+                # more fills of this order may still arrive in the next poll: wait so they share ONE notice
+                self.pending_notices = True
+                continue
             if len(items) == 1:
                 ev = evs[0]
                 kind = "REAL_FILL" if ev["kind"] in ("BUY", "BUY_ADD", "SELL") else "REAL_CLOSED"

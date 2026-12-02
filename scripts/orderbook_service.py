@@ -174,18 +174,66 @@ def large_1s(flow, now):
 TRADE_RETENTION_DAYS = 7      # ~100 MB/day for both venues; coverage intervals are tiny and kept
 
 
-def flush_trades(db, st):
+DB_TIMEOUT_S = 30.0           # wait this long for a lock before giving up on this second's write
+PENDING_MAX = 1200            # unwritten book rows kept while the database is unavailable (~10 min, 2 venues)
+TRADES_PENDING_MAX = 200000   # unwritten trades kept (bounded; never invented, oldest dropped first)
+WRITE_FAIL_EXIT_S = 120.0     # writes failing this long -> exit so systemd restarts a clean process
+
+
+def take_trades(st, pending):
+    """Move captured trades and coverage events into the pending buffers (cleared only after a commit)."""
     for key in ("coinbase", "kraken"):
         log, st.trade_log[key] = st.trade_log[key], []
-        if log:
-            db.executemany("INSERT OR IGNORE INTO trades VALUES (?,?,?,?,?,?,?,?)", [(key, *t) for t in log])
+        pending["trades"].extend((key, *t) for t in log)
         events, st.flows[key].coverage_events = st.flows[key].coverage_events, []
-        if events:
-            db.executemany("INSERT INTO trade_coverage VALUES (?,?,?)", [(key, e, at) for e, at in events])
+        pending["coverage"].extend((key, e, at) for e, at in events)
+    for name, cap in (("trades", TRADES_PENDING_MAX), ("coverage", TRADES_PENDING_MAX), ("rows", PENDING_MAX)):
+        if len(pending[name]) > cap:
+            pending["dropped"][name] = pending["dropped"].get(name, 0) + len(pending[name]) - cap
+            del pending[name][:len(pending[name]) - cap]
 
 
-def research_db():
-    db = sqlite3.connect(DB)
+def persist(db, pending):
+    """Write all pending rows in ONE transaction. Never raises on a database error: rolls back (so no transaction
+    is ever left open holding locks) and keeps the rows for the next second. True if committed."""
+    try:
+        if pending["rows"]:
+            db.executemany(INSERT_SQL, pending["rows"])
+        if pending["trades"]:
+            db.executemany("INSERT OR IGNORE INTO trades VALUES (?,?,?,?,?,?,?,?)", pending["trades"])
+        if pending["coverage"]:
+            db.executemany("INSERT INTO trade_coverage VALUES (?,?,?)", pending["coverage"])
+        db.commit()
+    except sqlite3.Error as exc:
+        try:
+            db.rollback()
+        except sqlite3.Error:
+            pass
+        pending["last_error"] = f"{type(exc).__name__}: {exc}"[:200]
+        return False
+    pending["rows"].clear()
+    pending["trades"].clear()
+    pending["coverage"].clear()
+    pending["last_error"] = None
+    return True
+
+
+def flush_trades(db, st):
+    """Drain captured trades/coverage and write them now (kept for callers and tests; the writer uses persist())."""
+    p = {"rows": [], "trades": [], "coverage": [], "dropped": {}, "last_error": None}
+    take_trades(st, p)
+    if not persist(db, p):
+        raise sqlite3.OperationalError(p["last_error"])
+
+
+def research_db(path=None):
+    db = sqlite3.connect(path or DB, timeout=DB_TIMEOUT_S)
+    # WAL: research readers never block this writer and this writer never blocks them (2026-12-02 lock incidents).
+    try:
+        mode = db.execute("PRAGMA journal_mode=WAL").fetchone()[0]
+    except sqlite3.Error:
+        mode = "unchanged (locked at start; retried on the next start)"
+    print(f"{datetime.now().isoformat(timespec='seconds')} research db journal_mode={mode}", flush=True)
     db.execute("""CREATE TABLE IF NOT EXISTS book_seconds(ts REAL, venue TEXT, status TEXT, mid REAL, spread REAL,
         bid_025 REAL, ask_025 REAL, imb_010 REAL, imb_025 REAL, buy_1s REAL, sell_1s REAL, cvd REAL,
         top_bid_wall REAL, top_bid_wall_px REAL, top_ask_wall REAL, top_ask_wall_px REAL, event_age REAL)""")
@@ -205,6 +253,8 @@ def research_db():
 
 async def writer(st):
     db, last_prune = research_db(), 0.0
+    pending = {"rows": [], "trades": [], "coverage": [], "dropped": {}, "last_error": None}
+    last_ok = time.time()
     while True:
         await asyncio.sleep(1.0 - (time.time() % 1.0))
         now = time.time()
@@ -227,14 +277,27 @@ async def writer(st):
         tmp = OUT.with_suffix(".tmp")
         tmp.write_text(json.dumps(out, default=float))
         os.replace(tmp, OUT)
-        if rows:
-            db.executemany(INSERT_SQL, rows)
-        flush_trades(db, st)
-        db.commit()
-        if now - last_prune > 3600:
-            db.execute("DELETE FROM book_seconds WHERE ts < ?", (now - RETENTION_DAYS * 86400,))   # own research file only
-            db.execute("DELETE FROM trades WHERE received_ts < ?", (now - TRADE_RETENTION_DAYS * 86400,))
-            db.commit(); last_prune = now
+        pending["rows"].extend(rows)
+        take_trades(st, pending)
+        if persist(db, pending):
+            last_ok = now
+        else:
+            print(f"{datetime.now().isoformat(timespec='seconds')} research db write deferred: {pending['last_error']} "
+                  f"(pending {len(pending['rows'])} rows)", flush=True)
+            if now - last_ok > WRITE_FAIL_EXIT_S:
+                print("research db unwritable for too long; exiting for a clean restart", flush=True)
+                os._exit(3)
+        if now - last_prune > 3600 and not pending["rows"]:
+            try:
+                db.execute("DELETE FROM book_seconds WHERE ts < ?", (now - RETENTION_DAYS * 86400,))   # own file only
+                db.execute("DELETE FROM trades WHERE received_ts < ?", (now - TRADE_RETENTION_DAYS * 86400,))
+                db.commit()
+                last_prune = now
+            except sqlite3.Error:
+                try:
+                    db.rollback()
+                except sqlite3.Error:
+                    pass
 
 
 async def main():
@@ -243,4 +306,8 @@ async def main():
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except BaseException as exc:  # noqa: BLE001 - never linger half-alive holding the database; systemd restarts us
+        print(f"collector exiting: {type(exc).__name__}: {exc}", flush=True)
+    os._exit(1)

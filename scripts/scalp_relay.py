@@ -15,8 +15,10 @@ PER_MARKET = 3
 
 
 class TestingRelay:
-    def __init__(self, queue, per_market=PER_MARKET):
-        self.queue, self.per_market = queue, per_market
+    def __init__(self, queue, per_market=PER_MARKET, delivered=None):
+        # delivered(dedup_key) -> True only if that notice actually reached Telegram (SENT); a SELL is never sent
+        # for a BUY the owner did not receive (disabled, expired, rate-limited or still queued)
+        self.queue, self.per_market, self.delivered = queue, per_market, delivered
         self.open = {}            # (ticker, side) -> (book, signal id)
         self.count = {}           # ticker -> BUY notices relayed
 
@@ -36,6 +38,8 @@ class TestingRelay:
             return ok
         if kind == "SELL" and self.open.get(key) == (book, d["id"]):
             del self.open[key]
+            if self.delivered is not None and not self.delivered(f"TB|{book}|{d['id']}"):
+                return False
             reason = d.get("reason") or "5-MIN WINDOW ENDED"
             return self.queue(d["ts"], notify.TESTING_SELL, f"TS|{book}|{d['id']}",
                               notify.testing_sell(d["side"], d["ts"], d.get("bid"), reason), ticker=d["ticker"])

@@ -1956,7 +1956,13 @@ def main():
     next_disc, next_slow, ref_cache = 0.0, 0.0, (None, None)
     engine.cb_history = CoinbaseHistory()
     engine.master = MasterShadow()
-    relay = TestingRelay(engine.notify)      # TESTING BUY/SELL three-line notices (opt-in kinds)
+    def _delivered(key):
+        try:
+            r = engine.outbox.db.execute("SELECT status FROM notices WHERE dedup_key=?", (key,)).fetchone()
+            return bool(r) and r[0] == "SENT"
+        except Exception:  # noqa: BLE001 - unknown delivery -> do not send a SELL
+            return False
+    relay = TestingRelay(engine.notify, delivered=_delivered if engine.outbox is not None else None)
     engine.tox.on_event = relay.hook(engine.tox.BOOK)
     engine.chart.on_event = relay.hook(engine.chart.BOOK)
     threading.Thread(target=slow_worker, args=(engine, ledger, HOME / "horizons.sqlite3"), name="slow-work",

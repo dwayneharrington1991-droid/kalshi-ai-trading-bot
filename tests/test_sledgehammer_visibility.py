@@ -46,3 +46,17 @@ def test_panel_is_honest_and_scores_targets_separately():
     assert e["H"]["target"] != e["B"]["target"]                                   # settlement vs contract price
     b = p["scoreboard"]["B"]
     assert (b["correct"], b["incorrect"], b["pending"], b["accuracy"]) == (3, 5, 2, 0.375)
+
+
+def test_no_sell_for_a_buy_that_was_not_delivered():
+    sent, status = [], {}
+    r = scalp_relay.TestingRelay(lambda ts, kind, key, text, **kw: sent.append(key) or True,
+                                 delivered=lambda key: status.get(key) == "SENT")
+    h = r.hook("TOX")
+    h("BUY", {"ts": 1, "ticker": "M", "side": "UP", "id": 1, "ask": .4})   # queued but e.g. kind disabled
+    h("SELL", {"ts": 2, "ticker": "M", "side": "UP", "id": 1, "bid": .45})
+    assert sent == ["TB|TOX|1"]
+    h("BUY", {"ts": 3, "ticker": "M", "side": "UP", "id": 2, "ask": .4})
+    status["TB|TOX|2"] = "SENT"
+    h("SELL", {"ts": 4, "ticker": "M", "side": "UP", "id": 2, "bid": .45})
+    assert sent[-1] == "TS|TOX|2"

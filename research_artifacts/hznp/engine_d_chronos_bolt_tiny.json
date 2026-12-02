@@ -1,0 +1,87 @@
+{
+ "study": "Engine D zero-shot Chronos-Bolt tiny vs baselines (research)",
+ "forecasts": 2032,
+ "train_sample_forecasts": 770,
+ "results": {
+  "120": {
+   "threshold_abs_return": 0.00020064490934905698,
+   "CHRONOS": {
+    "calls": 800,
+    "accuracy": 0.545,
+    "coverage": 0.329,
+    "btc_direction_accuracy": 0.517,
+    "btc_direction_n": 404
+   },
+   "MOM120_12c": {
+    "calls": 836,
+    "accuracy": 0.566,
+    "coverage": 0.344
+   },
+   "BTC30_sign": {
+    "calls": 2411,
+    "accuracy": 0.511,
+    "coverage": 0.993
+   }
+  },
+  "180": {
+   "threshold_abs_return": 0.00028186214438012945,
+   "CHRONOS": {
+    "calls": 675,
+    "accuracy": 0.524,
+    "coverage": 0.303,
+    "btc_direction_accuracy": 0.468,
+    "btc_direction_n": 342
+   },
+   "MOM120_12c": {
+    "calls": 751,
+    "accuracy": 0.617,
+    "coverage": 0.337
+   },
+   "BTC30_sign": {
+    "calls": 2210,
+    "accuracy": 0.504,
+    "coverage": 0.992
+   }
+  },
+  "240": {
+   "threshold_abs_return": 0.0003534267158209481,
+   "CHRONOS": {
+    "calls": 579,
+    "accuracy": 0.528,
+    "coverage": 0.286,
+    "btc_direction_accuracy": 0.488,
+    "btc_direction_n": 293
+   },
+   "MOM120_12c": {
+    "calls": 670,
+    "accuracy": 0.639,
+    "coverage": 0.331
+   },
+   "BTC30_sign": {
+    "calls": 2010,
+    "accuracy": 0.525,
+    "coverage": 0.993
+   }
+  },
+  "300": {
+   "threshold_abs_return": 0.0003914753165356276,
+   "CHRONOS": {
+    "calls": 574,
+    "accuracy": 0.531,
+    "coverage": 0.315,
+    "btc_direction_accuracy": 0.505,
+    "btc_direction_n": 289
+   },
+   "MOM120_12c": {
+    "calls": 574,
+    "accuracy": 0.617,
+    "coverage": 0.315
+   },
+   "BTC30_sign": {
+    "calls": 1814,
+    "accuracy": 0.519,
+    "coverage": 0.994
+   }
+  }
+ }
+}

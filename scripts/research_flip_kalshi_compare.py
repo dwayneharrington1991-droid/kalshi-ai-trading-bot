@@ -71,7 +71,7 @@ def main():
     by = {}
     for line in open(a.rows):
         r = json.loads(line)
-        if r["ticker"] not in closes:
+        if not isinstance(r, dict) or "ticker" not in r or "tau" not in r or r["ticker"] not in closes:
             continue
         q = quote_at(db, r["ticker"], closes[r["ticker"]], r["tau"])
         if q is None:

@@ -34,7 +34,11 @@ Production baseline at start (2026-12-02 05:20Z): Smart Scalp 8770 `8a40887`, or
 5. Master ablation: run `research_master.py` on `scalp/master_shadow.jsonl` daily after install.
 6. Engine C: after ~3 days of level history, compact causal models offline.
 7. Engine F: derivatives features (funding, OI, basis) once >= 5 days collected.
-8. Daily: FLIP1 evaluator; XEX-TOX and XEX-CHART2 frozen evaluations when 100 markets complete (do not refit).
+8. Daily: FLIP1 evaluator. XEX-TOX (complete ~04:30Z Dec 3) and XEX-CHART2 (~17:30Z Dec 3): export fresh Kalshi
+   capture + book/cross seconds from Oracle, then ONE run of `research_xex_frozen.py --test ...` (no refit).
+   Pre-start pipeline check (in-sample, not a result): CHART2 -1.5c/call, TOX -0.6c/call.
+9. Feature-family ablation (`research_ablation.py`) locally after Engine D finishes (memory).
+10. Full local test suite before installs if the Actions outage continues (Linux-only files excluded).
 
 ## 2026-12-02 15:18Z — 8770 `6bfbef1` installed
 - Continuous opportunity scanner (SHADOW): both contracts every engine step for the whole market with the frozen

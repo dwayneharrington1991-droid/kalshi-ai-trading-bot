@@ -89,14 +89,32 @@ def main():
     rep = {"test": a.test, "mode": mode, "model_sha256_lf": hashlib.sha256(raw).hexdigest(), "floor": floor,
            "horizon_s": h, "markets_used": len(used), "markets_required": a.markets,
            "complete": len(used) >= a.markets, "excluded": excluded}
-    calls = []
+    calls, calls_all = [], []
     for k in used:
         for s in by_m[k]:
-            if s["d"] > 900 - h - so.DELAY_S - 10:           # same rule as the live scanner: >= h + 15 s must remain
-                continue
             p = so.predict(model, s["f"])
-            if p >= floor if spec["floor"] is not None else p > floor:
+            if not (p >= floor if spec["floor"] is not None else p > floor):
+                continue
+            calls_all.append((k[1], p, s))
+            if s["d"] <= 900 - h - so.DELAY_S - 10:          # same rule as the live scanner: >= h + 15 s must remain
                 calls.append((k[1], p, s))
+    # STRICT reading of the ORIGINAL freeze text (no post-freeze clarification): every call at any decision time;
+    # if there is no executable bid at decision + delay + horizon (including a horizon past the close) the call is a
+    # total loss of the entry. The final decision requires BOTH the strict and the clarified readings to pass, so the
+    # clarifications (written after interim live-shadow results had been viewed) can only make SUPPORTED harder.
+    strict = {}
+    for L in (5, 10):
+        pm = {}
+        for tk, p, s in calls_all:
+            e = s["econ"].get(L)
+            net = 0.0 if e is None else (e[h] if e.get(h) is not None else -e["paid"] - rx.sc.fee(e["paid"], 1, e["fm"]))
+            x = pm.setdefault(tk, [0.0, 0])
+            x[0] += net
+            x[1] += 1
+        n = sum(v[1] for v in pm.values())
+        strict[str(L)] = {"calls": n, "net_per_call": round(sum(v[0] for v in pm.values()) / n, 4) if n else None,
+                          "ci95_markets": rx.cluster_ci(pm)}
+    rep["strict_original_reading"] = strict
     res = {}
     for L in (5, 10):
         # No executable bid at the horizon (clarified 2026-12-02 ~18:45Z, before any prospective look, on development
@@ -129,11 +147,15 @@ def main():
                         "bid_rose_share": round(sum(l == "UP" for _, l in lab) / len(lab), 3) if lab else None,
                         "mean_p": round(sum(p for p, _ in lab) / len(lab), 3) if lab else None}
     rep["primary"] = res
-    ok = all(res[L]["ci95_markets"] and res[L]["ci95_markets"][0] > 0 for L in ("5", "10"))
+    ok_clar = all(res[L]["ci95_markets"] and res[L]["ci95_markets"][0] > 0 for L in ("5", "10"))
+    ok_strict = all(strict[L]["ci95_markets"] and strict[L]["ci95_markets"][0] > 0 for L in ("5", "10"))
+    rep["decision_components"] = {"clarified": ok_clar, "strict_original": ok_strict}
+    ok = ok_clar and ok_strict
     rep["decision"] = ("INCOMPLETE — do not interpret" if not rep["complete"] and not a.dry_run_before
                        else ("SUPPORTED" if ok else "NOT SUPPORTED") + ("" if not a.dry_run_before else " (dry run)"))
     Path(a.out).write_text(json.dumps(rep, indent=1))
-    print(json.dumps({k: rep[k] for k in ("test", "mode", "markets_used", "decision", "primary", "secondary")},
+    print(json.dumps({k: rep[k] for k in ("test", "mode", "markets_used", "decision", "decision_components",
+                                           "primary", "strict_original_reading", "secondary")},
                      indent=1))
 
 

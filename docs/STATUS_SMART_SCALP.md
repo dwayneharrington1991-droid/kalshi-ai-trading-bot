@@ -132,3 +132,18 @@ Merged with merge commits (histories preserved; nothing cherry-picked or overwri
 - SCALP3-PT arms `S1_PT3` / `S0_PT3` are recording silently (0 notices). The 300-market confirmatory count starts with the 03:00Z market on 2026-12-01.
 - Verifier: all units active; 8768 HEALTHY on 363a4af; openings and minute-6 SENT; 0 duplicates; 0 late BUYs; account sync NOT_CONFIGURED.
 - Research results: docs/scalp3-tpx-final5m-findings.md. No take-profit setting is profitable, and no FINAL 5 MIN method beats the Kalshi price.
+
+## 2026-12-02 05:04Z — 8a40887 installed (Sledgehammer 2 reliability)
+- Account sync: heartbeat decoupled from Kalshi requests; heartbeat, account-data, quote and liquidity freshness
+  are separate; one outage + one recovery notice; partial fills of one order share one notice (1.5 s settle by
+  execution time); fill direction verified against Kalshi settlement records.
+- Real-position alerts: NEAR RISK LIMIT / RISK LIMIT / MARKET CLOSING SOON (90 s, 30 s; independent of other
+  states) / DATA STALE (quote) / NO FULL-SIZE BID / live CHECK POSITION; safety alerts bypass quiet windows;
+  closed-market mismatches dashboard-only.
+- FINAL 5-MINUTE CALL: Kalshi-implied probability shown separately from measured historical accuracy (n >= 30);
+  10 s decision window; honest WAIT when no fresh quote.
+- Order-book collector (6f7887f): WAL journal + non-wedging writer; verified a 73 s full-table read on the live
+  file with collector rows <= 1.3 s old. Gaps (not backfilled): 2026-12-01 23:19:45Z-2026-12-02 02:36:32Z and
+  02:49:36Z-02:52:11Z.
+- Research: XEX-TOX toxicity candidate frozen (research_artifacts/hznp/xex_frozen_toxicity.json); prospective
+  test of 100 markets from 2026-12-02T03:30Z pending. No actionable BUY/SELL signals.

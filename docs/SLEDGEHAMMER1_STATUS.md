@@ -1,0 +1,27 @@
+# SLEDGEHAMMER 1 — engine status (persistent; newest first within each engine)
+
+Legend: PLANNED · IMPLEMENTED (code) · TESTS PASSED · SHADOW (installed, no actionable alerts) · PROSPECTIVELY
+VALIDATED · APPROVED (owner) · BLOCKED. Research is never reported as installed; installation is never accuracy.
+
+Production baseline at start (2026-12-02 05:20Z): Smart Scalp 8770 `8a40887`, order-book collector `6f7887f`,
+8768 `363a4af`. Frozen XEX-TOX prospective test (100 markets from 2026-12-02T03:30Z) untouched.
+
+| Engine | Status | Evidence / next step |
+|---|---|---|
+| A Chart intelligence | IMPLEMENTED in research (RSI, EMA 9/21, MACD, Bollinger z, green-run candles on Coinbase 15 s/5 s bars; `scripts/research_xex.py` CANDLES) | Dec 1 validation: no incremental value over Kalshi momentum (52–60% vs 57–63%). VWAP/ATR/ADX/volume profile/S-R not yet built. |
+| B Order book & executed pressure | IMPLEMENTED in research (Coinbase+Kraken CVD, depth imbalance, walls, VPIN-style toxicity, Kalshi queue imbalance and microprice) | Toxicity = best candidate (frozen XEX-TOX, prospective test running). Kalshi microprice/queue imbalance: no value. Collector writes per-second rows (WAL, verified). Multi-level depth/cancellation/absorption features: PLANNED. |
+| C Deep LOB models (TLOB, LiT, DeepLOB, LOBERT) | PLANNED | Needs multi-level book history (collector stores top-25 aggregates, not full levels) and offline GPU-free evaluation first. Not on production. |
+| D Time-series foundation models (TimesFM, Chronos-2, Moirai, TiRex, PatchTST, …) | PLANNED | Evaluate offline on BTC 1 s series vs persistence baseline; production only if lightweight and incremental. Existence/versions to be verified before use. |
+| E Smart scalping (2–5 min contract price) | SHADOW: 2–5 min research forecast (bid momentum) on 8770 + one research Telegram per market | Live 4-market test 54–62%; all exit methods negative after fees; toxicity +2.5¢/signal (CI −0.7…+5.3¢) under prospective test. BUY/SELL SIGNAL alerts NOT activated. |
+| F Regime & reversal; derivatives data | PLANNED (funding/OI/liquidations not collected) | Add a lawful public collector (bounded) before research. |
+| G Confidence & uncertainty | PARTIAL: FINAL 5 MIN shows Kalshi-implied separately from measured historical accuracy (n ≥ 30); freshness/liquidity gates on real-position alerts | Calibrated AI confidence not available yet; UQ/ensemble disagreement PLANNED. |
+| H Final settlement (minute 10) | SHADOW/LIVE research message: Kalshi-mid rule; 10 s window + honest WAIT | FINAL5-M: no method beat the Kalshi price (fresh 98 markets). Live 63/75 earlier; tracking continues. |
+| I Cross-exchange discovery | IMPLEMENTED in research (Coinbase/Kraken lead-lag 1 s) | Exchanges lead Kalshi by 1–2 s only (gone by 3 s). Binance via public data: PLANNED. Arbitrage repo/paper claims: not yet verified. |
+| J Anticipatory / contrarian | PLANNED | Uses A/B/F features; requires prospective evidence. |
+| K Last-minute flip | RESEARCH + prospective study FLIP1 (FLIP-G, proxy BRTI) running since 2026-11-30 | 2026-12-02: 174/300 markets; FLIP-G beats constant-rate Brier at all checkpoints but **Kalshi's own trailing-side price is better calibrated at every checkpoint** (significantly at 90 s and 15 s; FLIP1-K, `scripts/research_flip_kalshi_compare.py`); pre-declared economics: few signals, no edge. FLIP WARNING stays shadow. |
+| Master decision layer | PLANNED | Kalshi price is the baseline every engine must beat; only validated engines may influence actionable signals. |
+
+## Notes
+- FLIP1 daily evaluator failed on 2026-12-02 00:20 with "database is locked" (collector outage); re-run 05:20Z
+  succeeded after the WAL fix (no spec change).
+- Research reads of the live order-book DB are safe under WAL (73 s full-table read verified, collector unaffected).

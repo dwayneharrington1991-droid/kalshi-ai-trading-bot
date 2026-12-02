@@ -12,7 +12,7 @@ Production baseline at start (2026-12-02 05:20Z): Smart Scalp 8770 `8a40887`, or
 | B Order book & executed pressure | SHADOW on 8770 since 2026-12-02 05:54Z (`23a9267`): live Coinbase/Kraken walls (displayed resting size) kept apart from executed aggressor buy/sell, one-sided share 60 s / 5 min, from the collector's per-second snapshot. IMPLEMENTED in research (Coinbase+Kraken CVD, depth imbalance, walls, VPIN-style toxicity, Kalshi queue imbalance and microprice) | Toxicity = best candidate (frozen XEX-TOX, prospective test running). Kalshi microprice/queue imbalance: no value. Collector writes per-second rows (WAL, verified). Multi-level depth/cancellation/absorption features: PLANNED. |
 | C Deep LOB models (TLOB, LiT, DeepLOB, LOBERT) | PLANNED | Needs multi-level book history (collector stores top-25 aggregates, not full levels) and offline GPU-free evaluation first. Not on production. |
 | D Time-series foundation models (TimesFM, Chronos-2, Moirai, TiRex, PatchTST, …) | PLANNED | Evaluate offline on BTC 1 s series vs persistence baseline; production only if lightweight and incremental. Existence/versions to be verified before use. |
-| E Smart scalping (2–5 min contract price) | Message formats BUY SIGNAL / SELL SIGNAL / FLIP WARNING / CANCELLED implemented and tested, NOT deliverable (absent from delivery kinds; dashboard synthetic preview only). SHADOW: 2–5 min research forecast (bid momentum) on 8770 + one research Telegram per market | Live 4-market test 54–62%; all exit methods negative after fees; toxicity +2.5¢/signal (CI −0.7…+5.3¢) under prospective test. BUY/SELL SIGNAL alerts NOT activated. |
+| E Smart scalping (2–5 min contract price) | Continuous shadow scanner (frozen XEX-TOX) on 8770 since `a9a8042`. Message formats BUY SIGNAL / SELL SIGNAL / FLIP WARNING / CANCELLED implemented and tested, NOT deliverable (absent from delivery kinds; dashboard synthetic preview only). SHADOW: 2–5 min research forecast (bid momentum) on 8770 + one research Telegram per market | Live 4-market test 54–62%; all exit methods negative after fees; toxicity +2.5¢/signal (CI −0.7…+5.3¢) under prospective test. BUY/SELL SIGNAL alerts NOT activated. |
 | F Regime & reversal; derivatives data | COLLECTING since 2026-12-02 05:57Z: `kalshi-derivatives` (public Kraken Futures, Deribit, OKX funding/OI/mark + OKX filled liquidations; WAL; 0.3% CPU, 33 MB). Binance BLOCKED (HTTP 451 restricted location; not circumvented). Kraken funding = relativeFundingRate from `fd02b38` (earlier rows absolute). | Research needs days of data before any feature test. |
 | G Confidence & uncertainty | PARTIAL: FINAL 5 MIN shows Kalshi-implied separately from measured historical accuracy (n ≥ 30); freshness/liquidity gates on real-position alerts | Calibrated AI confidence not available yet; UQ/ensemble disagreement PLANNED. |
 | H Final settlement (minute 10) | SHADOW/LIVE research message: Kalshi-mid rule; 10 s window + honest WAIT | FINAL5-M: no method beat the Kalshi price (fresh 98 markets). Live 63/75 earlier; tracking continues. |
@@ -20,6 +20,18 @@ Production baseline at start (2026-12-02 05:20Z): Smart Scalp 8770 `8a40887`, or
 | J Anticipatory / contrarian | PLANNED | Uses A/B/F features; requires prospective evidence. |
 | K Last-minute flip | SHADOW flip monitor on 8770 (`23a9267`): final 120 s trailing contract ask/size + Kalshi-implied flip probability (labelled market price). RESEARCH + prospective study FLIP1 (FLIP-G, proxy BRTI) running since 2026-11-30 | 2026-12-02: 174/300 markets; FLIP-G beats constant-rate Brier at all checkpoints but **Kalshi's own trailing-side price is better calibrated at every checkpoint** (significantly at 90 s and 15 s; FLIP1-K, `scripts/research_flip_kalshi_compare.py`); pre-declared economics: few signals, no edge. FLIP WARNING stays shadow. |
 | Master decision layer | PLANNED | Kalshi price is the baseline every engine must beat; only validated engines may influence actionable signals. |
+
+## 2026-12-02 15:18Z — 8770 `6bfbef1` installed
+- Continuous opportunity scanner (SHADOW): both contracts every engine step for the whole market with the frozen
+  XEX-TOX model (sha256-pinned on LF bytes); multiple independent opportunities per market (60 s cooldown per side,
+  <= 3 open), horizon exits at the executable bid after fees, scanning resumes after exits. First 45 min: 16 shadow
+  signals, 14 scored, net -$0.39 (tiny sample; no claim).
+- Quote freshness fix: minute-scale reporting moved off the quote loop (was blocking Kalshi polling 11-14 s every
+  minute: 609 gaps > 10 s in 12 h). After install: 0 gaps > 10 s in 15.5 min, max 2.7 s. Scalp ledger and horizon
+  journal now WAL.
+- 30 s start-up grace for stale-quote alerts after a restart (a restart with an open position had sent one false
+  DATA STALE). Installs now wait until no real position is open.
+- CI caught a Linux-only model-digest mismatch (CRLF vs LF) before deployment; reproduced on Linux and fixed.
 
 ## Notes
 - FLIP1 daily evaluator failed on 2026-12-02 00:20 with "database is locked" (collector outage); re-run 05:20Z

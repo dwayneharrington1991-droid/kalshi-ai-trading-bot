@@ -1999,6 +1999,7 @@ def main():
                 engine.errors = (engine.errors + ["final five minute journal unavailable"])[-5:]
             engine.feed_watch(ts)
             intel = market_intel(ts)
+            fresh = False
             try:
                 mkt = engine.market
                 fresh = bool(mkt and engine.rows and engine.usable_quote(ts - mkt["opens"]))
@@ -2022,8 +2023,9 @@ def main():
                 engine.errors = (engine.errors + [f"{iso(ts)} opportunity scanner {type(exc).__name__}"])[-5:]
             try:
                 if engine.master is not None and engine.master.due(ts, engine.market):
-                    engine.master.record(ts, engine.market, engine.rows[-1] if engine.rows else None,
-                                         engine.tox.view_cache, engine.chart.view_cache, kalshi_mom120(engine, ts), intel)
+                    engine.master.record(ts, engine.market, engine.rows[-1] if engine.rows else None, fresh,
+                                         engine.tox.view_cache, engine.chart.view_cache,
+                                         kalshi_mom120(engine, ts), intel)
             except Exception as exc:  # noqa: BLE001 - shadow recorder never disturbs the paper service
                 engine.errors = (engine.errors + [f"{iso(ts)} master shadow {type(exc).__name__}"])[-5:]
             try:

@@ -25,11 +25,12 @@ def test_records_once_per_grid_slot_with_signed_inputs(tmp_path):
     m = sm.MasterShadow(tmp_path / "m.jsonl")
     tox = {"status": "SCANNING", "p_bid_rise": {"UP": .6, "DOWN": .45}}
     chart = {"status": "DATA STALE", "p_bid_rise": {"UP": .9, "DOWN": .1}}     # stale engine -> not used
-    assert m.record(OPEN + 10, MKT, ROW, tox, chart, {"UP": 6.0, "DOWN": -6.0}, INTEL) is None   # before first slot
-    r = m.record(OPEN + 31, MKT, ROW, tox, chart, {"UP": 6.0, "DOWN": -6.0}, INTEL)
-    assert m.record(OPEN + 45, MKT, ROW, tox, chart, {}, INTEL) is None       # same 30 s slot
-    assert m.record(OPEN + 61, MKT, ROW, tox, chart, {}, INTEL) is not None
+    assert m.record(OPEN + 10, MKT, ROW, True, tox, chart, {"UP": 6.0, "DOWN": -6.0}, INTEL) is None  # before first slot
+    r = m.record(OPEN + 31, MKT, ROW, True, tox, chart, {"UP": 6.0, "DOWN": -6.0}, INTEL)
+    assert m.record(OPEN + 45, MKT, ROW, True, tox, chart, {}, INTEL) is None  # same 30 s slot
+    assert m.record(OPEN + 61, MKT, ROW, True, tox, chart, {}, INTEL) is not None
     up, dn = r["sides"]["UP"], r["sides"]["DOWN"]
+    assert r["quote_fresh"] is True
     assert up["scores"]["chart2"] is None and up["scores"]["tox"] == .6
     assert up["flow60"] == .4 and dn["flow60"] == -.4 and abs(up["kalshi_mid"] - .41) < 1e-9
     assert up["agreement"]["up_votes"] == 3 and dn["agreement"]["down_votes"] == 3
@@ -42,4 +43,17 @@ def test_recording_stops_at_the_size_cap(tmp_path, monkeypatch):
     p.write_text("x" * 100)
     monkeypatch.setattr(sm, "MAX_BYTES", 50)
     m = sm.MasterShadow(p)
-    assert m.record(OPEN + 31, MKT, ROW, {}, {}, {}, INTEL) is None and p.read_text() == "x" * 100
+    assert m.record(OPEN + 31, MKT, ROW, True, {}, {}, {}, INTEL) is None and p.read_text() == "x" * 100
+
+
+def test_stale_quotes_are_not_recorded_as_market_inputs(tmp_path):
+    m = sm.MasterShadow(tmp_path / "m.jsonl")
+    r = m.record(OPEN + 31, MKT, ROW, False, {}, {}, {"UP": 6.0, "DOWN": -6.0}, INTEL)
+
+    assert r["quote_fresh"] is False
+    assert r["sides"]["UP"]["bid"] is None
+    assert r["sides"]["UP"]["ask"] is None
+    assert r["sides"]["UP"]["kalshi_mid"] is None
+    assert r["sides"]["UP"]["mom_cents"] is None
+    assert r["sides"]["UP"]["scores"]["mom"] is None
+    assert r["sides"]["UP"]["flow60"] == .4

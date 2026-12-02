@@ -132,7 +132,7 @@ def evaluate_all(a, books, cross):
                 f[key] = v if key.endswith("_wid") else sg * v
             sub.append(dict(s, f=f))
         tr = [s for s in sub if s["opens"] < a.split]
-        va = [s for s in sub if s["opens"] >= a.split]
+        va = [s for s in sub if a.split <= s["opens"] < a.val_end]      # protected windows excluded
         res = {"seconds_compute": float(z["seconds"]), "train": len(tr), "val": len(va)}
         for h in HS:
             r = {}
@@ -178,6 +178,7 @@ def main():
     ap.add_argument("--cross", nargs="+", required=True)
     ap.add_argument("--split", default="2026-12-02T00:00:00+00:00")
     ap.add_argument("--train-sample", type=int, default=1500)
+    ap.add_argument("--val-end", default="2026-12-02T03:30:00+00:00")
     ap.add_argument("--cache", required=True)
     ap.add_argument("--model")
     ap.add_argument("--evaluate", action="store_true")

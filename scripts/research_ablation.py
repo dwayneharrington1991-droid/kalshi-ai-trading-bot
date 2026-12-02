@@ -64,6 +64,7 @@ def main():
     ap.add_argument("--books", nargs="+", required=True)
     ap.add_argument("--cross", nargs="+", required=True)
     ap.add_argument("--split", default="2026-12-02T00:00:00+00:00")
+    ap.add_argument("--val-end", default="2026-12-02T03:30:00+00:00")
     ap.add_argument("--deriv-snap", nargs="*", default=[])
     ap.add_argument("--deriv-liq", nargs="*", default=[])
     ap.add_argument("--out", required=True)
@@ -73,7 +74,8 @@ def main():
         FAM["DERIV"] = G["DERIV"]
     ss = rx.build(a.kalshi, rx.load_books(a.books), rx.load_cross(a.cross))
     train = [s for s in ss if s["opens"] < a.split]
-    val = [s for s in ss if s["opens"] >= a.split]
+    # protected prospective windows (XEX-TOX from 03:30Z Dec 2, XEX-CHART2 from 16:30Z) are never used for selection
+    val = [s for s in ss if a.split <= s["opens"] < a.val_end]
     allc = uniq(sum(FAM.values(), []))
     sets = {"MOM": FAM["MOM"]}
     for f in FAM:

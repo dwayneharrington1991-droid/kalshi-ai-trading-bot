@@ -118,6 +118,8 @@ GROUPS = {
     "ALTS": ["eth_r30", "eth_r60", "sol_r30", "alt_r60", "btc_eth_div60"],
     "CANDLES": ["rsi15", "ema9_21_5s", "bb_z15", "macd15", "green_run5"],
     "LAG": ["kalshi_lag30"],
+    "KMICRO": ["k_qimb", "k_microtilt"],
+    "TOXICITY": ["cb_vpin300", "kr_vpin300", "cb_vpin60", "kr_vpin60"],
 }
 
 
@@ -170,6 +172,29 @@ def features(T, side, rows, times, d, books, cross):
     else:
         f.update(rsi15=None, bb_z15=None, macd15=None, green_run5=None)
     f["ema9_21_5s"] = None if not c5 else sg * (ema(c5, 9) - ema(c5, 21))
+    # Kalshi touch microstructure for this contract: queue imbalance and microprice tilt (size-weighted mid - mid)
+    r_now = rows[i] if i >= 0 else None
+    if r_now is not None:
+        ak, asz, bk2, bsz2 = sc.SIDES[side]
+        a_, as_, b_, bs_ = r_now[ak], r_now[asz], r_now[bk2], r_now[bsz2]
+        if None not in (a_, as_, b_, bs_) and as_ + bs_ > 0:
+            f["k_qimb"] = (bs_ - as_) / (bs_ + as_)
+            f["k_microtilt"] = ((a_ * bs_ + b_ * as_) / (bs_ + as_) - (a_ + b_) / 2) * 100
+        else:
+            f["k_qimb"] = f["k_microtilt"] = None
+    else:
+        f["k_qimb"] = f["k_microtilt"] = None
+    # Order-flow toxicity (VPIN-style): one-sided share of executed volume over a window, signed toward this side
+    for venue, pre in (("coinbase", "cb"), ("kraken", "kr")):
+        b_s, s_s = books.get((venue, "buy_1s")), books.get((venue, "sell_1s"))
+        for w in (60, 300):
+            if not b_s or not s_s:
+                f[f"{pre}_vpin{w}"] = None
+                continue
+            lo_i, hi_i = bisect.bisect_right(b_s.t, T - w), bisect.bisect_right(b_s.t, T)
+            lo_j, hi_j = bisect.bisect_right(s_s.t, T - w), bisect.bisect_right(s_s.t, T)
+            bv, sv = sum(b_s.v[lo_i:hi_i]), sum(s_s.v[lo_j:hi_j])
+            f[f"{pre}_vpin{w}"] = None if bv + sv <= 0 or hi_i - lo_i < w * 0.5 else sg * (bv - sv) / (bv + sv)
     # Kalshi lag: BTC moved (z of 30 s return) but this side's mid did not follow yet
     km_now, km_then = (sc.mid(rows[i], side) if i >= 0 else None), (sc.mid(rows[j30], side) if j30 >= 0 else None)
     cb30 = f["cb_r30"]
@@ -257,6 +282,7 @@ def evaluate(train, val, cols, h):
     c = w = 0
     brier = []
     nets = {L: [0.0, 0, 0] for L in (3, 5, 10, 15)}   # sum net, calls, filled
+    per_market = {L: {} for L in (3, 5, 10, 15)}
     markets_ok = {}
     for s, pi in zip(vv, p):
         a = s["labels"][h]
@@ -268,9 +294,12 @@ def evaluate(train, val, cols, h):
             for L, x in nets.items():
                 e = s["econ"].get(L)
                 x[1] += 1
+                pm = per_market[L].setdefault(s["ticker"], [0.0, 0])
+                pm[1] += 1
                 if e is not None and e.get(h) is not None:
                     x[0] += e[h]
                     x[2] += 1
+                    pm[0] += e[h]
         c += ok
         w += not ok
         x = markets_ok.setdefault(s["ticker"], [0, 0])
@@ -281,7 +310,27 @@ def evaluate(train, val, cols, h):
             "coverage": round(n / len(vv), 3) if vv else None, "brier": round(float(np.mean(brier)), 4),
             "markets_with_calls": len(markets_ok),
             "buy_calls_net_per_signal_by_delay": {L: (round(x[0] / x[1], 4) if x[1] else None) for L, x in nets.items()},
-            "buy_calls_fill_rate_by_delay": {L: (round(x[2] / x[1], 3) if x[1] else None) for L, x in nets.items()}}
+            "buy_calls_fill_rate_by_delay": {L: (round(x[2] / x[1], 3) if x[1] else None) for L, x in nets.items()},
+            "buy_calls_net_per_signal_ci95_markets": {L: cluster_ci(per_market[L]) for L in (5, 10)}}
+
+
+def cluster_ci(pm, B=2000, seed=3):
+    """95% bootstrap CI of sum(net)/sum(calls), resampling whole markets (overlapping calls are not independent)."""
+    import random
+    keys = list(pm)
+    if len(keys) < 5:
+        return None
+    rnd = random.Random(seed)
+    vals = []
+    for _ in range(B):
+        a = n = 0.0
+        for _k in keys:
+            x = pm[keys[rnd.randrange(len(keys))]]
+            a += x[0]
+            n += x[1]
+        vals.append(a / n if n else 0.0)
+    vals.sort()
+    return [round(vals[int(.025 * B)], 4), round(vals[int(.975 * B) - 1], 4)]
 
 
 def leadlag(paths, books):
@@ -344,6 +393,8 @@ def main():
     sets["BASE+FLOW"] = GROUPS["BASE"] + GROUPS["FLOW"]
     sets["BASE+ALTS"] = GROUPS["BASE"] + GROUPS["ALTS"]
     sets["BASE+CANDLES"] = GROUPS["BASE"] + GROUPS["CANDLES"]
+    sets["BASE+FLOW+KMICRO"] = GROUPS["BASE"] + GROUPS["FLOW"] + GROUPS["KMICRO"]
+    sets["BASE+FLOW+TOXICITY"] = GROUPS["BASE"] + GROUPS["FLOW"] + GROUPS["TOXICITY"]
     sets["ALL"] = sum(GROUPS.values(), [])
     rep = {"study": "XEX cross-exchange/cross-crypto/order-flow/candle forecasts of Kalshi bid direction (research)",
            "train_markets": len({s["ticker"] for s in train}), "validation_markets": len({s["ticker"] for s in val}),

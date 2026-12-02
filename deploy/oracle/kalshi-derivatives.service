@@ -1,0 +1,22 @@
+[Unit]
+Description=Kalshi BTC research: derivatives context collector (public funding/OI/liquidations; read-only, no orders)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=opc
+WorkingDirectory=/home/opc/dual-ai-alerts/derivatives
+ExecStart=/home/opc/kalshi-ai-trading-bot/.venv/bin/python /home/opc/dual-ai-alerts/derivatives/derivatives_collector.py
+Restart=always
+RestartSec=10
+Nice=10
+CPUQuota=5%
+MemoryMax=80M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/home/opc/dual-ai-alerts/derivatives
+UMask=0022
+
+[Install]
+WantedBy=multi-user.target

@@ -55,6 +55,8 @@ ACTIVE_MARKET_KINDS = frozenset({
     "MANUAL_RISK", "RISK_WARNING", "TIME_WARNING", "FINAL5",
     "REAL_EXIT", "REAL_RISK", "REAL_TIME", "REAL_STALE", "REAL_HOLD",
 }) | LIVE_KINDS
+# warnings about YOUR confirmed position (risk limit, closing time, stale data, live mismatch)
+SAFETY_KINDS = frozenset({"REAL_RISK", "REAL_TIME", "REAL_STALE"})
 EXPIRY_MARGIN_S = 1.0         # an expiring signal must arrive with at least this much life left, else not sent
 
 # routine/explanatory notices kept OFF Telegram by default (still recorded and shown on the dashboard)
@@ -386,6 +388,10 @@ def decide(n, now, cfg, sent_recent, sent_low_by_market):
     if now - n["created_at"] > MAX_AGE_S.get(n["kind"], DEFAULT_MAX_AGE_S):
         return "STALE_NOT_SENT", f"queued {now - n['created_at']:.0f} s ago"
     windows = cfg.get("quiet_windows", [])
+    if n["kind"] in SAFETY_KINDS:
+        # Real-position safety alerts are not held for the opening/minute-6 windows: a 10 s quote-bound warning held
+        # 30 s would be dropped for good. They come from a separate sender, so they never delay the opening alerts.
+        windows = []
     if n["kind"] == RESEARCH_FORECAST:
         windows = [*windows, *DEFAULT_CONFIG["quiet_windows"]]
     wait = quiet(now, n["market_opens"], windows)

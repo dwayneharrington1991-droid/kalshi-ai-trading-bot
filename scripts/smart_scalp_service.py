@@ -1142,7 +1142,10 @@ class Engine:
         if state in ("DATA STALE", "NO BID"):
             if v["seconds_left"] and cid not in self.real_stale:
                 self.real_stale[cid] = int(ts)
-                self.notify(ts, "REAL_STALE", f"RSTALE|{cid}|{int(ts)}", notify.real_position(v), **kw)
+                # no quote-bound expiry: this warning exists BECAUSE the quote is stale (age limit and market-close
+                # checks still apply in the delivery policy)
+                self.notify(ts, "REAL_STALE", f"RSTALE|{cid}|{int(ts)}", notify.real_position(v),
+                            **dict(kw, expires_at=None))
             return
         self.real_stale.pop(cid, None)
         if state == "EXIT WATCH":

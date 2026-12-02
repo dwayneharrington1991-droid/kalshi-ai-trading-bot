@@ -114,6 +114,7 @@ ACCOUNT_DATA_STALE_S = 15.0    # fills AND positions must have been read within 
 SETTLE_NOTICE_MAX_S = 1800.0  # paper settlement summaries only within 30 min of the market close
 REAL_STALE_REARM_S = 120.0     # a new DATA STALE alert needs >= this long continuously priced since the last one
 REAL_STALE_MIN_GAP_S = 300.0   # and at most one DATA STALE alert per position per 5 minutes (flicker-proof)
+STARTUP_GRACE_S = 30.0         # after an engine (re)start the first quotes are still arriving: no DATA STALE alert
 REAL_DEFAULTS = {"target": 0.05, "risk_limit": 0.10}   # $ per contract, net of fees; scalp/account.json overrides
 TP_TARGET, TP_STOP, TP_GRID_S = 0.05, 0.10, 15.0
 TP_MODEL_SHA = "89b70a769112219d1b3094533de1145422900ab2567ba40fa72aefdb2bee8b0e"
@@ -313,6 +314,7 @@ class Engine:
         self.real_stale_last = {}    # cycle id -> last DATA STALE alert time
         self.real_priced = {}        # cycle id -> start of the current continuously-priced stretch
         self.acct_hb_down, self.acct_hb_up, self.acct_hb_alerted = None, None, False
+        self.started_at = None       # first real-position evaluation (start-up grace for stale-quote alerts)
 
     def notify(self, ts, kind, key, text, **kw):
         """Queue a paper notice (never sends; never raises into the trading loop). True if newly queued."""
@@ -1231,8 +1233,12 @@ class Engine:
             kw["expires_at"] = datetime.fromisoformat(v["quote_at"]).timestamp() + sc.MAX_QUOTE_AGE_S
         if state == "DATA STALE" and str(v.get("reason", "")).startswith("account sync"):
             return               # account outage: one debounced ACCOUNT_SYNC notice covers it (dashboard shows it)
+        if self.started_at is None:
+            self.started_at = ts
         if state in ("DATA STALE", "NO BID"):
             self.real_priced.pop(cid, None)
+            if ts - self.started_at < STARTUP_GRACE_S:
+                return               # a restart's first seconds: no fresh quote yet is not a market data problem
             if (v["seconds_left"] and cid not in self.real_stale
                     and ts - self.real_stale_last.get(cid, -1e9) >= REAL_STALE_MIN_GAP_S):
                 self.real_stale[cid] = int(ts)

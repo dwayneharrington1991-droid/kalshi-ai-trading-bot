@@ -83,6 +83,7 @@ def test_closing_soon_sends_time_warnings_with_the_actual_net(tmp_path):
 def test_stale_quote_and_stale_account_never_report_a_price(tmp_path):
     e, phone = t.engine_at(tmp_path, 300, ub=0.40), Phone()
     c = t.cyc(qty=5, avg=0.40, fees=0.09)
+    step(e, tmp_path, OPEN + 296, [c], phone)                          # fresh first evaluation (start-up grace)
     v = step(e, tmp_path, OPEN + 330, [c], phone)["positions"][0]      # last quote 30 s old
     assert v["state"] == "DATA STALE" and v["bid"] is None and v["net_est"] is None
     step(e, tmp_path, OPEN + 332, [c], phone)                          # same stale episode: no repeat
@@ -174,3 +175,15 @@ def test_closing_warning_is_sent_even_with_no_full_size_bid_or_an_earlier_risk_a
     for k in range(5):
         step(e, tmp_path, OPEN + 876 + 2 * k, [c], phone)
     assert len([m for m in phone.msgs if m.startswith("⏱️")]) == 2          # never repeated
+
+
+def test_restart_with_an_open_position_does_not_send_a_false_stale_alert(tmp_path):
+    """Production 2026-12-02 14:51:05: a release restart with an open position sent DATA STALE before the first
+    fresh quote arrived. A 30 s start-up grace now covers that; a genuine stale quote later is still reported."""
+    e, phone = t.engine_at(tmp_path, 300, ub=0.40), Phone()
+    c = t.cyc(qty=5, avg=0.40, fees=0.09)
+    step(e, tmp_path, OPEN + 330, [c], phone)                  # first evaluation after start, quote 30 s old
+    step(e, tmp_path, OPEN + 340, [c], phone)
+    assert phone.msgs == []
+    step(e, tmp_path, OPEN + 362, [c], phone)                  # still stale beyond the grace: genuine
+    assert heads(phone) == ["⚠️ DATA STALE UP — value unknown"]

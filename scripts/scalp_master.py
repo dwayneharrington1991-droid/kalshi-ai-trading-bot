@@ -5,6 +5,7 @@ live in 8770, plus agreement/disagreement measures, to an append-only JSONL file
 decision here: offline scripts (research_master.py) label these rows with the executable bid direction at
 120/180/240/300 s and test, prospectively, whether combinations, agreement filters or calibrated blends beat
 each engine alone (ablation), before anything may become a signal.
+Kalshi quote and momentum fields are omitted unless the caller confirms the quote is fresh.
 
 Engines recorded (each a probability-like score toward that contract's bid rising, or None if unavailable):
   tox      frozen XEX-TOX p (executed one-sided pressure)                     — Engine B/I
@@ -59,10 +60,11 @@ class MasterShadow:
         slot = (market["ticker"], int((ts - market["opens"]) // GRID_S))
         return slot != self.last_slot and (ts - market["opens"]) >= GRID_S
 
-    def record(self, ts, market, row, tox_view, chart_view, mom, intel):
+    def record(self, ts, market, row, quote_fresh, tox_view, chart_view, mom, intel):
         if not self.due(ts, market):
             return None
         self.last_slot = (market["ticker"], int((ts - market["opens"]) // GRID_S))
+        quote_fresh = bool(quote_fresh and row is not None)
         try:
             if self.path.exists() and self.path.stat().st_size > MAX_BYTES:
                 return None
@@ -80,11 +82,11 @@ class MasterShadow:
                 flows.append(x["one_sided"])
         flow = sum(flows) / len(flows) if flows else None
         out = {"ts": round(ts, 3), "ticker": market["ticker"], "t": round(ts - market["opens"], 1),
-               "secs_left": round(market["closes"] - ts, 1), "sides": {}}
+               "secs_left": round(market["closes"] - ts, 1), "quote_fresh": quote_fresh, "sides": {}}
         for side, sg, bid_k, ask_k in (("UP", 1, "ub", "ua"), ("DOWN", -1, "db", "da")):
-            bid, ask = (row or {}).get(bid_k), (row or {}).get(ask_k)
+            bid, ask = ((row or {}).get(bid_k), (row or {}).get(ask_k)) if quote_fresh else (None, None)
             kal = (bid + ask) / 2 if bid is not None and ask is not None else None
-            m = (mom or {}).get(side)
+            m = (mom or {}).get(side) if quote_fresh else None
             scores = {"tox": tox.get(side) if tox_ok else None, "chart2": ch.get(side) if ch_ok else None,
                       "mom": mom_score(m),
                       "flow": None if flow is None else 0.5 + 0.5 * max(-1.0, min(1.0, sg * flow))}

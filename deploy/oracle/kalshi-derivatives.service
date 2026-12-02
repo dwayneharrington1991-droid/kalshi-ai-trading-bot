@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 User=opc
 WorkingDirectory=/home/opc/dual-ai-alerts/derivatives
-ExecStart=/home/opc/kalshi-ai-trading-bot/.venv/bin/python /home/opc/dual-ai-alerts/derivatives/derivatives_collector.py
+ExecStart=/bin/bash -c "exec /home/opc/kalshi-ai-trading-bot/.venv/bin/python /home/opc/dual-ai-alerts/derivatives/derivatives_collector.py"
 Restart=always
 RestartSec=10
 Nice=10

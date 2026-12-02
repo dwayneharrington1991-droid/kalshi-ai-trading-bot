@@ -1,10 +1,23 @@
-{"frozen_at_utc": "2026-12-02T03:06:09Z",
+{
+ "frozen_at_utc": "2026-12-02T03:06:09Z",
  "study": "XEX-TOX prospective test (research only; no live alerts, no change to production)",
  "candidate": "TOXICITY: logistic regression on cb_vpin60, cb_vpin300, kr_vpin60, kr_vpin300 (signed one-sided share of executed Coinbase/Kraken BTC volume) + missing flags, fitted ONLY on markets opening 2026-12-01 00:00-14:00Z (scripts/research_xex.py, deterministic); call threshold = 60th percentile of |p-0.5| on that training set",
- "comparators": ["BASE (Kalshi bid momentum 30 s / 120 s, same fit)", "BASE+FLOW", "MOM120_12c rule"],
+ "comparators": [
+  "BASE (Kalshi bid momentum 30 s / 120 s, same fit)",
+  "BASE+FLOW",
+  "MOM120_12c rule"
+ ],
  "primary": "net per signal after both fees for BUY calls (p>0.5) at the 300 s horizon, human delay 5 s and 10 s, entry at an ask <= the decision ask with size >= 1 (else counted as $0), exit at the first executable bid at decision+delay+300 s",
  "decision_rule": "SUPPORTED only if the market-clustered 95% bootstrap CI lower bound of primary net per signal > 0 at BOTH 5 s and 10 s; otherwise NOT SUPPORTED. One look at the end.",
  "sample": "first 100 complete markets opening at or after 2026-12-02T03:30:00Z with continuous order-book data (collector gaps excluded and listed, never filled)",
- "secondary": ["directional accuracy, coverage and Brier for 120/180/240/300 s", "fill rate", "drawdown"],
+ "secondary": [
+  "directional accuracy, coverage and Brier for 120/180/240/300 s",
+  "fill rate",
+  "drawdown"
+ ],
  "development_evidence": "Dec 1 validation (37 markets, looked at several times): 300 s accuracy 74.8% at 37% coverage; net/signal +2.5c at 5 s, CI [-0.7c, +5.3c]. Not a validated result.",
- "data_safety": "the live orderbook_research.sqlite3 (rollback journal) is NEVER read directly by research: copy the file with cp first and read only the copy; long reads on the live file block the collector's writes and the collector does not recover (2026-12-01/02 incidents)."}
+ "data_safety": "the live orderbook_research.sqlite3 (rollback journal) is NEVER read directly by research: copy the file with cp first and read only the copy; long reads on the live file block the collector's writes and the collector does not recover (2026-12-01/02 incidents).",
+ "clarifications": [
+  "2026-12-02T19:10Z, BEFORE any prospective look (pipeline checked on pre-start data only): evaluation by scripts/research_xex_frozen.py. (1) Calls only where >= horizon + delay + 10 s remain before the close (same rule as the live scanner; later decisions have no horizon). (2) If no executable bid exists at the horizon (+4 s tolerance), exit at the first later executable bid before the close, else at settlement value (no fee); unknown outcome = total loss. (3) Markets need >= 95% Coinbase-second coverage; exclusions listed. Decision rule, threshold, model and sample size unchanged. BUY call = p > 0.5 + call_threshold from the frozen parameter file."
+ ]
+}

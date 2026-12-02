@@ -284,6 +284,20 @@ def extra_features(T, sg, books, opens, k_mom120=None):
     return out
 
 
+def late_exit(rows, times, t, side, paid, fm, outcome):
+    """No executable bid at the horizon: the first LATER executable bid (fresh row, size >= 1, bid > 0) before the
+    close, else the settlement value (1 if this contract won, else 0; no fee at settlement). None if unknown."""
+    bk, sk = sc.SIDES[side][2], sc.SIDES[side][3]
+    for j in range(bisect.bisect_left(times, t), len(rows)):
+        r = rows[j]
+        if sc.fresh(r) and r[bk] is not None and r[sk] is not None and r[sk] >= 1 and r[bk] > 0:
+            return sc.exit_net(r[bk], paid, fm)
+    if outcome not in (0, 1):
+        return None
+    won = (outcome == 1) == (side == "UP")
+    return (1.0 if won else 0.0) - paid - sc.fee(paid, 1, fm)
+
+
 def build(paths, books, cross):
     out = []
     for m in markets(paths, "2026-12-01T00:00:00+00:00", None):
@@ -315,12 +329,15 @@ def build(paths, books, cross):
                             econ[L] = None                      # missed entry
                             continue
                         paid = rows[k][ak]
-                        econ[L] = {}
+                        econ[L] = {"paid": paid, "fm": m["fee_multiplier"] or 1.0}   # str keys; horizons are int
                         for h in HORIZONS:
                             if d + L + h >= 899:
                                 continue
                             xb = hp.bid_at(rows, times, d + L + h, side, 899)
                             econ[L][h] = None if xb is None else sc.exit_net(xb, paid, m["fee_multiplier"] or 1.0)
+                            if xb is None:
+                                econ[L][f"alt{h}"] = late_exit(rows, times, d + L + h, side, paid,
+                                                               m["fee_multiplier"] or 1.0, m.get("outcome"))
                     out.append({"ticker": m["ticker"], "opens": m["opens_at"], "d": d, "side": side, "bid": bid,
                                 "f": features(opens + d, side, rows, times, d, books, cross), "labels": labels,
                                 "econ": econ})

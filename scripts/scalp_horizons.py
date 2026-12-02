@@ -162,6 +162,10 @@ class HorizonJournal:
     def __init__(self, path):
         self.path = Path(path)
         self.db = sqlite3.connect(self.path, timeout=.2)
+        try:   # WAL: read-only reporting connections never block quote inserts
+            self.db.execute("PRAGMA journal_mode=WAL")
+        except sqlite3.Error:
+            pass
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS horizon_market(ticker TEXT PRIMARY KEY, opens REAL, closes REAL);
             CREATE TABLE IF NOT EXISTS horizon_quote(

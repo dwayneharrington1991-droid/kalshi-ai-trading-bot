@@ -48,3 +48,21 @@ def test_new_formats_exist_but_cannot_be_delivered():
     assert "🟢 BUY SIGNAL — DOWN" in previews[0] and "Target-hit confidence: 60% (calibrated)" in previews[0]
     assert previews[2].splitlines()[1] == "🚨 FLIP WARNING!" and "Potential flip: UP → DOWN" in previews[2]
     assert sn.flip_cancelled().startswith("⚠️ FLIP WARNING CANCELLED")
+
+
+def test_reporting_reads_never_block_the_quote_loop(tmp_path):
+    import inspect
+    led = ss.Ledger(tmp_path / "s.sqlite3")
+    assert led.db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+    for k in range(200):
+        led.add(1000.0 + k, "PAPER_SIGNAL", "S1_DV_EDGE", "KXBTC15M-TEST", "UP", 1, .4, t=float(k))
+    ro = ss.ReadOnlyLedger(led.path)
+    cur = ro.db.execute("SELECT * FROM events")               # a long reporting read is open...
+    cur.fetchone()
+    led.add(2000.0, "PAPER_SIGNAL", "S1_DV_EDGE", "KXBTC15M-TEST", "UP", 1, .4, t=1.0)   # ...the writer still commits
+    assert ss.performance(ro) is not None
+    main_src = inspect.getsource(ss.main)
+    assert "performance(" not in main_src and "horizon_scoreboard(" not in main_src   # moved to slow_worker
+    from scalp_horizons import HorizonJournal
+    hj = HorizonJournal(tmp_path / "h.sqlite3")
+    assert hj.db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"

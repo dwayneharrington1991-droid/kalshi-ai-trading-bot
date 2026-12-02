@@ -237,6 +237,11 @@ class Ledger:
     def __init__(self, path):
         path.parent.mkdir(parents=True, exist_ok=True)
         self.db = sqlite3.connect(str(path), check_same_thread=False)
+        self.path = Path(path)
+        try:   # WAL: the slow-work thread's long reads never block this writer (and vice versa)
+            self.db.execute("PRAGMA journal_mode=WAL")
+        except sqlite3.Error:
+            pass
         self.db.executescript(
             "CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, ts REAL, kind TEXT, book TEXT, ticker TEXT,"
             " side TEXT, qty REAL, price REAL, fee REAL, net REAL, detail TEXT);"
@@ -1637,6 +1642,53 @@ def performance(ledger):
             "excluded_for_data_defects": sorted(f"{b} {t}" for b, t in excluded)}
 
 
+class ReadOnlyLedger:
+    """Separate read-only connection for heavy reporting queries (never holds the writer's lock)."""
+
+    def __init__(self, path):
+        self.db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10, check_same_thread=False)
+        self.lock = threading.Lock()
+
+
+def slow_worker(engine, ledger, horizons_path, period=60.0, poll=5.0):
+    """Minute-scale reporting work (official outcomes, leftover settlement, performance, opening alerts, the
+    once-per-market horizon scoreboard) OFF the quote loop: on this one-core server it used to stop Kalshi polling for
+    11-14 s every minute (58 stale gaps per hour, measured 2026-12-02)."""
+    ro, next_perf = None, 0.0
+    while True:
+        ts = now_ts()
+        if ts >= next_perf:
+            next_perf = ts + period
+            try:
+                if ro is None:
+                    ro = ReadOnlyLedger(ledger.path)
+                outcomes = score_final5(ledger)
+                with engine.lock:
+                    engine.settle_leftovers(ts, outcomes)
+                perf = performance(ro)
+                alerts = opening_alerts()
+                with engine.lock:
+                    engine.state["performance"] = perf
+                    engine.state["opening_alerts"] = alerts
+            except Exception as exc:  # noqa: BLE001
+                ro = None
+                engine.errors = (engine.errors + [f"{iso(ts)} perf {type(exc).__name__}: {exc}"])[-5:]
+        m = engine.market
+        if engine.horizons is not None and m and m["opens"] != engine.horizon_scored_at:
+            opens = m["opens"]
+            try:
+                hdb = sqlite3.connect(f"file:{horizons_path}?mode=ro", uri=True, timeout=10)
+                try:
+                    engine.horizon_scores = horizon_scoreboard(hdb, opens - 86400, opens)
+                finally:
+                    hdb.close()
+            except sqlite3.Error:
+                engine.errors = (engine.errors + ["horizon scoreboard unavailable"])[-5:]
+                engine.horizon_scores = None
+            engine.horizon_scored_at = opens
+        time.sleep(poll)
+
+
 def opening_alerts():
     """Last opening and minute-6 deliveries of the SEPARATE production alert service (read-only)."""
     if not ALERTS.exists():
@@ -1872,6 +1924,8 @@ def main():
                scalp2p_model_sha256=engine.tp_sha,
                version=STRATEGY_VERSION, execution_version=EXECUTION_VERSION, strategies=STRATEGIES)
     next_disc, next_slow, ref_cache = 0.0, 0.0, (None, None)
+    threading.Thread(target=slow_worker, args=(engine, ledger, HOME / "horizons.sqlite3"), name="slow-work",
+                     daemon=True).start()
     while True:
         ts = now_ts()
         telegram_config = notify.load_config(HOME / "telegram.json")
@@ -1908,27 +1962,7 @@ def main():
         except Exception as exc:  # noqa: BLE001 - a failed read is recorded; the page shows SYSTEM INACTIVE
             engine.errors = (engine.errors + [f"{iso(ts)} {type(exc).__name__}: {str(exc)[:120]}"])[-5:]
             view = None
-        if engine.horizons and engine.market and engine.market["opens"] != engine.horizon_scored_at:
-            try:
-                opens = engine.market["opens"]
-                engine.horizon_scores = horizon_scoreboard(engine.horizons.db, opens - 86400, opens)
-                engine.horizon_scored_at = opens
-            except sqlite3.Error:
-                engine.errors = (engine.errors + ["horizon scoreboard unavailable"])[-5:]
-                engine.horizon_scores = None
-                engine.horizon_scored_at = engine.market["opens"]
-        if ts >= next_slow:
-            next_slow = ts + 60
-            try:
-                outcomes = score_final5(ledger)
-                with engine.lock:
-                    engine.settle_leftovers(ts, outcomes)
-                perf = performance(ledger)
-                engine.state["opening_alerts"] = opening_alerts()
-            except Exception as exc:  # noqa: BLE001
-                engine.errors = (engine.errors + [f"{iso(ts)} perf {type(exc).__name__}: {exc}"])[-5:]
-                perf = engine.state.get("performance")
-            engine.state["performance"] = perf
+        # minute-scale reporting runs in slow_worker (a separate thread) so quote polling never pauses
         with engine.lock:
             try:
                 engine.maybe_live_final5(now_ts())

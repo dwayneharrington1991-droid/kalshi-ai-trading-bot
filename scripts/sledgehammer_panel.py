@@ -79,7 +79,8 @@ def build(now_iso, tox, chart, master_row, intel, flip, final5, market_open):
         return len(o) if isinstance(o, list) else (o if isinstance(o, int) else 0)
     n = n_open(tox) + n_open(chart)
     row("E", "Contract-price targets", "TESTING", f"{n} open shadow scalp(s)" if n else "WAIT", SCALP, "5 min",
-        "BUY/SELL from the frozen target table (70% target-hit design; held-out net +1.8c, CI spans 0)", at=now_iso)
+        "BUY/SELL from the frozen target table; independent-trade held-out: 40% target hit, -12.6c/trade (n=15) — "
+        "experimental, not profitable so far", at=now_iso)
     row("F", "Market reversals", "COLLECTING", "UNAVAILABLE", PRICE, "—",
         "derivatives (funding, open interest, liquidations) collecting; reversal features research only")
     row("G", "Confidence & uncertainty", "TESTING", "—", "calibration of the engines", "—",

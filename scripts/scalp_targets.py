@@ -4,16 +4,19 @@ Target model: the frozen empirical table research_artifacts/hznp/target_table_v1
 scripts/research_target_table.py from markets before the protected windows). For an entry at executable ask A with
 L seconds left, the SELL target is A + offset where offset is the largest gain in the highest executable bid that was
 reached within 5 minutes in >= 70% of training cases for that (ask band, time-left band); only bands that netted > 0
-after fees in training have a target. Held-out (Dec 2 00:00-03:30Z): target hit 70%, net +1.8c/signal, 95% CI
-[-16c, +14c] — NOT validated as profitable.
+after fees in training have a target. Held-out (Dec 2 00:00-03:30Z), overlapping entries: target hit 70%, net
++1.8c (CI -16c..+14c). Simulated as INDEPENDENT one-at-a-time trades (what this class does): 15 trades, target hit
+40%, net -12.6c/trade (95% CI -23c..-0.6c) — NOT profitable so far; experimental only (research_scalp_gate.py).
+A multi-engine gate (momentum, chart, pressure, reversal, cross-exchange) did not improve it on held-out data.
 
 Every engine second, for BOTH contracts:
-  * BUY when the side has no open scalp, the quote is fresh, >= 315 s remain, the ask has size >= 1 and the table
-    has a target for (ask, time left). The BUY names the side; the SELL target is for the SAME side.
+  * BUY when NO scalp is open in this market (one at a time, never both sides), the quote is fresh, >= 315 s
+    remain, the ask has size >= 1 and the table has a target for (ask, time left). The SELL is for the SAME side.
   * SELL (same side, never switched) at the executable bid (size >= 1) when the bid reaches the target
     (TARGET REACHED) or when the 5-minute window ends / the market is about to close (WINDOW ENDED).
-  * After a SELL that side is free again: multiple independent opportunities per market, no per-market cap.
-Every withheld opportunity is counted by reason (no_target, stale_quote, too_late, no_liquidity, side_open).
+  * After a SELL the market is free again at once: independent opportunities, no per-market cap, no fixed cooldown
+    (a held-out comparison found no difference between no cooldown, 60 s and a state-change rule).
+Every withheld opportunity is counted by reason (no_target, stale_quote, too_late, no_liquidity, scalp_open).
 Signals only: queues text, never places orders.
 """
 import hashlib
@@ -27,7 +30,7 @@ TABLE_PATH = HERE / "target_table_v1.json"
 TABLE_SHA = "7f4fc157bb1b0a97fd8a13ffd245e45b6703dd4fdb1935e51708808b5d844359"
 BOOK, KIND_SIGNAL, KIND_EXIT = "TARGET_SCALP_SHADOW", "SHADOW_TGT_SIGNAL", "SHADOW_TGT_EXIT"
 MIN_LEFT, WINDOW_S, CLOSE_GUARD_S, MIN_NET = 315.0, 300.0, 10.0, 0.01
-COOLDOWN_S = 60.0                  # per side after an exit: no SELL immediately followed by a BUY
+COOLDOWN_S = 0.0                   # replaced by one-open-scalp-per-market duplicate protection (2026-12-02)
 
 
 def load_table(path=TABLE_PATH, sha=TABLE_SHA):
@@ -122,13 +125,13 @@ class TargetScalper:
             return
         # 2) look for new opportunities on both contracts
         for side in ("UP", "DOWN"):
-            if side in self.open:
-                self._why("side_open")
+            if self.open:                                         # one open scalp per market, any side
+                self._why("scalp_open")
                 continue
             if left < MIN_LEFT:
                 self._why("too_late")
                 continue
-            if ts - self.last_exit.get(side, -1e9) < COOLDOWN_S:
+            if ts - max(self.last_exit.values(), default=-1e9) < max(COOLDOWN_S, 1.0):   # not in the exit second
                 self._why("cooldown")
                 continue
             ak, asz = sc.SIDES[side][0], sc.SIDES[side][1]

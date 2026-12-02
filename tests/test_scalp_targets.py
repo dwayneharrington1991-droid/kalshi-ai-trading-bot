@@ -54,10 +54,22 @@ def test_down_side_and_window_end_and_independent_opportunities(tmp_path):
     s.step(t0, MKT, row(ua=.70, da=.30, db=.28), True)              # only DOWN @ 30 has a target
     assert sent[0][2].splitlines()[1:] == ["🔴 BUY DOWN @ 30%", "SELL DOWN @ 55% — NEXT 2–5 MIN"]
     s.step(t0 + 1, MKT, row(ua=.70, da=.30, db=.28), True)          # same side open -> no duplicate
-    assert [k for k, _, _ in sent].count("PRED_BUY") == 1 and s.withheld.get("side_open")
+    assert [k for k, _, _ in sent].count("PRED_BUY") == 1 and s.withheld.get("scalp_open")
     s.step(MKT["closes"] - 9, MKT, row(ua=.70, da=.30, db=.29), True)   # close guard -> window ended
     assert sent[-1][2].splitlines()[1:] == ["SELL DOWN @ 29%", "WINDOW ENDED"]
     assert "DOWN" not in s.open
+
+
+def test_one_open_scalp_per_market_never_both_sides_and_immediate_next_opportunity(tmp_path):
+    s, sent = make(tmp_path)
+    t0 = OPEN + 500
+    s.step(t0, MKT, row(), True)                                    # BUY UP @ 62
+    s.step(t0 + 5, MKT, row(ua=.70, da=.30, db=.28), True)          # DOWN @ 30 qualifies but a scalp is open
+    assert [k for k, _, _ in sent] == ["PRED_BUY"] and s.withheld["scalp_open"] >= 1
+    s.step(t0 + 6, MKT, row(ua=.70, ub=.83, da=.30, db=.28), True)  # UP target reached -> SELL UP
+    s.step(t0 + 7, MKT, row(ua=.70, da=.30, db=.28), True)          # next second: independent DOWN opportunity
+    assert [k for k, _, _ in sent] == ["PRED_BUY", "PRED_SELL", "PRED_BUY"]
+    assert "SELL UP @" in sent[1][2] and "🔴 BUY DOWN @ 30%" in sent[2][2]
 
 
 def test_withheld_reasons_and_stale_quotes(tmp_path):
@@ -77,6 +89,6 @@ def test_no_sell_for_a_buy_that_was_not_delivered_and_restart_restores(tmp_path)
     assert [k for k, _, _ in sent] == ["PRED_BUY"]                  # exit recorded, SELL not sent
     s2, _ = make(tmp_path)
     s2.ledger = s.ledger
-    s.step(OPEN + 570, MKT, row(), True)                            # new opportunity after the 60 s cooldown
+    s.step(OPEN + 503, MKT, row(), True)                            # independent new opportunity
     s2.restore()
     assert "UP" in s2.open and s2.open["UP"]["target"] == 0.82

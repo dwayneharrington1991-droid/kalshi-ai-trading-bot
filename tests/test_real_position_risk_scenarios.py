@@ -75,7 +75,9 @@ def test_closing_soon_sends_time_warnings_with_the_actual_net(tmp_path):
     step(e, tmp_path, OPEN + 812, [c], phone, ub=0.71)              # 88 s left
     step(e, tmp_path, OPEN + 814, [c], phone, ub=0.71)
     step(e, tmp_path, OPEN + 872, [c], phone, ub=0.71)              # 28 s left
-    assert heads(phone) == ["⏱ 88s LEFT UP — 71¢", "⚠️ CLOSING SOON UP — 71¢"]
+    assert heads(phone) == ["⏱️ MARKET CLOSING SOON", "⏱️ MARKET CLOSING SOON"]
+    assert "TIME REMAINING: 88 SECONDS" in phone.msgs[0] and "TIME REMAINING: 28 SECONDS" in phone.msgs[1]
+    assert "CURRENT BID: 71¢ · ESTIMATED NET P&L: -$" in phone.msgs[1]
 
 
 def test_stale_quote_and_stale_account_never_report_a_price(tmp_path):
@@ -154,3 +156,21 @@ def test_flickering_bid_size_sends_one_stale_warning_not_a_flood(tmp_path):
     e.add_row(OPEN + 544, t.quote(0.40, 0.42, size=5), 100000, OPEN + 543.5)
     step(e, tmp_path, OPEN + 544, [c], phone)
     assert heads(phone) == ["⚠️ NO FULL-SIZE BID UP"] * 2     # a genuine new episode after >5 min
+
+
+def test_closing_warning_is_sent_even_with_no_full_size_bid_or_an_earlier_risk_alert(tmp_path):
+    """Production 2026-12-02 7:25-7:30 PM MST: a losing position got RISK LIMIT, then NO FULL-SIZE BID, then settled
+    at 0 with no closing-time warning. Closing warnings are now independent of other states."""
+    e, phone = t.engine_at(tmp_path, 700, ub=0.40), Phone()
+    c = t.cyc(qty=5, avg=0.50, fees=0.10)
+    step(e, tmp_path, OPEN + 702, [c], phone, ub=0.38)                      # risk limit reached
+    assert heads(phone) == ["⚠️ RISK LIMIT UP — 38¢"]
+    e.add_row(OPEN + 812, t.quote(0.37, 0.39, size=2), 100000, OPEN + 811.5)  # bid too small for 5
+    step(e, tmp_path, OPEN + 812, [c], phone)                               # 88 s left, no full-size bid
+    e.add_row(OPEN + 874, t.quote(0.36, 0.38, size=2), 100000, OPEN + 873.5)
+    step(e, tmp_path, OPEN + 874, [c], phone)                               # 26 s left
+    closing = [m for m in phone.msgs if m.startswith("⏱️ MARKET CLOSING SOON")]
+    assert len(closing) == 2 and all("CURRENT EXECUTABLE VALUE UNKNOWN" in m for m in closing)
+    for k in range(5):
+        step(e, tmp_path, OPEN + 876 + 2 * k, [c], phone)
+    assert len([m for m in phone.msgs if m.startswith("⏱️")]) == 2          # never repeated

@@ -1202,11 +1202,23 @@ class Engine:
                                 "✅ ACCOUNT SYNC RECOVERED\nRead-only account service responding again.",
                                 ticker=None, expires_at=None)
 
+    def real_closing_notify(self, v, ts):
+        """Closing-time warnings for ANY open confirmed position, independent of its other states (no full-size bid,
+        an already-sent risk limit, stale quote): once at <= 90 s and once at <= 30 s before close (2026-12-02 gap)."""
+        left = v.get("seconds_left")
+        if left is None or not 0 < left <= 90 or not v.get("qty"):
+            return
+        stage = 30 if left <= 30 else 90
+        self.notify(ts, "REAL_TIME", f"RCLOSE{stage}|{v['cycle_id']}", notify.real_closing(v, left, ts),
+                    book="account", ticker=v["ticker"], position_id=v["cycle_id"], expires_at=ts + 10)
+
     def real_notify(self, v, ts):
         """Alerts for YOUR confirmed position: each (position, state, quantity) at most once; HOLD only on a state
         change (in profit / below entry), first >= 30 s after the first fill, then at most every 180 s."""
         cid, qty, state = v["cycle_id"], v["qty"], v["state"]
         kw = {"book": "account", "ticker": v["ticker"], "position_id": cid}
+        if state not in ("CHECK POSITION", "AWAITING SETTLEMENT", "UNKNOWN"):
+            self.real_closing_notify(v, ts)
         if v.get("quote_at") and state not in ("DATA STALE", "NO BID"):
             kw["expires_at"] = datetime.fromisoformat(v["quote_at"]).timestamp() + sc.MAX_QUOTE_AGE_S
         if state == "DATA STALE" and str(v.get("reason", "")).startswith("account sync"):
@@ -1228,7 +1240,9 @@ class Engine:
         if state == "EXIT WATCH":
             # hard limits (risk limit, < 30 s to close) are safety alerts; profit-target / model exits are research
             # advice (REAL_EXIT: dashboard-only until validated and activated by the owner)
-            kind = ("REAL_RISK" if "risk" in v["reason"] else "REAL_TIME") if v.get("level") == "risk" else "REAL_EXIT"
+            if v.get("level") == "risk" and "risk" not in v["reason"]:
+                return                    # under 30 s to close: covered by the closing-time warning above
+            kind = "REAL_RISK" if v.get("level") == "risk" else "REAL_EXIT"
             self.notify(ts, kind, f"REXIT|{cid}|{v['reason'].split(';')[0]}|{qty:g}",
                         notify.real_position(v), **kw)
         elif state == "CHECK POSITION":
@@ -1240,7 +1254,7 @@ class Engine:
         elif state == "RISK LIMIT APPROACHING":
             self.notify(ts, "REAL_RISK", f"RRISK|{cid}|{state}|{qty:g}", notify.real_position(v), **kw)
         elif state == "TIME RUNNING OUT":
-            self.notify(ts, "REAL_TIME", f"RTIME|{cid}", notify.real_position(v), **kw)
+            pass                          # covered by the closing-time warning above
         elif state == "HOLD" and v["net_est"] is not None:
             bucket = "IN PROFIT" if v["net_est"] > 0 else "BELOW ENTRY"
             prev = self.real_hold.get(cid)

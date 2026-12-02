@@ -305,6 +305,15 @@ def real_position(v):
     return f"{head}\n{when}{est} · {held} · {mk} · {tail}"
 
 
+def real_closing(v, left, at_ts):
+    """⏱️ MARKET CLOSING SOON for a confirmed position; price and net only from a fresh full-size bid."""
+    priced = v.get("bid") is not None and v.get("net_est") is not None and v.get("state") not in ("NO BID", "DATA STALE")
+    value = (f"CURRENT BID: {cents(v['bid'])} · ESTIMATED NET P&L: {money(v['net_est'])}" if priced
+             else "CURRENT EXECUTABLE VALUE UNKNOWN")
+    return (f"⏱️ MARKET CLOSING SOON\n{v['side']} CONTRACT · {v['qty']:g} @ {cents(v['avg_entry'])} · "
+            f"TIME REMAINING: {int(left)} SECONDS\n{value}\nTIME {local_time(at_ts)} · MANUAL DECISION REQUIRED")
+
+
 def final5_call(ticker, forecast, p_call, at_ts, history=None, unavailable=False):
     """FINAL 5-MINUTE CALL in the owner's format. Two different numbers, never mixed:
       * Kalshi-implied: the market price of the called side at the call (not a model claim);

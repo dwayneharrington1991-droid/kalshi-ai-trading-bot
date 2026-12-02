@@ -32,6 +32,14 @@ file used all of Dec 2 (overlap with XEX-TOX) and are superseded by the re-run w
 - Dashboard: collapsed SLEDGEHAMMER 1 RESEARCH section (MASTER + A-K, research scoreboard). API 0.18 s.
 - Shadow scanners feeding TESTING BUY are NOT profitable so far (pressure 120 scored, 44% profitable, -$7.17).
 
+## 2026-12-02 20:46Z — INCIDENT: 8770 crash after installing `2162fa4`; rolled back to `cfbf1e5` at 20:47:44
+- Cause: research panel concatenated scanner 'open' fields; a DATA STALE view holds a count (int) -> TypeError out
+  of the main loop; systemd restarted 8770 once (~16 s down). Same code in `9449de7` (no crash in its 30 min).
+- No open position; account/alert services unaffected. Rollback verified (build cfbf1e5, 0 restarts, no errors).
+- Fix `09d1cb1` (type-tolerant + safe_build guard + regression tests); installer now soaks 90 s (no restart, health
+  passing) before INSTALL_OK, else automatic rollback (`8455d4a`, Linux-tested). Reinstall after CI.
+- Rule: after every 8770 install, watch NRestarts + API for >= 90 s, not one probe.
+
 ## PRIORITIZED TASK QUEUE (resume here after a restart)
 1. DONE: collector level capture (19:08Z, `d1a07de`); 8770 master recorder (19:37Z, `cfbf1e5`). Engine I trade collector
    (19:45Z, `c36f24c`, `kalshi-xvenue`). Server load unchanged (~3.2). Frozen tests: decision needs strict AND clarified readings (provenance

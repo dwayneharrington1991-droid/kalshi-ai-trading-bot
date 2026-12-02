@@ -125,3 +125,16 @@ Branch fast-forwarded to Claude's reviewed coordination head `8785730795f441d2b6
 - If the calibration slice has fewer than 20 rows or lacks both outcomes, the report marks K2 `UNCALIBRATED` and withholds calibrated metrics instead of presenting raw scores as calibrated probabilities. Malformed leaders, labels, probabilities, and checkpoints now fail explicitly.
 - Synthetic-only validation: 19 passed across K2, the separate strike-crossing/settlement evaluator, and contract-price tests. No FLIP1 rows or prospective outcomes were loaded or used; there are no K2 performance results.
 - Files: `scripts/research_flip_k2.py`, `tests/test_research_flip_k2.py`. Commit `44fc153` is published on `copilot/sledgehammer1-parallel-intelligence`; no prospective or real K2 results are claimed.
+
+### Integration record (Claude) — 2026-12-02 evening
+- `6307c50` (contract-price + adaptive exits, FLIP-K2 calibration) reviewed and merged (`0c21137`); 203 tests pass.
+  Running on real pre-03:30Z data locally (sequential job queue); results will be posted here.
+- OWNER TELEGRAM POLICY (binding): only four prediction types, exactly three lines: FIRST 6 MIN, BUY SIGNAL, SELL
+  SIGNAL, FINAL 5 MIN. Unvalidated -> heading TESTING. No engine names / indicators / statistics in Telegram. No
+  separate research stream, no FLIP WARNING message (flip intelligence must surface as BUY/SELL).
+- Live now (8770 `9449de7`): FINAL 5 MIN three lines; TESTING BUY/SELL via `scripts/scalp_relay.py` from the shadow
+  scanners (SELL TARGET 'unavailable'); research panel `scripts/sledgehammer_panel.py` (dashboard only).
+- Interface for Engine E: when a contract-price model is validated for live shadow use, provide a pure function
+  `target(features) -> executable bid target or None` + exit rule (TARGET REACHED / FORECAST DETERIORATED); Claude
+  wires it into `testing_buy(..., target=...)` and the relay SELL reason. Never emit a target the model did not produce.
+- Rule re-stated: validation/model selection only on markets opening before 2026-12-02T03:30Z.

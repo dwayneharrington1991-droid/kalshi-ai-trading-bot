@@ -25,6 +25,13 @@ Production baseline at start (2026-12-02 05:20Z): Smart Scalp 8770 `8a40887`, or
 Model selection / validation only on markets opening before 2026-12-02T03:30Z. Earlier Engine D v2 numbers in this
 file used all of Dec 2 (overlap with XEX-TOX) and are superseded by the re-run with `--val-end`.
 
+## 2026-12-02 20:16Z — 8770 `9449de7` installed (owner's simplified outputs)
+- Telegram: FINAL 5 MIN three lines (measured confidence n>=30 else 'not calibrated'); TESTING BUY/SELL three
+  lines from the shadow scanners (opt-in kinds TESTING_BUY/TESTING_SELL enabled in telegram.json 20:17Z; backup kept).
+  Verified: TESTING BUY 1.1 s, FINAL 5 MIN 0.9 s delivery. Orphan-SELL defect fixed in `7a78499` (install after CI).
+- Dashboard: collapsed SLEDGEHAMMER 1 RESEARCH section (MASTER + A-K, research scoreboard). API 0.18 s.
+- Shadow scanners feeding TESTING BUY are NOT profitable so far (pressure 120 scored, 44% profitable, -$7.17).
+
 ## PRIORITIZED TASK QUEUE (resume here after a restart)
 1. DONE: collector level capture (19:08Z, `d1a07de`); 8770 master recorder (19:37Z, `cfbf1e5`). Engine I trade collector
    (19:45Z, `c36f24c`, `kalshi-xvenue`). Server load unchanged (~3.2). Frozen tests: decision needs strict AND clarified readings (provenance

@@ -881,3 +881,41 @@ def test_slow_kalshi_requests_never_stop_the_heartbeat(tmp_path, monkeypatch):
     final = json.loads((tmp_path / "account_state.json").read_text())
     assert final["health"] != "CONNECTED" or final["data_age_s"]["fills"] is not None   # never "fresh" without data
     assert all(u.split("?")[0] in sa.ALLOWED_GET for _, u, _ in rec.calls)            # still GET-only
+
+
+def test_partial_fills_of_one_order_send_one_notice(tmp_path):
+    clock = Clock(T0 + 2)
+    fl = [fill("b1", "no", 5, 0.78, 0.09, T0, order_id="buy-1"), fill("b2", "no", 3, 0.77, 0.05, T0, order_id="buy-1")]
+    positions = [{"ticker": TK, "position_fp": "-8.00"}]
+    sy, rec, ob = syncer(tmp_path, account_routes(fl, lambda: positions), clock)
+    sy.tick()
+    n = notices(ob)
+    assert [k for k, _, _ in n] == ["REAL_FILL"]
+    assert n[0][2].splitlines()[2].startswith("ENTRY: 22.4¢ avg · CONTRACTS: 8 (2 fills) · INVESTED: $1.93")
+    # one closing order executed as two fills -> ONE sale notice with the total net after fees
+    fl += [fill("s1", "yes", 6, 0.64, 0.05, T0 + 60, order_id="sell-1"),
+           fill("s2", "yes", 2, 0.63, 0.02, T0 + 60, order_id="sell-1")]
+    positions.clear()
+    clock.t = T0 + 61
+    sy.tick()
+    n = notices(ob)
+    assert [k for k, _, _ in n] == ["REAL_FILL", "REAL_CLOSED"]
+    lines = n[1][2].splitlines()
+    assert lines[0].startswith("💵 SOLD: DOWN · TIME:")
+    assert lines[1].startswith("PRICE: 36.2¢ avg × 8 (2 fills) · NET +$") and "(PROFIT, after fees)" in lines[1]
+    assert lines[2].endswith("POSITION CLOSED")
+    st = sy.state(clock.t)
+    assert st["open"] == [] and float(st["closed"][-1]["realized"]) == pytest.approx(
+        6 * 0.36 + 2 * 0.37 - (5 * 0.22 + 3 * 0.23) - 0.09 - 0.05 - 0.05 - 0.02)
+
+
+def test_final_five_minute_call_format():
+    from datetime import datetime, timezone
+    tk = "KXBTC15M-26DEC011915-15"                         # closes 19:15 ET = 00:15 UTC = 5:15 PM MST
+    at = datetime(2026, 12, 2, 0, 10, 1, tzinfo=timezone.utc).timestamp()
+    msg = sn.final5_call(tk, "DOWN", 0.93, at)
+    assert msg.splitlines() == ["🎯 FINAL 5-MINUTE CALL", "Time: 5:10:01 PM MST", "Direction: DOWN",
+                                "Confidence: 93% (Kalshi-implied)", "Market closes: 5:15:00 PM MST",
+                                "Research only · manual trading only"]
+    wait = sn.final5_call(tk, "WAIT", None, at)
+    assert "Confidence" not in wait and "Direction: WAIT" in wait

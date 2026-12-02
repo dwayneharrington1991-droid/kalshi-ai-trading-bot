@@ -1014,7 +1014,7 @@ class Engine:
                                               {"label": "retrospective holdout only (FRONTIER1 minute 10); "
                                                         "probability is unvalidated"}, None,
                                               remaining_s=m["closes"] - ts))
-        self.notify(ts, "FINAL5", f"FINAL5|{m['ticker']}", notify.final5_short(m["ticker"], forecast))
+        self.notify(ts, "FINAL5", f"FINAL5|{m['ticker']}", notify.final5_call(m["ticker"], forecast, p_dir, ts))
 
     def feed_watch(self, ts):
         """DATA STALE / DATA RECOVERED notices (once per outage) for the live market."""

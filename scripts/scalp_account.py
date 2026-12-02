@@ -331,6 +331,7 @@ def build_positions(fills, settlements=None):
                 cyc["fees"] += fee_close
                 cyc["realized"] += realized
                 cyc["events"].append({"kind": "SELL" if q != 0 else "SELL_CLOSE", "fill_id": f["fill_id"],
+                                      "order_id": f.get("order_id") or "",
                                       "qty": close, "price": sell_px, "fee": fee_close, "realized": realized,
                                       "qty_after": abs(q), "ts": f["exchange_ts"]})
                 if q == 0:
@@ -352,6 +353,7 @@ def build_positions(fills, settlements=None):
             cyc["buy_cost"] += remaining * px
             cyc["fees"] += fee_left
             cyc["events"].append({"kind": "BUY" if first else "BUY_ADD", "fill_id": f["fill_id"], "qty": remaining,
+                                  "order_id": f.get("order_id") or "",
                                   "price": px, "fee": fee_left, "qty_after": abs(q), "avg_entry": avg, "ts": f["exchange_ts"]})
         if cyc is not None:
             cyc["qty"], cyc["avg_entry"], cyc["open_entry_fees"] = abs(q), avg, open_fees
@@ -597,6 +599,28 @@ def fill_message(kind, c, ev, received_at):
             f"{mk} · {left}{total}")
 
 
+def order_message(family, c, evs):
+    """One notice for several fills of the same Kalshi order: total quantity, weighted-average price, total net."""
+    side, mk = c["side"], market_label(c["ticker"])
+    qty = sum(Decimal(str(e["qty"])) for e in evs)
+    avg = sum(Decimal(str(e["qty"])) * Decimal(str(e["price"])) for e in evs) / qty
+    when = local_time(min(e["ts"] for e in evs))
+    n = len(evs)
+    if family == "BUY":
+        invested = sum(Decimal(str(e["qty"])) * Decimal(str(e["price"])) + Decimal(str(e["fee"])) for e in evs)
+        head = "📍 POSITION CONFIRMED" if any(e["kind"] == "BUY" for e in evs) else "📍 POSITION ADDED"
+        return (f"{head}\nBOUGHT: {side} · TIME: {when}\n"
+                f"ENTRY: {_c(avg)} avg · CONTRACTS: {_q(qty)} ({n} fills) · INVESTED: ${float(invested):.2f}\n"
+                f"{mk} · MONITORING FOR EXIT")
+    net = sum(Decimal(str(e["realized"])) for e in evs)
+    result = "PROFIT" if net > 0 else "LOSS" if net < 0 else "FLAT"
+    closed = any(e["kind"] == "SELL_CLOSE" for e in evs)
+    left = "POSITION CLOSED" if closed else f"{_q(evs[-1]['qty_after'])} left"
+    return (f"💵 SOLD: {side} · TIME: {when}\n"
+            f"PRICE: {_c(avg)} avg × {_q(qty)} ({n} fills) · NET {_m(net)} ({result}, after fees)\n"
+            f"{mk} · {left}")
+
+
 def account_message(title, detail):
     return f"⚠️ ACCOUNT SYNC {title}\n{detail}"
 
@@ -716,6 +740,7 @@ class Syncer:
         tracked = {c["ticker"]: c["qty"] * (1 if c["side"] == "UP" else -1)
                    for c in self.cycles if c["status"] == "OPEN"}
         self.pending_notices = False
+        announce = []                                    # fresh facts to send, grouped per order below
         for c in self.cycles:
             for ev in c["events"]:
                 family = ev["kind"].split("_", 1)[0]
@@ -741,18 +766,38 @@ class Syncer:
                         self.outbox.invalidate_position(ticker, c["cycle_id"])
                     except sqlite3.Error as exc:
                         self._err(f"outbox invalidation {type(exc).__name__}")
-                queued = False
                 if fresh and self.outbox is not None:
-                    queued = self._queue(
-                        "REAL_FILL" if ev["kind"] in ("BUY", "BUY_ADD", "SELL") else "REAL_CLOSED",
-                        "REAL|" + key, fill_message(ev["kind"], c, ev, seen), ticker=ticker,
-                        expires_at=ev["ts"] + NOTIFY_MAX_FILL_AGE_S,
-                    )
-                    if not queued:
-                        self.pending_notices = True
-                        continue
-                self.store.record_event(key, now, ev["kind"], ticker, c["cycle_id"], ev["ts"], queued,
+                    announce.append((c, ev, key, family, seen))
+                    continue
+                self.store.record_event(key, now, ev["kind"], ticker, c["cycle_id"], ev["ts"], False,
                                         {"qty": ev["qty"], "price": ev["price"], "received_at": seen})
+        # Partial fills of ONE order (same cycle, same buy/sell family, same Kalshi order id) -> one notice.
+        groups = {}
+        for item in announce:
+            c, ev, key, family, seen = item
+            gid = (c["cycle_id"], family, ev.get("order_id") or ev["fill_id"])
+            groups.setdefault(gid, []).append(item)
+        for (cycle_id, family, order), items in groups.items():
+            c = items[0][0]
+            evs = [ev for _, ev, _, _, _ in items]
+            seen = max(s for _, _, _, _, s in items)
+            if len(items) == 1:
+                ev = evs[0]
+                kind = "REAL_FILL" if ev["kind"] in ("BUY", "BUY_ADD", "SELL") else "REAL_CLOSED"
+                text, okey = fill_message(ev["kind"], c, ev, seen), "REAL|" + items[0][2]
+            else:
+                closed = any(e["kind"] == "SELL_CLOSE" for e in evs)
+                kind = "REAL_CLOSED" if closed else "REAL_FILL"
+                text, okey = order_message(family, c, evs), f"REAL|ORDER|{c['ticker']}|{family}|{order}"
+            queued = self._queue(kind, okey, text, ticker=c["ticker"],
+                                 expires_at=min(e["ts"] for e in evs) + NOTIFY_MAX_FILL_AGE_S)
+            if not queued:
+                self.pending_notices = True
+                continue
+            for _, ev, key, _, s in items:
+                self.store.record_event(key, now, ev["kind"], c["ticker"], c["cycle_id"], ev["ts"], True,
+                                        {"qty": ev["qty"], "price": ev["price"], "received_at": s,
+                                         "order_notice": okey})
 
     def _queue(self, kind, key, text, ticker=None, expires_at=None):
         if self.outbox is None:

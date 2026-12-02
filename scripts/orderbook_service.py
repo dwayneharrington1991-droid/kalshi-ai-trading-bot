@@ -13,6 +13,7 @@ import asyncio
 import json
 import os
 import sqlite3
+import struct
 import sys
 import time
 from datetime import datetime
@@ -27,6 +28,11 @@ import websockets  # noqa: E402
 BASE = Path.home() / "dual-ai-alerts"
 OUT = BASE / "orderbook_latest.json"
 DB = BASE / "orderbook_research.sqlite3"
+# Engine C: 10-level book snapshots once per second per venue, in their OWN file (never blocks the main research
+# db), bounded retention. Each row: mid + 40 float32 = per level i (bid bps below mid, bid BTC, ask bps above mid,
+# ask BTC). ~35 MB/day for both venues.
+LEVELS_DB = BASE / "orderbook_levels.sqlite3"
+LEVELS_N, LEVELS_RETENTION_DAYS, LEVELS_MAX_PENDING = 10, 14, 120
 RETENTION_DAYS = 14
 KRAKEN = "wss://ws.kraken.com/v2"
 COINBASE = "wss://advanced-trade-ws.coinbase.com"
@@ -193,6 +199,54 @@ def take_trades(st, pending):
             del pending[name][:len(pending[name]) - cap]
 
 
+def levels_row(now, venue, view, n=LEVELS_N):
+    """Compact n-level snapshot from the depth_view ladders (already computed; no extra book sorting)."""
+    mid, bids, asks = view.get("mid"), view.get("bids") or [], view.get("asks") or []
+    if view.get("status") != "LIVE" or not mid or len(bids) < n or len(asks) < n:
+        return None
+    vals = []
+    for (bp, bq, _), (ap, aq, _) in zip(bids[:n], asks[:n]):
+        vals += [(mid - bp) / mid * 1e4, bq, (ap - mid) / mid * 1e4, aq]
+    return (now, venue, mid, n, struct.pack(f"<{4 * n}f", *vals))
+
+
+def unpack_levels(n, blob):
+    v = struct.unpack(f"<{4 * n}f", blob)
+    return [v[4 * i:4 * i + 4] for i in range(n)]
+
+
+def levels_db(path=None):
+    db = sqlite3.connect(path or LEVELS_DB, timeout=1)
+    try:
+        db.execute("PRAGMA journal_mode=WAL")
+    except sqlite3.Error:
+        pass
+    db.execute("CREATE TABLE IF NOT EXISTS book_levels(ts REAL, venue TEXT, mid REAL, n INTEGER, data BLOB)")
+    db.execute("CREATE INDEX IF NOT EXISTS book_levels_ts ON book_levels(ts)")
+    db.commit()
+    return db
+
+
+def persist_levels(db, rows, now, state):
+    """Best effort and isolated: a failure never affects the main research rows; pending is capped."""
+    del rows[:-LEVELS_MAX_PENDING]
+    try:
+        if rows:
+            db.executemany("INSERT INTO book_levels VALUES (?,?,?,?,?)", rows)
+        if now - state.get("pruned", 0.0) > 3600:
+            db.execute("DELETE FROM book_levels WHERE ts < ?", (now - LEVELS_RETENTION_DAYS * 86400,))
+            state["pruned"] = now
+        db.commit()
+        rows.clear()
+        return True
+    except sqlite3.Error:
+        try:
+            db.rollback()
+        except sqlite3.Error:
+            pass
+        return False
+
+
 def persist(db, pending):
     """Write all pending rows in ONE transaction. Never raises on a database error: rolls back (so no transaction
     is ever left open holding locks) and keeps the rows for the next second. True if committed."""
@@ -253,6 +307,11 @@ def research_db(path=None):
 
 async def writer(st):
     db, last_prune = research_db(), 0.0
+    try:
+        ldb = levels_db()
+    except sqlite3.Error:
+        ldb = None
+    lrows, lstate = [], {}
     pending = {"rows": [], "trades": [], "coverage": [], "dropped": {}, "last_error": None}
     last_ok = time.time()
     while True:
@@ -266,6 +325,9 @@ async def writer(st):
             view.update(trades=win, cvd_btc=round(st.flows[key].cvd, 6), pressure=ob.pressure(view, win),
                         messages=st.messages[key], last_error=st.errors[key])
             out["venues"][key] = view
+            lr = levels_row(now, key, view)
+            if lr:
+                lrows.append(lr)
             if view.get("mid"):
                 bw = max((w for w in view["walls"] if w["side"] == "bid"), key=lambda w: w["size_btc"], default=None)
                 aw = max((w for w in view["walls"] if w["side"] == "ask"), key=lambda w: w["size_btc"], default=None)
@@ -281,6 +343,8 @@ async def writer(st):
         take_trades(st, pending)
         if persist(db, pending):
             last_ok = now
+        if ldb is not None:
+            persist_levels(ldb, lrows, now, lstate)
         else:
             print(f"{datetime.now().isoformat(timespec='seconds')} research db write deferred: {pending['last_error']} "
                   f"(pending {len(pending['rows'])} rows)", flush=True)

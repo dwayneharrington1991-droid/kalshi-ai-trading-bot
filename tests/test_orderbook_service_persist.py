@@ -69,3 +69,24 @@ def test_pending_buffers_are_bounded(monkeypatch):
     p["rows"].extend(row(float(t)) for t in range(8))
     obs.take_trades(St(), p)
     assert len(p["rows"]) == 5 and p["rows"][0][0] == 3.0 and p["dropped"]["rows"] == 3
+
+
+def test_level_snapshots_are_compact_bounded_and_isolated(tmp_path):
+    import orderbook_service as svc
+    view = {"status": "LIVE", "mid": 100000.0,
+            "bids": [[100000.0 - 0.5 - i, 0.1 * (i + 1), 0] for i in range(20)],
+            "asks": [[100000.0 + 0.5 + i, 0.2 * (i + 1), 0] for i in range(20)]}
+    r = svc.levels_row(1.0, "coinbase", view)
+    assert r[3] == 10 and len(r[4]) == 160
+    lv = svc.unpack_levels(10, r[4])
+    assert abs(lv[0][0] - 0.05) < 1e-4 and abs(lv[9][3] - 2.0) < 1e-5
+    assert svc.levels_row(1.0, "coinbase", dict(view, status="STALE")) is None
+    db = svc.levels_db(tmp_path / "lv.sqlite3")
+    rows = [r] * 500
+    assert svc.persist_levels(db, rows, 2.0, {}) and rows == []
+    assert db.execute("SELECT COUNT(*) FROM book_levels").fetchone()[0] == svc.LEVELS_MAX_PENDING
+    db.close()
+    bad = svc.levels_db(tmp_path / "lv2.sqlite3")
+    bad.execute("DROP TABLE book_levels")
+    rows = [r] * 3
+    assert svc.persist_levels(bad, rows, 3.0, {}) is False and len(rows) == 3   # failure is contained

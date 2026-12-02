@@ -23,7 +23,9 @@ backup="$dir/scripts/orderbook_service.py.prev-$ts"
 cp -p "$dir/scripts/orderbook_service.py" "$backup"
 mv "$stage" "$dir/scripts/orderbook_service.py"
 chmod 0644 "$dir/scripts/orderbook_service.py"
-written(){ local m0; m0=$(stat -c %Y "$db"); for _ in $(seq 1 20); do sleep 1; [[ $(stat -c %Y "$db") -gt $m0 ]] && return 0; done; return 1; }
+# newest modification of the database OR its WAL (in WAL mode commits land in the -wal file until a checkpoint)
+latest(){ stat -c %Y "$db" "$db-wal" 2>/dev/null | sort -n | tail -1; }
+written(){ local m0; m0=$(latest); for _ in $(seq 1 20); do sleep 1; [[ $(latest) -gt $m0 ]] && return 0; done; return 1; }
 sudo -n /usr/bin/systemctl restart kalshi-orderbook
 sleep 3
 if systemctl is-active --quiet kalshi-orderbook && written && written; then

@@ -60,3 +60,18 @@ def test_no_sell_for_a_buy_that_was_not_delivered():
     status["TB|TOX|2"] = "SENT"
     h("SELL", {"ts": 4, "ticker": "M", "side": "UP", "id": 2, "bid": .45})
     assert sent[-1] == "TS|TOX|2"
+
+
+def test_panel_survives_stale_scanner_views_and_never_raises():
+    stale = {"status": "DATA STALE", "open": 2}                    # stale view carries a COUNT (20:46Z crash)
+    p = sp.build("t", stale, {"status": "DATA STALE", "open": 1}, None, None, None, None, False)
+    e = {r["engine"]: r for r in p["engines"]}
+    assert e["E"]["prediction"] == "3 open shadow scalp(s)"
+    assert sp.safe_build("t", "not a dict", None, None, None, None, None, False)["status"] == "UNAVAILABLE"
+
+
+def test_service_uses_the_guarded_panel():
+    import inspect
+    import smart_scalp_service as ss
+    src = inspect.getsource(ss.main)
+    assert "sledgehammer_panel.safe_build(" in src and "sledgehammer_panel.build(" not in src

@@ -2064,7 +2064,7 @@ def main():
                 "opportunity_scanner_chart2": engine.chart_summary,
                 "master_shadow": engine.master.summary() if engine.master is not None else None,
                 "flip_monitor": flip_monitor(engine, ts),
-                "sledgehammer": sledgehammer_panel.build(iso(ts), engine.tox_summary, engine.chart_summary,
+                "sledgehammer": sledgehammer_panel.safe_build(iso(ts), engine.tox_summary, engine.chart_summary,
                                                          engine.master_last, intel, flip_monitor(engine, ts),
                                                          engine.live_final5 if active_market else None,
                                                          bool(active_market)),

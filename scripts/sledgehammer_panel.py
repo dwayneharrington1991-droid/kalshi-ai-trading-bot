@@ -30,6 +30,15 @@ def _score(summary, target):
             "simulated_net": s.get("net_total"), "coverage": None}
 
 
+def safe_build(*args):
+    """Never raises: a panel problem must not stop the service (2026-12-02 20:46Z crash)."""
+    try:
+        return build(*args)
+    except Exception as exc:  # noqa: BLE001
+        return {"engines": [], "scoreboard": {}, "status": "UNAVAILABLE", "error": type(exc).__name__,
+                "label": "research panel unavailable"}
+
+
 def build(now_iso, tox, chart, master_row, intel, flip, final5, market_open):
     tox, chart, intel, flip = tox or {}, chart or {}, intel or {}, flip or {}
     rows = []
@@ -65,8 +74,11 @@ def build(now_iso, tox, chart, master_row, intel, flip, final5, market_open):
         "10-level order-book history collecting since 2026-12-02 19:08Z; DeepLOB / TLOB / LiT / LOBERT training after ~3 days")
     row("D", "Forecasting intelligence", "UNAVAILABLE", "UNAVAILABLE", PRICE, "—",
         "Chronos-Bolt, Chronos-2, TimesFM 2.5, TiRex tested zero-shot: no added accuracy; trained models in research")
-    opens = [o for o in (tox.get("open") or []) + (chart.get("open") or [])]
-    row("E", "Smart scalping", "TESTING", f"{len(opens)} open shadow scalp(s)" if opens else "WAIT", SCALP, "5 min",
+    def n_open(v):            # SCANNING view: list of open entries; DATA STALE view: a count
+        o = v.get("open")
+        return len(o) if isinstance(o, list) else (o if isinstance(o, int) else 0)
+    n = n_open(tox) + n_open(chart)
+    row("E", "Smart scalping", "TESTING", f"{n} open shadow scalp(s)" if n else "WAIT", SCALP, "5 min",
         "price target model not built yet: SELL TARGET unavailable; exits at the 5-minute window", at=now_iso)
     row("F", "Market reversals", "COLLECTING", "UNAVAILABLE", PRICE, "—",
         "derivatives (funding, open interest, liquidations) collecting; reversal features research only")

@@ -4,7 +4,22 @@ import json
 from tests.test_scalp_notify import sn, ss, OPEN, eng, quote, rows
 
 
+import pytest
+
 LIVE = dict(sn.DEFAULT_CONFIG, enabled=True, delivery_mode=sn.LIVE_MODE)
+_REAL_POLICY_CHECK = sn.telegram_policy.check
+
+
+@pytest.fixture(autouse=True)
+def _legacy_live_machinery_only(monkeypatch):
+    """These tests cover the retired live-experimental state machine; its legacy texts are refused in production
+    by telegram_policy (see test_live_kinds_are_refused_by_the_authoritative_policy)."""
+    monkeypatch.setattr(sn.telegram_policy, "check", lambda kind, text: (True, None))
+
+
+def test_live_kinds_are_refused_by_the_authoritative_policy():
+    for kind, text in (("LIVE_BUY", "🟢 BUY DOWN — 52¢"), ("LIVE_SELL", "🔴 SELL DOWN"), ("LIVE_FINAL5", "🎯 FINAL 5 MIN — UP")):
+        assert _REAL_POLICY_CHECK(kind, text)[0] is False
 
 
 def tick(engine, t, ub=.48, ua=.50, size=100, *, receipt=None, btc_age=0):

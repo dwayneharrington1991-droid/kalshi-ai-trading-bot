@@ -18,7 +18,7 @@ from pathlib import Path
 import research_scalp as sc
 
 MODEL_PATH = Path(__file__).resolve().parent / "xex_tox_model.json"
-MODEL_SHA = "4153e3e75aa0165c6387d0c4e1672c7e597dc88e8bc24889cc21afc97b3f2a4b"
+MODEL_SHA = "02df9a18552e58034861bd98f2f6b1a927bc04f41f16fc872ddb1e5e330630fd"   # of the LF-normalized file
 BOOK = "XEX_TOX_SHADOW"
 HORIZON_S, DELAY_S = 300.0, 5.0
 COOLDOWN_S, MAX_OPEN = 60.0, 3
@@ -32,6 +32,7 @@ def load_model(path=MODEL_PATH):
         raw = Path(path).read_bytes()
     except OSError:
         return None
+    raw = raw.replace(b"\r\n", b"\n")       # same digest on Windows (CRLF checkout) and Linux (LF)
     if hashlib.sha256(raw).hexdigest() != MODEL_SHA:
         return None
     return json.loads(raw)

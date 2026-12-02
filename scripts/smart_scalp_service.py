@@ -48,6 +48,7 @@ KALSHI_BASE = "/trade-api/v2"
 UA = {"User-Agent": "btc-paper-research-client", "Accept": "application/json"}
 FINAL5_AT_S = 600.0
 FINAL5_GRACE_S = 10.0          # decision window after minute 10 (a slow Kalshi poll used to skip the call)
+LIVE_FINAL5_GRACE_S = TICK_S * 2   # live-experimental profile keeps its strict 4 s window (not enabled)
 FINAL5_QUOTE_LEAD_S = 2.0      # a quote observed up to this long before 10:00 counts as the minute-10 quote
 FINAL5_NOTIFY_LATE_S = 30.0    # an unavailable-quote WAIT is sent only this soon after 10:00 (else recorded silently)
 FINAL5_MAX_SPREAD = 0.10
@@ -976,7 +977,7 @@ class Engine:
         t = ts - self.market["opens"]
         if not FINAL5_AT_S <= t < 900:
             return
-        in_window = t <= FINAL5_AT_S + FINAL5_GRACE_S
+        in_window = t <= FINAL5_AT_S + LIVE_FINAL5_GRACE_S
         if in_window:
             if feats is not None and self.usable_quote(t, FINAL5_AT_S):
                 self.final5(ts, t, feats)

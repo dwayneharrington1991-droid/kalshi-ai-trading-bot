@@ -114,6 +114,14 @@ sudo -n /usr/bin/systemctl restart "${units[@]}"
 for ((i=0;i<18;i++)); do
     if check_scalp "$sha"; then
         [[ $(opening_identity) == "$opening" ]] || exit 6
+        # soak: the service must stay up and never restart for 90 s (2026-12-02 20:46Z: a crash 31 s after start
+        # passed a single health probe); any failure rolls back through the EXIT trap
+        r0=$(systemctl show -p NRestarts --value kalshi-smart-scalp)
+        for ((j=0;j<18;j++)); do
+            sleep 5
+            check_scalp "$sha" || { echo "SOAK FAILED: health check" >&2; exit 7; }
+            [[ $(systemctl show -p NRestarts --value kalshi-smart-scalp) == "$r0" ]] || { echo "SOAK FAILED: restarted" >&2; exit 7; }
+        done
         echo "INSTALL_OK $sha previous=$prior backup=$backup"
         exit 0
     fi

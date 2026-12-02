@@ -1,12 +1,14 @@
 """FLIP-K2 (Engine K development): can information ADDED to Kalshi's own trailing-side price predict official
 late-market settlement flips better than that price alone? Research only.
 
-Rows: FLIP1 prospective checkpoint rows (FLIP-G p_flip, leader, official_flip) for markets with the last-2-minute
-Kalshi quote capture and collector order-book rows. Features at checkpoint T = close - tau (all observed <= T):
+Rows: development-only FLIP1-style checkpoint rows (FLIP-G p_flip, leader, official_flip) for markets with the
+last-2-minute Kalshi quote capture and collector order-book rows. Never select or tune this model on protected
+FLIP1 prospective outcomes. Features at checkpoint T = close - tau (all observed <= T):
 logit(Kalshi trailing mid), logit(FLIP-G p_flip), tau/120, Coinbase and Kraken one-sided executed share over the
-last 30 s toward the trailing side. Logistic regression (L2) on the first 60% of markets by close time; Brier/log
-loss on the last 40% versus Kalshi mid alone and FLIP-G alone (paired, market bootstrap). FLIP1's own decision is
-untouched (it compares FLIP-G with a constant rate).
+last 30 s toward the trailing side. Logistic regression (L2) on the first 60% of markets by close time, Platt
+calibration on the next 20%, and untouched validation on the final 20%. Report raw and calibrated Brier against
+Kalshi mid and FLIP-G, plus calibration reliability and paired market-bootstrap comparisons. FLIP1's own decision
+is untouched (it compares FLIP-G with a constant rate).
 """
 import argparse
 import json
@@ -18,8 +20,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from research_flip_kalshi_compare import quote_at, trailing_book  # noqa: E402
+import research_master as master  # noqa: E402
 
 EPS = 1e-3
+MIN_CALIBRATION_ROWS = 20
 
 
 def logit(p):
@@ -69,9 +73,112 @@ def boot(diffs_by_market, B=2000, seed=9):
     return [round(vals[int(.025 * B)], 5), round(vals[int(.975 * B) - 1], 5)]
 
 
+def reliability(probabilities, outcomes, bins=10):
+    rows = []
+    for i in range(bins):
+        low, high = i / bins, (i + 1) / bins
+        indices = [j for j, p in enumerate(probabilities)
+                   if low <= p < high or (i == bins - 1 and p == 1)]
+        if indices:
+            rows.append({"lower": round(low, 2), "upper": round(high, 2), "n": len(indices),
+                         "mean_probability": round(sum(probabilities[j] for j in indices) / len(indices), 5),
+                         "observed_rate": round(sum(outcomes[j] for j in indices) / len(indices), 5)})
+    return rows
+
+
+def validate_model_row(row):
+    if row.get("leader") not in ("UP", "DOWN"):
+        raise ValueError("FLIP-K2 row has an invalid leader")
+    if type(row.get("official_flip")) is not int or row["official_flip"] not in (0, 1):
+        raise ValueError("FLIP-K2 row has an invalid settlement label")
+    probability = row.get("p_flip")
+    if (isinstance(probability, bool) or not isinstance(probability, (int, float))
+            or not math.isfinite(probability) or not 0 <= probability <= 1):
+        raise ValueError("FLIP-K2 row has an invalid FLIP-G probability")
+    tau = row.get("tau")
+    if type(tau) is not int or tau not in (120, 90, 60, 30, 15):
+        raise ValueError("FLIP-K2 row has an invalid checkpoint")
+
+
+def evaluate(data):
+    closes = sorted({row["close"] for row in data})
+    train_cut = closes[int(len(closes) * .6)] if closes else 0
+    calibration_cut = closes[int(len(closes) * .8)] if closes else 0
+    train = [row for row in data if row["close"] < train_cut]
+    calibration = [row for row in data if train_cut <= row["close"] < calibration_cut]
+    validation = [row for row in data if row["close"] >= calibration_cut]
+    train_y = [row["y"] for row in train]
+    calibration_y = [row["y"] for row in calibration]
+    rep = {
+        "study": "FLIP-K2 development (research)",
+        "rows": len(data), "train_rows": len(train), "calibration_rows": len(calibration),
+        "val_rows": len(validation),
+        "train_markets": len({row["ticker"] for row in train}),
+        "calibration_markets": len({row["ticker"] for row in calibration}),
+        "val_markets": len({row["ticker"] for row in validation}),
+        "train_flips": sum(train_y), "calibration_flips": sum(calibration_y),
+        "val_flips": sum(row["y"] for row in validation),
+    }
+    if not train or not calibration or not validation or not 0 < sum(train_y) < len(train_y):
+        rep["status"] = "INSUFFICIENT_CHRONOLOGICAL_DATA"
+        return rep
+
+    model = fit([row["x"] for row in train], train_y)
+    calibration_raw = [model(row["x"]) for row in calibration]
+    calibrated = len(calibration) >= MIN_CALIBRATION_ROWS and len(set(calibration_y)) == 2
+    calibrator = master.fit_platt(calibration_raw, calibration_y) if calibrated else None
+    raw = [model(row["x"]) for row in validation]
+    adjusted = [calibrator(probability) for probability in raw] if calibrator else None
+    y = [row["y"] for row in validation]
+    metrics = {
+        "kalshi_mid": sum((row["kalshi"] - row["y"]) ** 2 for row in validation) / len(validation),
+        "flipg": sum((row["flipg"] - row["y"]) ** 2 for row in validation) / len(validation),
+        "flip_k2_raw": sum((probability - target) ** 2 for probability, target in zip(raw, y)) / len(y),
+        "flip_k2_calibrated": (sum((probability - target) ** 2 for probability, target in zip(adjusted, y))
+                               / len(y) if adjusted is not None else None),
+    }
+    diffs_raw, diffs_adjusted = {}, {}
+    for row, raw_probability in zip(validation, raw):
+        difference = (raw_probability - row["y"]) ** 2 - (row["kalshi"] - row["y"]) ** 2
+        group = diffs_raw.setdefault(row["ticker"], [])
+        group.append(difference)
+    if adjusted is not None:
+        for row, probability in zip(validation, adjusted):
+            difference = (probability - row["y"]) ** 2 - (row["kalshi"] - row["y"]) ** 2
+            diffs_adjusted.setdefault(row["ticker"], []).append(difference)
+
+    rep.update({
+        "status": "RESEARCH_ONLY",
+        "calibration_status": "CALIBRATED" if calibrated else "UNCALIBRATED",
+        "val_brier": {name: round(value, 5) if value is not None else None
+                      for name, value in metrics.items()},
+        "raw_minus_kalshi_ci95_markets": boot(diffs_raw),
+        "calibrated_minus_kalshi_ci95_markets": boot(diffs_adjusted) if calibrated else None,
+        "raw_reliability": reliability(raw, y),
+        "calibrated_reliability": reliability(adjusted, y) if adjusted is not None else None,
+    })
+    by_tau = {}
+    for row, raw_probability in zip(validation, raw):
+        values = by_tau.setdefault(str(row["tau"]), {"n": 0, "raw": 0.0, "calibrated": 0.0,
+                                                     "kalshi": 0.0})
+        values["n"] += 1
+        values["raw"] += (raw_probability - row["y"]) ** 2
+        values["kalshi"] += (row["kalshi"] - row["y"]) ** 2
+    if adjusted is not None:
+        for row, probability in zip(validation, adjusted):
+            by_tau[str(row["tau"])]["calibrated"] += (probability - row["y"]) ** 2
+    rep["val_by_tau"] = {
+        tau: {"n": values["n"], "brier_k2_raw": round(values["raw"] / values["n"], 5),
+              "brier_k2_calibrated": (round(values["calibrated"] / values["n"], 5) if adjusted is not None else None),
+              "brier_kalshi": round(values["kalshi"] / values["n"], 5)}
+        for tau, values in sorted(by_tau.items())
+    }
+    return rep
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--rows", required=True)
+    ap.add_argument("--rows", required=True, help="development-only FLIP1-style rows; exclude protected prospective outcomes")
     ap.add_argument("--quotes", required=True)
     ap.add_argument("--orderbook", required=True)
     ap.add_argument("--out", required=True)
@@ -84,6 +191,7 @@ def main():
         r = json.loads(line)
         if not isinstance(r, dict) or "ticker" not in r or r["ticker"] not in closes:
             continue
+        validate_model_row(r)
         close, tau = closes[r["ticker"]], r["tau"]
         q = quote_at(qdb, r["ticker"], close, tau)
         if q is None:
@@ -99,33 +207,7 @@ def main():
                      "x": [logit((bid + ask) / 2), logit(r["p_flip"]), tau / 120,
                            0.0 if cb is None else cb, 0.0 if kr is None else kr,
                            1.0 if cb is None else 0.0, 1.0 if kr is None else 0.0]})
-    order = sorted({d["close"] for d in data})
-    cut = order[int(len(order) * 0.6)] if order else 0
-    tr = [d for d in data if d["close"] < cut]
-    va = [d for d in data if d["close"] >= cut]
-    rep = {"study": "FLIP-K2 development (research)", "rows": len(data), "train_rows": len(tr), "val_rows": len(va),
-           "train_markets": len({d["ticker"] for d in tr}), "val_markets": len({d["ticker"] for d in va}),
-           "train_flips": sum(d["y"] for d in tr), "val_flips": sum(d["y"] for d in va)}
-    if tr and va and 0 < sum(d["y"] for d in tr) < len(tr):
-        model = fit([d["x"] for d in tr], [d["y"] for d in tr])
-        res, diffs_k = {}, {}
-        for name, prob in (("kalshi_mid", lambda d: d["kalshi"]), ("flipg", lambda d: d["flipg"]),
-                           ("flip_k2", lambda d: model(d["x"]))):
-            br = [(prob(d) - d["y"]) ** 2 for d in va]
-            res[name] = round(sum(br) / len(br), 5)
-            if name == "flip_k2":
-                for d, b2 in zip(va, br):
-                    diffs_k.setdefault(d["ticker"], []).append(b2 - (d["kalshi"] - d["y"]) ** 2)
-        rep["val_brier"] = res
-        rep["k2_minus_kalshi_ci95_markets"] = boot(diffs_k)
-        by_tau = {}
-        for d in va:
-            x = by_tau.setdefault(str(d["tau"]), [0, 0.0, 0.0])
-            x[0] += 1
-            x[1] += (model(d["x"]) - d["y"]) ** 2
-            x[2] += (d["kalshi"] - d["y"]) ** 2
-        rep["val_by_tau"] = {k: {"n": v[0], "brier_k2": round(v[1] / v[0], 5), "brier_kalshi": round(v[2] / v[0], 5)}
-                             for k, v in sorted(by_tau.items())}
+    rep = evaluate(data)
     Path(a.out).write_text(json.dumps(rep, indent=1))
     print(json.dumps(rep, indent=1))
 

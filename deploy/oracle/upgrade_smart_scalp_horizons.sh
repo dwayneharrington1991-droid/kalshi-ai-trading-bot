@@ -132,7 +132,7 @@ for ((i=0;i<18;i++)); do
         # soak: the service must stay up and never restart for 90 s (2026-12-02 20:46Z: a crash 31 s after start
         # passed a single health probe); any failure rolls back through the EXIT trap
         r0=$(systemctl show -p NRestarts --value kalshi-smart-scalp 2>/dev/null || true)
-        for ((j=0;j<18;j++)); do
+        for ((j=0;j<${SOAK_CHECKS:-18};j++)); do
             sleep 5
             ok=0
             for _ in 1 2 3; do alive_scalp "$sha" && { ok=1; break; }; sleep 2; done   # 3 tries: one slow reply is not a failure

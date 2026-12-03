@@ -44,8 +44,9 @@ LIVE independent scalps (target scalper): 101 trades, 54% target hit, 61% profit
 profitable; consistent with held-out independent-trade test (-12.6c, n=15). Multi-engine gates gave no improvement.
 Server load: 1 core saturated (load ~7, swap ~700 MB) since ~06Z; 8768 engine missed openings 08:00-09:45Z (cause
 inside 8768, not investigated yet; no broad journal scans). Do NOT run test suites on Oracle (use CI).
-PENDING: install 8770 `83c3884`+ (one open scalp per market — fixes BUY DOWN then BUY UP in one market; soak now
-liveness-based) after CI; then 8768 FIRST 6 MIN status fix via ops/install_8768_policy.sh in the :08-:12 gap.
+DONE 2026-12-03 21:22Z: 8770 `5dd31fa` (one open scalp per market; soak tolerant of the saturated core) and 8768
+alert files `3b169d2` (FIRST 6 MIN claim status). Verified live: BUY/SELL same side, TARGET REACHED x2, FINAL 5 MIN,
+FIRST 6 MIN SENT; 0 restarts. Two earlier attempts were safely rolled back by the soak (no code change applied).
 NEXT RESEARCH: scalp decision layer still unproven — try (1) exit-rule research (earlier time exits / stop on bid
 deterioration) on independent trades, (2) entries conditioned on master recorder agreement once >= 2 days of rows,
 (3) Engine C training on level history (>= 2026-12-05), (4) Engine F with >= 5 days of derivatives.

@@ -43,11 +43,12 @@ alive_scalp(){
     # one-sided book, a brief quote gap) are NOT service failures (2026-12-03 20:21Z false soak failure).
     local expected=${1:-}
     for u in "${units[@]}"; do systemctl is-active --quiet "$u" || return 1; done
-    curl -fsS --max-time 5 http://127.0.0.1:8770/scalp/api/status | "$py" -c '
+    # the single Oracle core is often saturated: replies can take > 5 s and state can be ~10 s old without a fault
+    curl -fsS --max-time 8 http://127.0.0.1:8770/scalp/api/status | "$py" -c '
 import datetime, json, sys
 s = json.load(sys.stdin)
 age = (datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(s["generated_at"])).total_seconds()
-if (not 0 <= age <= 12 or s.get("build_commit") != sys.argv[1] or s.get("mode") != "PAPER / SHADOW"
+if (not 0 <= age <= 30 or s.get("build_commit") != sys.argv[1] or s.get("mode") != "PAPER / SHADOW"
         or not s.get("live_trading", "").startswith("DISABLED") or s.get("live_signals", {}).get("enabled") is True):
     raise SystemExit("not alive")
 ' "$expected"
@@ -135,7 +136,7 @@ for ((i=0;i<18;i++)); do
         for ((j=0;j<${SOAK_CHECKS:-18};j++)); do
             sleep 5
             ok=0
-            for _ in 1 2 3; do alive_scalp "$sha" && { ok=1; break; }; sleep 2; done   # 3 tries: one slow reply is not a failure
+            for _ in 1 2 3; do alive_scalp "$sha" && { ok=1; break; }; sleep 5; done   # 3 tries over ~30 s: slow replies are not a failure
             (( ok )) || { echo "SOAK FAILED: liveness" >&2; exit 7; }
             [[ $(systemctl show -p NRestarts --value kalshi-smart-scalp 2>/dev/null || true) == "$r0" ]] || { echo "SOAK FAILED: restarted" >&2; exit 7; }
         done

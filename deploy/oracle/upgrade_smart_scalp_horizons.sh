@@ -38,6 +38,20 @@ if s.get("status") != "HEALTHY" or not commit or commit == "unknown":
     raise SystemExit("Opening dashboard health or build identity is unavailable")
 print(commit)'
 }
+alive_scalp(){
+    # soak liveness: services up, fresh status from the expected build, paper-only guards. Market conditions (a
+    # one-sided book, a brief quote gap) are NOT service failures (2026-12-03 20:21Z false soak failure).
+    local expected=${1:-}
+    for u in "${units[@]}"; do systemctl is-active --quiet "$u" || return 1; done
+    curl -fsS --max-time 5 http://127.0.0.1:8770/scalp/api/status | "$py" -c '
+import datetime, json, sys
+s = json.load(sys.stdin)
+age = (datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(s["generated_at"])).total_seconds()
+if (not 0 <= age <= 12 or s.get("build_commit") != sys.argv[1] or s.get("mode") != "PAPER / SHADOW"
+        or not s.get("live_trading", "").startswith("DISABLED") or s.get("live_signals", {}).get("enabled") is True):
+    raise SystemExit("not alive")
+' "$expected"
+}
 check_scalp(){
     local expected=${1:-}
     for u in "${units[@]}"; do systemctl is-active --quiet "$u" || return 1; done
@@ -120,7 +134,9 @@ for ((i=0;i<18;i++)); do
         r0=$(systemctl show -p NRestarts --value kalshi-smart-scalp 2>/dev/null || true)
         for ((j=0;j<18;j++)); do
             sleep 5
-            check_scalp "$sha" || { echo "SOAK FAILED: health check" >&2; exit 7; }
+            ok=0
+            for _ in 1 2 3; do alive_scalp "$sha" && { ok=1; break; }; sleep 2; done   # 3 tries: one slow reply is not a failure
+            (( ok )) || { echo "SOAK FAILED: liveness" >&2; exit 7; }
             [[ $(systemctl show -p NRestarts --value kalshi-smart-scalp 2>/dev/null || true) == "$r0" ]] || { echo "SOAK FAILED: restarted" >&2; exit 7; }
         done
         echo "INSTALL_OK $sha previous=$prior backup=$backup"

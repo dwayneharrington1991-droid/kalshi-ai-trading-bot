@@ -1,3 +1,4 @@
+import gzip
 import sys
 from pathlib import Path
 
@@ -6,6 +7,25 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import research_contract_price as cp  # noqa: E402
+
+
+def test_cross_exchange_loader_rejects_nonfinite_and_protected_observations(tmp_path):
+    books = tmp_path / "books.csv.gz"
+    cross = tmp_path / "cross.csv.gz"
+    with gzip.open(books, "wt") as handle:
+        handle.write("ts,venue,status,mid,imb_010\n"
+                     "2,coinbase,LIVE,100,-.2\n"
+                     "3,coinbase,LIVE,0,inf\n"
+                     "nan,coinbase,LIVE,110,.4\n"
+                     "5,coinbase,LIVE,120,.5\n")
+    with gzip.open(cross, "wt") as handle:
+        handle.write("received_ts,product,price\n"
+                     "2,BTC-USD,100\n3,BTC-USD,nan\n4,BTC-USD,-1\n"
+                     "-inf,BTC-USD,110\n5,BTC-USD,120\n")
+    series = cp.load_pre_cutoff([books], "books", 5)
+    assert series[("coinbase", "mid")].t == [2]
+    assert series[("coinbase", "imb_010")].v == [-.2]
+    assert cp.load_pre_cutoff([cross], "cross", 5)["BTC-USD"].v == [100]
 
 
 def quote(t, bid, ask, size=5, age=0):

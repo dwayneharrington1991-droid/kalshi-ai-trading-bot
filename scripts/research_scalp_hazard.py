@@ -3,6 +3,7 @@ import argparse
 from bisect import bisect_left, bisect_right
 from collections import Counter
 import json
+from statistics import median
 from time import perf_counter
 
 import numpy as np
@@ -21,7 +22,7 @@ TARGET, STOP = .03, -.10
 NO_EVENT, TARGET_HIT, COMPETING_EXIT = 0, 1, 2
 
 
-def outcome(rows, times, side, decision, entry, paid, multiplier, delay):
+def outcome(rows, times, side, decision, entry, paid, multiplier, delay, *, target_bid=None, stop=STOP):
     """Observe only a contiguous prefix. The event time is the executable exit receipt."""
     end = decision + DEADLINE
     last_receipt = entry
@@ -39,19 +40,34 @@ def outcome(rows, times, side, decision, entry, paid, multiplier, delay):
         if t + delay > end:
             continue
         marked_net = sc.exit_net(bid, paid, multiplier)
-        if marked_net >= TARGET - 1e-9 or marked_net <= STOP + 1e-9:
+        target_seen = (bid >= target_bid - 1e-9 if target_bid is not None else marked_net >= TARGET - 1e-9)
+        if target_seen or (stop is not None and marked_net <= stop + 1e-9):
             arrival = t + delay
             sold = first_order_quote(rows, times, side, arrival, min(arrival + 5, end))
             if sold is None:
                 break
             executed_at, executed_bid = sold
             actual_net = sc.exit_net(executed_bid, paid, multiplier)
-            success = marked_net >= TARGET - 1e-9 and actual_net >= TARGET - 1e-9
+            success = target_seen and (executed_bid >= target_bid - 1e-9 if target_bid is not None
+                                       else actual_net >= TARGET - 1e-9)
             return (executed_at - decision, TARGET_HIT if success else COMPETING_EXIT)
     return last_receipt - decision, NO_EVENT
 
 
-def sample_market(market, delay, books, cross):
+def decision_input(market, rows, times, decision, i, side, bid, ask, books, cross, delay, opened):
+    behind = bisect_right(times, decision - STEP, hi=i) - 1
+    old_bid = price(rows[behind], side, decision - STEP) if behind >= 0 else None
+    _, ask_size, _, bid_size = sc.SIDES[side]
+    base = [bid, ask, (900 - decision) / 900, float(side == "UP"),
+            np.log1p(rows[i][ask_size]), np.log1p(rows[i][bid_size]),
+            0 if old_bid is None else bid - old_bid, float(old_bid is None)]
+    full = base + contract.vector(
+        contract.feature_map(market, rows, times, books, cross, decision, side, DEADLINE, delay)
+    ) if books or cross else None
+    return {"ticker": market["ticker"], "opened": opened, "decision": decision, "base": base, "full": full}
+
+
+def opportunities(market, delay, books, cross):
     rows = market["rows"]
     times = [sc.num(row.get("t"), 0, 900) for row in rows]
     if None in times or any(b <= a for a, b in zip(times, times[1:])):
@@ -60,7 +76,11 @@ def sample_market(market, delay, books, cross):
     if multiplier is None:
         raise ValueError(f"fee multiplier unavailable in {market['ticker']}")
     opened = opening_time(market)
-    found, counts = [], Counter()
+    feature_rows = [
+        row if sc.num(row.get("quote_age"), 0, 5) is not None and row["quote_age"] <= row["t"]
+        else dict(row, **dict.fromkeys(sc.QUOTE_COLS))
+        for row in rows
+    ] if books or cross else rows
     # Keep the entire window reserved even when a fill misses or the path is
     # censored. This non-overlap calendar is identical for all models.
     for d in range(STEP, 900 - DEADLINE, DEADLINE + STEP):
@@ -73,28 +93,25 @@ def sample_market(market, delay, books, cross):
             ask, bid = price(rows[i], side, d, entry=True), price(rows[i], side, d)
             if ask is None or bid is None:
                 continue
-            counts["quotes"] += 1
             arrival = d + delay
             fill = first_order_quote(rows, times, side, arrival, arrival + 5, entry=True)
-            if fill is None:
-                counts["unverified_entry"] += 1
-            elif fill[1] > ask + 1e-9:
-                counts["missed_entry"] += 1
-            else:
-                counts["fills"] += 1
-                seconds, event = outcome(rows, times, side, d, *fill, multiplier, delay)
-                behind = bisect_right(times, d - STEP, hi=i) - 1
-                old_bid = price(rows[behind], side, d - STEP) if behind >= 0 else None
-                _, ask_size, _, bid_size = sc.SIDES[side]
-                base = [bid, ask, (900 - d) / 900, float(side == "UP"),
-                        np.log1p(rows[i][ask_size]), np.log1p(rows[i][bid_size]),
-                        0 if old_bid is None else bid - old_bid, float(old_bid is None)]
-                full = base + contract.vector(
-                    contract.feature_map(market, rows, times, books, cross, d, side, DEADLINE, delay)
-                ) if books or cross else None
-                found.append({"ticker": market["ticker"], "opened": opened, "base": base, "full": full,
-                              "seconds": seconds, "event": event})
+            context = decision_input(market, feature_rows, times, d, i, side, bid, ask, books, cross, delay, opened)
+            yield context, side, ask, fill, multiplier, times
             break
+
+
+def sample_market(market, delay, books, cross):
+    found, counts = [], Counter()
+    for context, side, ask, fill, multiplier, times in opportunities(market, delay, books, cross):
+        counts["quotes"] += 1
+        if fill is None:
+            counts["unverified_entry"] += 1
+        elif fill[1] > ask + 1e-9:
+            counts["missed_entry"] += 1
+        else:
+            counts["fills"] += 1
+            seconds, event = outcome(market["rows"], times, side, context["decision"], *fill, multiplier, delay)
+            found.append(dict(context, seconds=seconds, event=event))
     return found, counts
 
 
@@ -181,8 +198,15 @@ def benchmark(train, calibration, test, feature, kind):
     start = perf_counter()
     probabilities = cumulative(softening(prediction(tx), temperature).reshape(len(test), len(GRID), 3))
     elapsed = perf_counter() - start
+    single = []
+    for _ in range(7):
+        start = perf_counter()
+        one = cumulative(softening(prediction(tx[:len(GRID)]), temperature))
+        json.dumps(one.tolist(), allow_nan=False, separators=(",", ":"))
+        single.append(perf_counter() - start)
     return probabilities, {"temperature": temperature, "train_risk_bins": len(y), "calibration_risk_bins": len(cy),
-                           "inference_seconds": elapsed, "test_forecasts": len(test)}
+                           "inference_seconds": elapsed, "test_forecasts": len(test),
+                           "single_forecast_and_json_ms_median": median(single) * 1000}
 
 
 def evaluate(splits):

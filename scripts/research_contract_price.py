@@ -70,7 +70,7 @@ def load_pre_cutoff(paths, kind, cutoff):
                     ts = float(row["ts"] if kind == "books" else row["received_ts"])
                 except (KeyError, TypeError, ValueError):
                     continue
-                if ts >= cutoff:
+                if not math.isfinite(ts) or ts >= cutoff:
                     continue
                 if kind == "books":
                     if row.get("status") != "LIVE":
@@ -81,15 +81,21 @@ def load_pre_cutoff(paths, kind, cutoff):
                             value = float(row[key])
                         except (KeyError, TypeError, ValueError):
                             continue
-                        series.setdefault((row["venue"], key), rx.Series()).t.append(ts)
-                        series[(row["venue"], key)].v.append(value)
+                        if not math.isfinite(value) or (key == "mid" and value <= 0):
+                            continue
+                        item = series.setdefault((row["venue"], key), rx.Series())
+                        item.t.append(ts)
+                        item.v.append(value)
                 else:
                     try:
                         price = float(row["price"])
                     except (KeyError, TypeError, ValueError):
                         continue
-                    series.setdefault(row["product"], rx.Series()).t.append(ts)
-                    series[row["product"]].v.append(price)
+                    if not math.isfinite(price) or price <= 0:
+                        continue
+                    item = series.setdefault(row["product"], rx.Series())
+                    item.t.append(ts)
+                    item.v.append(price)
     for item in series.values():
         order = np.argsort(item.t)
         item.t = [item.t[i] for i in order]

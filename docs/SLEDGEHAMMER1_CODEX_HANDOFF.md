@@ -57,7 +57,7 @@ A single local one-thread benchmark measured roughly 0.011–0.080 ms per synthe
 
 ## Oracle export requested from Claude
 
-The export is pinned to `3cddb7c`. It reads the confirmed 8768 prediction journal plus public collectors under `/home/opc/dual-ai-alerts`. Run once as the existing authorized Oracle user during a low-load period. Set `JOURNAL_8768` to the journal from the currently verified 8768 process's `--journal` argument, resolved against that process's working directory. Use an absolute path. Run the exporter with a Python 3.11+ interpreter to support `hashlib.file_digest`.
+The export is pinned to `3cddb7c5da49e89e5b22ca2e33ff47ddee8f9edd`. It reads the confirmed 8768 prediction journal plus public collectors under `/home/opc/dual-ai-alerts`. Run once as the existing authorized Oracle user during a low-load period. Set `JOURNAL_8768` to the journal from the currently verified 8768 process's `--journal` argument, resolved against that process's working directory. Use an absolute path. Run the exporter with a Python 3.11+ interpreter to support `hashlib.file_digest`.
 
 ```bash
 set -euo pipefail
@@ -66,7 +66,7 @@ repo=/home/opc/kalshi-ai-trading-bot
 work=$(mktemp -d /tmp/sledgehammer-export.XXXXXXXX)
 branch=codex/sledgehammer-scalp-economics
 git -C "$repo" fetch --no-tags origin "refs/heads/$branch:refs/remotes/origin/$branch"
-sha=$(git -C "$repo" rev-parse '3cddb7c^{commit}')
+sha=3cddb7c5da49e89e5b22ca2e33ff47ddee8f9edd
 git -C "$repo" merge-base --is-ancestor "$sha" "refs/remotes/origin/$branch"
 git -C "$repo" archive "$sha" scripts/export_sledgehammer_development.py scripts/research_scalp.py | tar -x -C "$work"
 export_dir="$HOME/sledgehammer-development-${work##*.}"
@@ -91,3 +91,22 @@ Use the existing private authorized transfer. Share the manifest and only the fi
 Markets must open at or after `2026-12-01T00:00:00+00:00` and finish by `2026-12-02T03:30:00+00:00`. Every observation is before the right boundary. Public feature sources get up to 30 minutes of earlier lookback. The current 101-trade run and the reported Master recorder installation are later than this cutoff. Their records cannot be exported in this learning cohort, so empty sections are expected. Use the pre-cutoff public quotes to replay candidate strategies. Any separate operations audit of the 101 trades must stay outside candidate selection and honor the protected-window authorization.
 
 Off Oracle, use the exact hazard command above for each reaction delay. Point `--kalshi` at `kalshi.jsonl.gz`, `--books` at `books.csv.gz` and `--cross` at `cross.csv.gz` when those checksummed sections exist. First run the one-position execution audit over that same data. An absent or inadequate calibration/result slice yields a withheld result.
+
+## Adaptive targets and inference cost
+
+The coordination base is now Claude's `dd3b12c8f8e694572197e873a06e9bc11991a0a4`; the Copilot checkpoint reviewed was `116ec9ad4a7d68c897f1a02cfb9c3c93a34ed1fb`. Integration and hosted checks are tracked in draft [PR #8](https://github.com/dwayneharrington1991-droid/kalshi-ai-trading-bot/pull/8).
+
+```bash
+OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python scripts/research_scalp_adaptive_targets.py \
+  --kalshi /path/to/export/kalshi.jsonl.gz \
+  --books /path/to/export/books.csv.gz --cross /path/to/export/cross.csv.gz \
+  --delay 5
+```
+
+Review 3, 5, 10 and 15 second delay runs separately. Omit a missing optional feed. The runner derives +1¢, +3¢ and +5¢ after-fee bid thresholds from the decision ask, fees and price grid. The same non-overlapping entry calendar underlies its comparison with the hash-checked Engine E table in `research_artifacts/hznp/target_table_v1.json`. Exposure is capped at one simulated contract. Target-hit scoring requires an executable bid after the exit delay. Each objective reports verification counts, Brier scores by horizon and estimated time to target conditional on a hit, from the model's 30-second bins. The adaptive selection uses a fixed 65% forecast gate, withholds inconsistent target odds, and reports zero later calls unless the earlier calibration sample yields a positive lower bootstrap bound after full-loss imputation. Treat this as a development filter. Establish predictive value independently on a new prospective sample with the policy frozen.
+
+Offline hazard inference can reuse `decision_input()` across targets with cached quote times and the point-in-time book and trade series prepared once per cohort. Construct the model vector with `design_row()`, score the time bins together and aggregate the calibrated hazard with `cumulative()`. The loader rejects nonfinite timestamps, nonfinite values and nonpositive prices. Actual trade continuity and per-engine feature availability must still be checked against the manifest and the collector's coverage before interpreting a model comparison. This work supplies no newly trained artifact or live model/config change.
+
+The one-thread synthetic 101-observation Linux benchmark measured medians of 0.258 ms for observation decoding and feature construction, 0.220 ms for ten-bin logistic inference and aggregation, and 0.015 ms for JSON encoding. End-to-end median was 0.513 ms, p95 was 1.732 ms, and peak RSS for the entire research process was 176.5 MiB. This timed a cached exchange history, with network collection, database access and Oracle scheduling outside the measurement. Use a separate process off Oracle for model fitting.
+
+The combined focused suite passed 170 tests, including exporter safety, probability ordering, chronological calibration gates, executable exit handling, malformed input rejection and existing scalp services. Bytecode compilation and `git diff --check` passed. The measured benchmark and the six-candidate synthetic fit establish software behavior. Genuine-market training, individual-trade loss attribution and prospective performance remain pending receipt of eligible records.

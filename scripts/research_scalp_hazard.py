@@ -11,7 +11,7 @@ import numpy as np
 import research_contract_price as contract
 import research_scalp as sc
 from research_scalp3_tpx import markets
-from research_scalp_execution_audit import first_order_quote, opening_time, price
+from research_scalp_execution_audit import first_order_quote, fresh_quote_rows, opening_time, price
 from research_xex import cluster_ci
 
 HORIZONS = (120, 180, 240, 300)
@@ -65,11 +65,6 @@ def decision_input(market, rows, times, decision, i, side, bid, ask, books, cros
         contract.feature_map(market, rows, times, books, cross, decision, side, DEADLINE, delay)
     ) if books or cross else None
     return {"ticker": market["ticker"], "opened": opened, "decision": decision, "base": base, "full": full}
-
-
-def fresh_quote_rows(rows):
-    return [row if sc.num(row.get("quote_age"), 0, 5) is not None and row["quote_age"] <= row["t"]
-            else dict(row, **dict.fromkeys(sc.QUOTE_COLS)) for row in rows]
 
 
 def opportunities(market, delay, books, cross):

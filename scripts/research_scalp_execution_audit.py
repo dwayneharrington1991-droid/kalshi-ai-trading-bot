@@ -35,6 +35,11 @@ def price(row, side, t, *, entry=False, after=None):
             if sc.num(row.get(ask_size if entry else bid_size), 1) is not None else None)
 
 
+def fresh_quote_rows(rows):
+    return [row if sc.num(row.get("quote_age"), 0, MAX_AGE) is not None and row["quote_age"] <= row["t"]
+            else dict(row, **dict.fromkeys(sc.QUOTE_COLS)) for row in rows]
+
+
 def first_order_quote(rows, times, side, earliest, latest, *, entry=False):
     """First independently received order-arrival snapshot within the fill window."""
     for i in range(bisect_left(times, earliest), bisect_right(times, latest)):

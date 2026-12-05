@@ -7,7 +7,7 @@ import research_contract_price as contract
 import research_scalp as sc
 import research_scalp_hazard as hazard
 from research_scalp_adaptive_targets import fixed_bid
-from research_scalp_execution_audit import opening_time, price
+from research_scalp_execution_audit import fresh_quote_rows, opening_time, price
 
 
 def prepare_market(market):
@@ -15,7 +15,7 @@ def prepare_market(market):
     times = [sc.num(row.get("t"), 0, 900) for row in market["rows"]]
     if None in times or any(b <= a for a, b in zip(times, times[1:])):
         raise ValueError("duplicate or unordered quote times")
-    return dict(market, rows=hazard.fresh_quote_rows(market["rows"])), times
+    return dict(market, rows=fresh_quote_rows(market["rows"])), times
 
 
 def forecast_snapshot(market, times, decision, side, delay, books, cross, target_models, bid_models=None):

@@ -1,0 +1,1404 @@
+{
+ "study": "HZN-P 2-5 minute bid-direction predictors (research)",
+ "split_open": "2026-11-21T16:45:00+00:00",
+ "train_markets": 520,
+ "validation_markets": 260,
+ "fresh_markets": 105,
+ "thresholds_chosen_on_train": {
+  "FAIR": 0.0,
+  "AGREE": 0.0,
+  "MOM15": 0.03,
+  "MOM60": 0.08,
+  "MOM120": 0.12,
+  "MOM30M": 0.0,
+  "MAB": 0.02
+ },
+ "results": {
+  "train": {
+   "MOM30": {
+    "120": {
+     "valid": 22161,
+     "calls": 18670,
+     "correct": 10129,
+     "wrong": 8541,
+     "wait": 3491,
+     "accuracy": 0.543,
+     "wilson_lo": 0.535,
+     "coverage": 0.842,
+     "actual_flat_rate": 0.021
+    },
+    "180": {
+     "valid": 20290,
+     "calls": 17043,
+     "correct": 9325,
+     "wrong": 7718,
+     "wait": 3247,
+     "accuracy": 0.547,
+     "wilson_lo": 0.54,
+     "coverage": 0.84,
+     "actual_flat_rate": 0.015
+    },
+    "240": {
+     "valid": 18444,
+     "calls": 15463,
+     "correct": 8361,
+     "wrong": 7102,
+     "wait": 2981,
+     "accuracy": 0.541,
+     "wilson_lo": 0.533,
+     "coverage": 0.838,
+     "actual_flat_rate": 0.013
+    },
+    "300": {
+     "valid": 16610,
+     "calls": 13791,
+     "correct": 7563,
+     "wrong": 6228,
+     "wait": 2819,
+     "accuracy": 0.548,
+     "wilson_lo": 0.54,
+     "coverage": 0.83,
+     "actual_flat_rate": 0.009
+    }
+   },
+   "BTC30": {
+    "120": {
+     "valid": 22161,
+     "calls": 18730,
+     "correct": 9689,
+     "wrong": 9041,
+     "wait": 3431,
+     "accuracy": 0.517,
+     "wilson_lo": 0.51,
+     "coverage": 0.845,
+     "actual_flat_rate": 0.021
+    },
+    "180": {
+     "valid": 20290,
+     "calls": 17117,
+     "correct": 8976,
+     "wrong": 8141,
+     "wait": 3173,
+     "accuracy": 0.524,
+     "wilson_lo": 0.517,
+     "coverage": 0.844,
+     "actual_flat_rate": 0.015
+    },
+    "240": {
+     "valid": 18444,
+     "calls": 15501,
+     "correct": 8160,
+     "wrong": 7341,
+     "wait": 2943,
+     "accuracy": 0.526,
+     "wilson_lo": 0.519,
+     "coverage": 0.84,
+     "actual_flat_rate": 0.013
+    },
+    "300": {
+     "valid": 16610,
+     "calls": 13873,
+     "correct": 7379,
+     "wrong": 6494,
+     "wait": 2737,
+     "accuracy": 0.532,
+     "wilson_lo": 0.524,
+     "coverage": 0.835,
+     "actual_flat_rate": 0.009
+    }
+   },
+   "FAIR": {
+    "120": {
+     "valid": 22161,
+     "calls": 18070,
+     "correct": 8851,
+     "wrong": 9219,
+     "wait": 4091,
+     "accuracy": 0.49,
+     "wilson_lo": 0.483,
+     "coverage": 0.815,
+     "actual_flat_rate": 0.021
+    },
+    "180": {
+     "valid": 20290,
+     "calls": 16364,
+     "correct": 7961,
+     "wrong": 8403,
+     "wait": 3926,
+     "accuracy": 0.486,
+     "wilson_lo": 0.479,
+     "coverage": 0.807,
+     "actual_flat_rate": 0.015
+    },
+    "240": {
+     "valid": 18444,
+     "calls": 14614,
+     "correct": 6974,
+     "wrong": 7640,
+     "wait": 3830,
+     "accuracy": 0.477,
+     "wilson_lo": 0.469,
+     "coverage": 0.792,
+     "actual_flat_rate": 0.013
+    },
+    "300": {
+     "valid": 16610,
+     "calls": 12865,
+     "correct": 6037,
+     "wrong": 6828,
+     "wait": 3745,
+     "accuracy": 0.469,
+     "wilson_lo": 0.461,
+     "coverage": 0.775,
+     "actual_flat_rate": 0.009
+    }
+   },
+   "AGREE": {
+    "120": {
+     "valid": 22161,
+     "calls": 8725,
+     "correct": 4521,
+     "wrong": 4204,
+     "wait": 13436,
+     "accuracy": 0.518,
+     "wilson_lo": 0.508,
+     "coverage": 0.394,
+     "actual_flat_rate": 0.021
+    },
+    "180": {
+     "valid": 20290,
+     "calls": 7871,
+     "correct": 4084,
+     "wrong": 3787,
+     "wait": 12419,
+     "accuracy": 0.519,
+     "wilson_lo": 0.508,
+     "coverage": 0.388,
+     "actual_flat_rate": 0.015
+    },
+    "240": {
+     "valid": 18444,
+     "calls": 7031,
+     "correct": 3593,
+     "wrong": 3438,
+     "wait": 11413,
+     "accuracy": 0.511,
+     "wilson_lo": 0.499,
+     "coverage": 0.381,
+     "actual_flat_rate": 0.013
+    },
+    "300": {
+     "valid": 16610,
+     "calls": 6204,
+     "correct": 3136,
+     "wrong": 3068,
+     "wait": 10406,
+     "accuracy": 0.505,
+     "wilson_lo": 0.493,
+     "coverage": 0.374,
+     "actual_flat_rate": 0.009
+    }
+   },
+   "MOM15": {
+    "120": {
+     "valid": 22161,
+     "calls": 10476,
+     "correct": 5495,
+     "wrong": 4981,
+     "wait": 11685,
+     "accuracy": 0.525,
+     "wilson_lo": 0.515,
+     "coverage": 0.473,
+     "actual_flat_rate": 0.021
+    },
+    "180": {
+     "valid": 20290,
+     "calls": 9750,
+     "correct": 5234,
+     "wrong": 4516,
+     "wait": 10540,
+     "accuracy": 0.537,
+     "wilson_lo": 0.527,
+     "coverage": 0.481,
+     "actual_flat_rate": 0.015
+    },
+    "240": {
+     "valid": 18444,
+     "calls": 9057,
+     "correct": 4777,
+     "wrong": 4280,
+     "wait": 9387,
+     "accuracy": 0.527,
+     "wilson_lo": 0.517,
+     "coverage": 0.491,
+     "actual_flat_rate": 0.013
+    },
+    "300": {
+     "valid": 16610,
+     "calls": 8287,
+     "correct": 4499,
+     "wrong": 3788,
+     "wait": 8323,
+     "accuracy": 0.543,
+     "wilson_lo": 0.532,
+     "coverage": 0.499,
+     "actual_flat_rate": 0.009
+    }
+   },
+   "MOM60": {
+    "120": {
+     "valid": 22161,
+     "calls": 8028,
+     "correct": 4480,
+     "wrong": 3548,
+     "wait": 14133,
+     "accuracy": 0.558,
+     "wilson_lo": 0.547,
+     "coverage": 0.362,
+     "actual_flat_rate": 0.021
+    },
+    "180": {
+     "valid": 20290,
+     "calls": 7384,
+     "correct": 4201,
+     "wrong": 3183,
+     "wait": 12906,
+     "accuracy": 0.569,
+     "wilson_lo": 0.558,
+     "coverage": 0.364,
+     "actual_flat_rate": 0.015
+    },
+    "240": {
+     "valid": 18444,
+     "calls": 6791,
+     "correct": 3857,
+     "wrong": 2934,
+     "wait": 11653,
+     "accuracy": 0.568,
+     "wilson_lo": 0.556,
+     "coverage": 0.368,
+     "actual_flat_rate": 0.013
+    },
+    "300": {
+     "valid": 16610,
+     "calls": 6093,
+     "correct": 3519,
+     "wrong": 2574,
+     "wait": 10517,
+     "accuracy": 0.578,
+     "wilson_lo": 0.565,
+     "coverage": 0.367,
+     "actual_flat_rate": 0.009
+    }
+   },
+   "MOM120": {
+    "120": {
+     "valid": 22161,
+     "calls": 6998,
+     "correct": 4147,
+     "wrong": 2851,
+     "wait": 15163,
+     "accuracy": 0.593,
+     "wilson_lo": 0.581,
+     "coverage": 0.316,
+     "actual_flat_rate": 0.021
+    },
+    "180": {
+     "valid": 20290,
+     "calls": 6372,
+     "correct": 3852,
+     "wrong": 2520,
+     "wait": 13918,
+     "accuracy": 0.605,
+     "wilson_lo": 0.592,
+     "coverage": 0.314,
+     "actual_flat_rate": 0.015
+    },
+    "240": {
+     "valid": 18444,
+     "calls": 5727,
+     "correct": 3499,
+     "wrong": 2228,
+     "wait": 12717,
+     "accuracy": 0.611,
+     "wilson_lo": 0.598,
+     "coverage": 0.311,
+     "actual_flat_rate": 0.013
+    },
+    "300": {
+     "valid": 16610,
+     "calls": 5108,
+     "correct": 3148,
+     "wrong": 1960,
+     "wait": 11502,
+     "accuracy": 0.616,
+     "wilson_lo": 0.603,
+     "coverage": 0.308,
+     "actual_flat_rate": 0.009
+    }
+   },
+   "MOM30M": {
+    "120": {
+     "valid": 22161,
+     "calls": 18670,
+     "correct": 10129,
+     "wrong": 8541,
+     "wait": 3491,
+     "accuracy": 0.543,
+     "wilson_lo": 0.535,
+     "coverage": 0.842,
+     "actual_flat_rate": 0.021
+    },
+    "180": {
+     "valid": 20290,
+     "calls": 17043,
+     "correct": 9325,
+     "wrong": 7718,
+     "wait": 3247,
+     "accuracy": 0.547,
+     "wilson_lo": 0.54,
+     "coverage": 0.84,
+     "actual_flat_rate": 0.015
+    },
+    "240": {
+     "valid": 18444,
+     "calls": 15463,
+     "correct": 8361,
+     "wrong": 7102,
+     "wait": 2981,
+     "accuracy": 0.541,
+     "wilson_lo": 0.533,
+     "coverage": 0.838,
+     "actual_flat_rate": 0.013
+    },
+    "300": {
+     "valid": 16610,
+     "calls": 13791,
+     "correct": 7563,
+     "wrong": 6228,
+     "wait": 2819,
+     "accuracy": 0.548,
+     "wilson_lo": 0.54,
+     "coverage": 0.83,
+     "actual_flat_rate": 0.009
+    }
+   },
+   "MAB": {
+    "120": {
+     "valid": 22161,
+     "calls": 12945,
+     "correct": 6914,
+     "wrong": 6031,
+     "wait": 9216,
+     "accuracy": 0.534,
+     "wilson_lo": 0.526,
+     "coverage": 0.584,
+     "actual_flat_rate": 0.021
+    },
+    "180": {
+     "valid": 20290,
+     "calls": 12131,
+     "correct": 6608,
+     "wrong": 5523,
+     "wait": 8159,
+     "accuracy": 0.545,
+     "wilson_lo": 0.536,
+     "coverage": 0.598,
+     "actual_flat_rate": 0.015
+    },
+    "240": {
+     "valid": 18444,
+     "calls": 11206,
+     "correct": 6067,
+     "wrong": 5139,
+     "wait": 7238,
+     "accuracy": 0.541,
+     "wilson_lo": 0.532,
+     "coverage": 0.608,
+     "actual_flat_rate": 0.013
+    },
+    "300": {
+     "valid": 16610,
+     "calls": 10166,
+     "correct": 5593,
+     "wrong": 4573,
+     "wait": 6444,
+     "accuracy": 0.55,
+     "wilson_lo": 0.54,
+     "coverage": 0.612,
+     "actual_flat_rate": 0.009
+    }
+   },
+   "FAIR_all": {
+    "120": {
+     "valid": 22161,
+     "calls": 18070,
+     "correct": 8851,
+     "wrong": 9219,
+     "wait": 4091,
+     "accuracy": 0.49,
+     "wilson_lo": 0.483,
+     "coverage": 0.815,
+     "actual_flat_rate": 0.021
+    },
+    "180": {
+     "valid": 20290,
+     "calls": 16364,
+     "correct": 7961,
+     "wrong": 8403,
+     "wait": 3926,
+     "accuracy": 0.486,
+     "wilson_lo": 0.479,
+     "coverage": 0.807,
+     "actual_flat_rate": 0.015
+    },
+    "240": {
+     "valid": 18444,
+     "calls": 14614,
+     "correct": 6974,
+     "wrong": 7640,
+     "wait": 3830,
+     "accuracy": 0.477,
+     "wilson_lo": 0.469,
+     "coverage": 0.792,
+     "actual_flat_rate": 0.013
+    },
+    "300": {
+     "valid": 16610,
+     "calls": 12865,
+     "correct": 6037,
+     "wrong": 6828,
+     "wait": 3745,
+     "accuracy": 0.469,
+     "wilson_lo": 0.461,
+     "coverage": 0.775,
+     "actual_flat_rate": 0.009
+    }
+   }
+  },
+  "validation": {
+   "MOM30": {
+    "120": {
+     "valid": 12508,
+     "calls": 11382,
+     "correct": 6152,
+     "wrong": 5230,
+     "wait": 1126,
+     "accuracy": 0.541,
+     "wilson_lo": 0.531,
+     "coverage": 0.91,
+     "actual_flat_rate": 0.02
+    },
+    "180": {
+     "valid": 11481,
+     "calls": 10409,
+     "correct": 5637,
+     "wrong": 4772,
+     "wait": 1072,
+     "accuracy": 0.542,
+     "wilson_lo": 0.532,
+     "coverage": 0.907,
+     "actual_flat_rate": 0.012
+    },
+    "240": {
+     "valid": 10451,
+     "calls": 9429,
+     "correct": 5099,
+     "wrong": 4330,
+     "wait": 1022,
+     "accuracy": 0.541,
+     "wilson_lo": 0.531,
+     "coverage": 0.902,
+     "actual_flat_rate": 0.012
+    },
+    "300": {
+     "valid": 9415,
+     "calls": 8459,
+     "correct": 4637,
+     "wrong": 3822,
+     "wait": 956,
+     "accuracy": 0.548,
+     "wilson_lo": 0.538,
+     "coverage": 0.898,
+     "actual_flat_rate": 0.014
+    }
+   },
+   "BTC30": {
+    "120": {
+     "valid": 12508,
+     "calls": 11937,
+     "correct": 6106,
+     "wrong": 5831,
+     "wait": 571,
+     "accuracy": 0.512,
+     "wilson_lo": 0.503,
+     "coverage": 0.954,
+     "actual_flat_rate": 0.02
+    },
+    "180": {
+     "valid": 11481,
+     "calls": 10916,
+     "correct": 5613,
+     "wrong": 5303,
+     "wait": 565,
+     "accuracy": 0.514,
+     "wilson_lo": 0.505,
+     "coverage": 0.951,
+     "actual_flat_rate": 0.012
+    },
+    "240": {
+     "valid": 10451,
+     "calls": 9888,
+     "correct": 5062,
+     "wrong": 4826,
+     "wait": 563,
+     "accuracy": 0.512,
+     "wilson_lo": 0.502,
+     "coverage": 0.946,
+     "actual_flat_rate": 0.012
+    },
+    "300": {
+     "valid": 9415,
+     "calls": 8860,
+     "correct": 4639,
+     "wrong": 4221,
+     "wait": 555,
+     "accuracy": 0.524,
+     "wilson_lo": 0.513,
+     "coverage": 0.941,
+     "actual_flat_rate": 0.014
+    }
+   },
+   "FAIR": {
+    "120": {
+     "valid": 12508,
+     "calls": 10945,
+     "correct": 5458,
+     "wrong": 5487,
+     "wait": 1563,
+     "accuracy": 0.499,
+     "wilson_lo": 0.489,
+     "coverage": 0.875,
+     "actual_flat_rate": 0.02
+    },
+    "180": {
+     "valid": 11481,
+     "calls": 9918,
+     "correct": 4892,
+     "wrong": 5026,
+     "wait": 1563,
+     "accuracy": 0.493,
+     "wilson_lo": 0.483,
+     "coverage": 0.864,
+     "actual_flat_rate": 0.012
+    },
+    "240": {
+     "valid": 10451,
+     "calls": 8891,
+     "correct": 4310,
+     "wrong": 4581,
+     "wait": 1560,
+     "accuracy": 0.485,
+     "wilson_lo": 0.474,
+     "coverage": 0.851,
+     "actual_flat_rate": 0.012
+    },
+    "300": {
+     "valid": 9415,
+     "calls": 7863,
+     "correct": 3758,
+     "wrong": 4105,
+     "wait": 1552,
+     "accuracy": 0.478,
+     "wilson_lo": 0.467,
+     "coverage": 0.835,
+     "actual_flat_rate": 0.014
+    }
+   },
+   "AGREE": {
+    "120": {
+     "valid": 12508,
+     "calls": 5672,
+     "correct": 2933,
+     "wrong": 2739,
+     "wait": 6836,
+     "accuracy": 0.517,
+     "wilson_lo": 0.504,
+     "coverage": 0.453,
+     "actual_flat_rate": 0.02
+    },
+    "180": {
+     "valid": 11481,
+     "calls": 5165,
+     "correct": 2662,
+     "wrong": 2503,
+     "wait": 6316,
+     "accuracy": 0.515,
+     "wilson_lo": 0.502,
+     "coverage": 0.45,
+     "actual_flat_rate": 0.012
+    },
+    "240": {
+     "valid": 10451,
+     "calls": 4633,
+     "correct": 2325,
+     "wrong": 2308,
+     "wait": 5818,
+     "accuracy": 0.502,
+     "wilson_lo": 0.487,
+     "coverage": 0.443,
+     "actual_flat_rate": 0.012
+    },
+    "300": {
+     "valid": 9415,
+     "calls": 4108,
+     "correct": 2088,
+     "wrong": 2020,
+     "wait": 5307,
+     "accuracy": 0.508,
+     "wilson_lo": 0.493,
+     "coverage": 0.436,
+     "actual_flat_rate": 0.014
+    }
+   },
+   "MOM15": {
+    "120": {
+     "valid": 12508,
+     "calls": 6606,
+     "correct": 3450,
+     "wrong": 3156,
+     "wait": 5902,
+     "accuracy": 0.522,
+     "wilson_lo": 0.51,
+     "coverage": 0.528,
+     "actual_flat_rate": 0.02
+    },
+    "180": {
+     "valid": 11481,
+     "calls": 6206,
+     "correct": 3280,
+     "wrong": 2926,
+     "wait": 5275,
+     "accuracy": 0.529,
+     "wilson_lo": 0.516,
+     "coverage": 0.541,
+     "actual_flat_rate": 0.012
+    },
+    "240": {
+     "valid": 10451,
+     "calls": 5734,
+     "correct": 3032,
+     "wrong": 2702,
+     "wait": 4717,
+     "accuracy": 0.529,
+     "wilson_lo": 0.516,
+     "coverage": 0.549,
+     "actual_flat_rate": 0.012
+    },
+    "300": {
+     "valid": 9415,
+     "calls": 5259,
+     "correct": 2788,
+     "wrong": 2471,
+     "wait": 4156,
+     "accuracy": 0.53,
+     "wilson_lo": 0.517,
+     "coverage": 0.559,
+     "actual_flat_rate": 0.014
+    }
+   },
+   "MOM60": {
+    "120": {
+     "valid": 12508,
+     "calls": 4694,
+     "correct": 2641,
+     "wrong": 2053,
+     "wait": 7814,
+     "accuracy": 0.563,
+     "wilson_lo": 0.548,
+     "coverage": 0.375,
+     "actual_flat_rate": 0.02
+    },
+    "180": {
+     "valid": 11481,
+     "calls": 4304,
+     "correct": 2422,
+     "wrong": 1882,
+     "wait": 7177,
+     "accuracy": 0.563,
+     "wilson_lo": 0.548,
+     "coverage": 0.375,
+     "actual_flat_rate": 0.012
+    },
+    "240": {
+     "valid": 10451,
+     "calls": 3899,
+     "correct": 2196,
+     "wrong": 1703,
+     "wait": 6552,
+     "accuracy": 0.563,
+     "wilson_lo": 0.548,
+     "coverage": 0.373,
+     "actual_flat_rate": 0.012
+    },
+    "300": {
+     "valid": 9415,
+     "calls": 3545,
+     "correct": 2029,
+     "wrong": 1516,
+     "wait": 5870,
+     "accuracy": 0.572,
+     "wilson_lo": 0.556,
+     "coverage": 0.377,
+     "actual_flat_rate": 0.014
+    }
+   },
+   "MOM120": {
+    "120": {
+     "valid": 12508,
+     "calls": 4169,
+     "correct": 2399,
+     "wrong": 1770,
+     "wait": 8339,
+     "accuracy": 0.575,
+     "wilson_lo": 0.56,
+     "coverage": 0.333,
+     "actual_flat_rate": 0.02
+    },
+    "180": {
+     "valid": 11481,
+     "calls": 3780,
+     "correct": 2235,
+     "wrong": 1545,
+     "wait": 7701,
+     "accuracy": 0.591,
+     "wilson_lo": 0.576,
+     "coverage": 0.329,
+     "actual_flat_rate": 0.012
+    },
+    "240": {
+     "valid": 10451,
+     "calls": 3391,
+     "correct": 2058,
+     "wrong": 1333,
+     "wait": 7060,
+     "accuracy": 0.607,
+     "wilson_lo": 0.59,
+     "coverage": 0.324,
+     "actual_flat_rate": 0.012
+    },
+    "300": {
+     "valid": 9415,
+     "calls": 3023,
+     "correct": 1868,
+     "wrong": 1155,
+     "wait": 6392,
+     "accuracy": 0.618,
+     "wilson_lo": 0.6,
+     "coverage": 0.321,
+     "actual_flat_rate": 0.014
+    }
+   },
+   "MOM30M": {
+    "120": {
+     "valid": 12508,
+     "calls": 11382,
+     "correct": 6152,
+     "wrong": 5230,
+     "wait": 1126,
+     "accuracy": 0.541,
+     "wilson_lo": 0.531,
+     "coverage": 0.91,
+     "actual_flat_rate": 0.02
+    },
+    "180": {
+     "valid": 11481,
+     "calls": 10409,
+     "correct": 5637,
+     "wrong": 4772,
+     "wait": 1072,
+     "accuracy": 0.542,
+     "wilson_lo": 0.532,
+     "coverage": 0.907,
+     "actual_flat_rate": 0.012
+    },
+    "240": {
+     "valid": 10451,
+     "calls": 9429,
+     "correct": 5099,
+     "wrong": 4330,
+     "wait": 1022,
+     "accuracy": 0.541,
+     "wilson_lo": 0.531,
+     "coverage": 0.902,
+     "actual_flat_rate": 0.012
+    },
+    "300": {
+     "valid": 9415,
+     "calls": 8459,
+     "correct": 4637,
+     "wrong": 3822,
+     "wait": 956,
+     "accuracy": 0.548,
+     "wilson_lo": 0.538,
+     "coverage": 0.898,
+     "actual_flat_rate": 0.014
+    }
+   },
+   "MAB": {
+    "120": {
+     "valid": 12508,
+     "calls": 8478,
+     "correct": 4518,
+     "wrong": 3960,
+     "wait": 4030,
+     "accuracy": 0.533,
+     "wilson_lo": 0.522,
+     "coverage": 0.678,
+     "actual_flat_rate": 0.02
+    },
+    "180": {
+     "valid": 11481,
+     "calls": 7964,
+     "correct": 4257,
+     "wrong": 3707,
+     "wait": 3517,
+     "accuracy": 0.535,
+     "wilson_lo": 0.524,
+     "coverage": 0.694,
+     "actual_flat_rate": 0.012
+    },
+    "240": {
+     "valid": 10451,
+     "calls": 7323,
+     "correct": 3924,
+     "wrong": 3399,
+     "wait": 3128,
+     "accuracy": 0.536,
+     "wilson_lo": 0.524,
+     "coverage": 0.701,
+     "actual_flat_rate": 0.012
+    },
+    "300": {
+     "valid": 9415,
+     "calls": 6725,
+     "correct": 3680,
+     "wrong": 3045,
+     "wait": 2690,
+     "accuracy": 0.547,
+     "wilson_lo": 0.535,
+     "coverage": 0.714,
+     "actual_flat_rate": 0.014
+    }
+   },
+   "FAIR_all": {
+    "120": {
+     "valid": 12508,
+     "calls": 10945,
+     "correct": 5458,
+     "wrong": 5487,
+     "wait": 1563,
+     "accuracy": 0.499,
+     "wilson_lo": 0.489,
+     "coverage": 0.875,
+     "actual_flat_rate": 0.02
+    },
+    "180": {
+     "valid": 11481,
+     "calls": 9918,
+     "correct": 4892,
+     "wrong": 5026,
+     "wait": 1563,
+     "accuracy": 0.493,
+     "wilson_lo": 0.483,
+     "coverage": 0.864,
+     "actual_flat_rate": 0.012
+    },
+    "240": {
+     "valid": 10451,
+     "calls": 8891,
+     "correct": 4310,
+     "wrong": 4581,
+     "wait": 1560,
+     "accuracy": 0.485,
+     "wilson_lo": 0.474,
+     "coverage": 0.851,
+     "actual_flat_rate": 0.012
+    },
+    "300": {
+     "valid": 9415,
+     "calls": 7863,
+     "correct": 3758,
+     "wrong": 4105,
+     "wait": 1552,
+     "accuracy": 0.478,
+     "wilson_lo": 0.467,
+     "coverage": 0.835,
+     "actual_flat_rate": 0.014
+    }
+   }
+  },
+  "fresh": {
+   "MOM30": {
+    "120": {
+     "valid": 5052,
+     "calls": 4585,
+     "correct": 2482,
+     "wrong": 2103,
+     "wait": 467,
+     "accuracy": 0.541,
+     "wilson_lo": 0.527,
+     "coverage": 0.908,
+     "actual_flat_rate": 0.02
+    },
+    "180": {
+     "valid": 4635,
+     "calls": 4188,
+     "correct": 2267,
+     "wrong": 1921,
+     "wait": 447,
+     "accuracy": 0.541,
+     "wilson_lo": 0.526,
+     "coverage": 0.904,
+     "actual_flat_rate": 0.015
+    },
+    "240": {
+     "valid": 4218,
+     "calls": 3786,
+     "correct": 2070,
+     "wrong": 1716,
+     "wait": 432,
+     "accuracy": 0.547,
+     "wilson_lo": 0.531,
+     "coverage": 0.898,
+     "actual_flat_rate": 0.01
+    },
+    "300": {
+     "valid": 3800,
+     "calls": 3384,
+     "correct": 1886,
+     "wrong": 1498,
+     "wait": 416,
+     "accuracy": 0.557,
+     "wilson_lo": 0.541,
+     "coverage": 0.891,
+     "actual_flat_rate": 0.008
+    }
+   },
+   "BTC30": {
+    "120": {
+     "valid": 5052,
+     "calls": 4830,
+     "correct": 2512,
+     "wrong": 2318,
+     "wait": 222,
+     "accuracy": 0.52,
+     "wilson_lo": 0.506,
+     "coverage": 0.956,
+     "actual_flat_rate": 0.02
+    },
+    "180": {
+     "valid": 4635,
+     "calls": 4414,
+     "correct": 2302,
+     "wrong": 2112,
+     "wait": 221,
+     "accuracy": 0.522,
+     "wilson_lo": 0.507,
+     "coverage": 0.952,
+     "actual_flat_rate": 0.015
+    },
+    "240": {
+     "valid": 4218,
+     "calls": 3997,
+     "correct": 2112,
+     "wrong": 1885,
+     "wait": 221,
+     "accuracy": 0.528,
+     "wilson_lo": 0.513,
+     "coverage": 0.948,
+     "actual_flat_rate": 0.01
+    },
+    "300": {
+     "valid": 3800,
+     "calls": 3581,
+     "correct": 1929,
+     "wrong": 1652,
+     "wait": 219,
+     "accuracy": 0.539,
+     "wilson_lo": 0.522,
+     "coverage": 0.942,
+     "actual_flat_rate": 0.008
+    }
+   },
+   "FAIR": {
+    "120": {
+     "valid": 5052,
+     "calls": 4424,
+     "correct": 2131,
+     "wrong": 2293,
+     "wait": 628,
+     "accuracy": 0.482,
+     "wilson_lo": 0.467,
+     "coverage": 0.876,
+     "actual_flat_rate": 0.02
+    },
+    "180": {
+     "valid": 4635,
+     "calls": 4007,
+     "correct": 1985,
+     "wrong": 2022,
+     "wait": 628,
+     "accuracy": 0.495,
+     "wilson_lo": 0.48,
+     "coverage": 0.865,
+     "actual_flat_rate": 0.015
+    },
+    "240": {
+     "valid": 4218,
+     "calls": 3590,
+     "correct": 1797,
+     "wrong": 1793,
+     "wait": 628,
+     "accuracy": 0.501,
+     "wilson_lo": 0.484,
+     "coverage": 0.851,
+     "actual_flat_rate": 0.01
+    },
+    "300": {
+     "valid": 3800,
+     "calls": 3174,
+     "correct": 1649,
+     "wrong": 1525,
+     "wait": 626,
+     "accuracy": 0.52,
+     "wilson_lo": 0.502,
+     "coverage": 0.835,
+     "actual_flat_rate": 0.008
+    }
+   },
+   "AGREE": {
+    "120": {
+     "valid": 5052,
+     "calls": 2374,
+     "correct": 1223,
+     "wrong": 1151,
+     "wait": 2678,
+     "accuracy": 0.515,
+     "wilson_lo": 0.495,
+     "coverage": 0.47,
+     "actual_flat_rate": 0.02
+    },
+    "180": {
+     "valid": 4635,
+     "calls": 2153,
+     "correct": 1137,
+     "wrong": 1016,
+     "wait": 2482,
+     "accuracy": 0.528,
+     "wilson_lo": 0.507,
+     "coverage": 0.465,
+     "actual_flat_rate": 0.015
+    },
+    "240": {
+     "valid": 4218,
+     "calls": 1923,
+     "correct": 1033,
+     "wrong": 890,
+     "wait": 2295,
+     "accuracy": 0.537,
+     "wilson_lo": 0.515,
+     "coverage": 0.456,
+     "actual_flat_rate": 0.01
+    },
+    "300": {
+     "valid": 3800,
+     "calls": 1689,
+     "correct": 955,
+     "wrong": 734,
+     "wait": 2111,
+     "accuracy": 0.565,
+     "wilson_lo": 0.542,
+     "coverage": 0.444,
+     "actual_flat_rate": 0.008
+    }
+   },
+   "MOM15": {
+    "120": {
+     "valid": 5052,
+     "calls": 2649,
+     "correct": 1428,
+     "wrong": 1221,
+     "wait": 2403,
+     "accuracy": 0.539,
+     "wilson_lo": 0.52,
+     "coverage": 0.524,
+     "actual_flat_rate": 0.02
+    },
+    "180": {
+     "valid": 4635,
+     "calls": 2476,
+     "correct": 1335,
+     "wrong": 1141,
+     "wait": 2159,
+     "accuracy": 0.539,
+     "wilson_lo": 0.519,
+     "coverage": 0.534,
+     "actual_flat_rate": 0.015
+    },
+    "240": {
+     "valid": 4218,
+     "calls": 2288,
+     "correct": 1270,
+     "wrong": 1018,
+     "wait": 1930,
+     "accuracy": 0.555,
+     "wilson_lo": 0.535,
+     "coverage": 0.542,
+     "actual_flat_rate": 0.01
+    },
+    "300": {
+     "valid": 3800,
+     "calls": 2101,
+     "correct": 1150,
+     "wrong": 951,
+     "wait": 1699,
+     "accuracy": 0.547,
+     "wilson_lo": 0.526,
+     "coverage": 0.553,
+     "actual_flat_rate": 0.008
+    }
+   },
+   "MOM60": {
+    "120": {
+     "valid": 5052,
+     "calls": 2016,
+     "correct": 1115,
+     "wrong": 901,
+     "wait": 3036,
+     "accuracy": 0.553,
+     "wilson_lo": 0.531,
+     "coverage": 0.399,
+     "actual_flat_rate": 0.02
+    },
+    "180": {
+     "valid": 4635,
+     "calls": 1844,
+     "correct": 1015,
+     "wrong": 829,
+     "wait": 2791,
+     "accuracy": 0.55,
+     "wilson_lo": 0.528,
+     "coverage": 0.398,
+     "actual_flat_rate": 0.015
+    },
+    "240": {
+     "valid": 4218,
+     "calls": 1670,
+     "correct": 959,
+     "wrong": 711,
+     "wait": 2548,
+     "accuracy": 0.574,
+     "wilson_lo": 0.55,
+     "coverage": 0.396,
+     "actual_flat_rate": 0.01
+    },
+    "300": {
+     "valid": 3800,
+     "calls": 1499,
+     "correct": 891,
+     "wrong": 608,
+     "wait": 2301,
+     "accuracy": 0.594,
+     "wilson_lo": 0.569,
+     "coverage": 0.394,
+     "actual_flat_rate": 0.008
+    }
+   },
+   "MOM120": {
+    "120": {
+     "valid": 5052,
+     "calls": 1789,
+     "correct": 1047,
+     "wrong": 742,
+     "wait": 3263,
+     "accuracy": 0.585,
+     "wilson_lo": 0.562,
+     "coverage": 0.354,
+     "actual_flat_rate": 0.02
+    },
+    "180": {
+     "valid": 4635,
+     "calls": 1626,
+     "correct": 942,
+     "wrong": 684,
+     "wait": 3009,
+     "accuracy": 0.579,
+     "wilson_lo": 0.555,
+     "coverage": 0.351,
+     "actual_flat_rate": 0.015
+    },
+    "240": {
+     "valid": 4218,
+     "calls": 1460,
+     "correct": 894,
+     "wrong": 566,
+     "wait": 2758,
+     "accuracy": 0.612,
+     "wilson_lo": 0.587,
+     "coverage": 0.346,
+     "actual_flat_rate": 0.01
+    },
+    "300": {
+     "valid": 3800,
+     "calls": 1279,
+     "correct": 820,
+     "wrong": 459,
+     "wait": 2521,
+     "accuracy": 0.641,
+     "wilson_lo": 0.614,
+     "coverage": 0.337,
+     "actual_flat_rate": 0.008
+    }
+   },
+   "MOM30M": {
+    "120": {
+     "valid": 5052,
+     "calls": 4585,
+     "correct": 2482,
+     "wrong": 2103,
+     "wait": 467,
+     "accuracy": 0.541,
+     "wilson_lo": 0.527,
+     "coverage": 0.908,
+     "actual_flat_rate": 0.02
+    },
+    "180": {
+     "valid": 4635,
+     "calls": 4188,
+     "correct": 2267,
+     "wrong": 1921,
+     "wait": 447,
+     "accuracy": 0.541,
+     "wilson_lo": 0.526,
+     "coverage": 0.904,
+     "actual_flat_rate": 0.015
+    },
+    "240": {
+     "valid": 4218,
+     "calls": 3786,
+     "correct": 2070,
+     "wrong": 1716,
+     "wait": 432,
+     "accuracy": 0.547,
+     "wilson_lo": 0.531,
+     "coverage": 0.898,
+     "actual_flat_rate": 0.01
+    },
+    "300": {
+     "valid": 3800,
+     "calls": 3384,
+     "correct": 1886,
+     "wrong": 1498,
+     "wait": 416,
+     "accuracy": 0.557,
+     "wilson_lo": 0.541,
+     "coverage": 0.891,
+     "actual_flat_rate": 0.008
+    }
+   },
+   "MAB": {
+    "120": {
+     "valid": 5052,
+     "calls": 3382,
+     "correct": 1812,
+     "wrong": 1570,
+     "wait": 1670,
+     "accuracy": 0.536,
+     "wilson_lo": 0.519,
+     "coverage": 0.669,
+     "actual_flat_rate": 0.02
+    },
+    "180": {
+     "valid": 4635,
+     "calls": 3155,
+     "correct": 1670,
+     "wrong": 1485,
+     "wait": 1480,
+     "accuracy": 0.529,
+     "wilson_lo": 0.512,
+     "coverage": 0.681,
+     "actual_flat_rate": 0.015
+    },
+    "240": {
+     "valid": 4218,
+     "calls": 2893,
+     "correct": 1589,
+     "wrong": 1304,
+     "wait": 1325,
+     "accuracy": 0.549,
+     "wilson_lo": 0.531,
+     "coverage": 0.686,
+     "actual_flat_rate": 0.01
+    },
+    "300": {
+     "valid": 3800,
+     "calls": 2629,
+     "correct": 1467,
+     "wrong": 1162,
+     "wait": 1171,
+     "accuracy": 0.558,
+     "wilson_lo": 0.539,
+     "coverage": 0.692,
+     "actual_flat_rate": 0.008
+    }
+   },
+   "FAIR_all": {
+    "120": {
+     "valid": 5052,
+     "calls": 4424,
+     "correct": 2131,
+     "wrong": 2293,
+     "wait": 628,
+     "accuracy": 0.482,
+     "wilson_lo": 0.467,
+     "coverage": 0.876,
+     "actual_flat_rate": 0.02
+    },
+    "180": {
+     "valid": 4635,
+     "calls": 4007,
+     "correct": 1985,
+     "wrong": 2022,
+     "wait": 628,
+     "accuracy": 0.495,
+     "wilson_lo": 0.48,
+     "coverage": 0.865,
+     "actual_flat_rate": 0.015
+    },
+    "240": {
+     "valid": 4218,
+     "calls": 3590,
+     "correct": 1797,
+     "wrong": 1793,
+     "wait": 628,
+     "accuracy": 0.501,
+     "wilson_lo": 0.484,
+     "coverage": 0.851,
+     "actual_flat_rate": 0.01
+    },
+    "300": {
+     "valid": 3800,
+     "calls": 3174,
+     "correct": 1649,
+     "wrong": 1525,
+     "wait": 626,
+     "accuracy": 0.52,
+     "wilson_lo": 0.502,
+     "coverage": 0.835,
+     "actual_flat_rate": 0.008
+    }
+   }
+  }
+ }
+}

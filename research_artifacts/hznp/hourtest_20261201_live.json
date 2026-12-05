@@ -1,0 +1,6 @@
+{"markets": ["KXBTC15M-26DEC011700-00", "KXBTC15M-26DEC011715-15", "KXBTC15M-26DEC011730-30", "KXBTC15M-26DEC011745-45"],
+ "source": "Oracle 8770 horizons.sqlite3 live records, installed bid-direction-v1 (57f0225), scalp_horizons.scoreboard",
+ "120": {"eligible": 208, "correct": 88, "wrong": 75, "wait": 34, "flat": 4, "invalid": 7, "accuracy": 0.540, "coverage": 0.811},
+ "180": {"eligible": 192, "correct": 85, "wrong": 52, "wait": 32, "flat": 0, "invalid": 23, "accuracy": 0.620, "coverage": 0.811},
+ "240": {"eligible": 176, "correct": 64, "wrong": 47, "wait": 32, "flat": 0, "invalid": 33, "accuracy": 0.577, "coverage": 0.776},
+ "300": {"eligible": 160, "correct": 51, "wrong": 39, "wait": 32, "flat": 0, "invalid": 38, "accuracy": 0.567, "coverage": 0.738}}

@@ -1,0 +1,1983 @@
+{
+ "study": "EXIT-R exit methods for manual scalps (research)",
+ "E_MOM": {
+  "train_signals": 2837,
+  "validation_signals": 1542,
+  "fresh_signals": 639,
+  "chosen_on_train_at_5s": {
+   "FIXED": [
+    "FIXED",
+    0.08,
+    0.2,
+    120
+   ],
+   "TRAIL": [
+    "TRAIL",
+    0.05,
+    0.02,
+    0.2,
+    300
+   ],
+   "MDECAY": [
+    "MDECAY",
+    20,
+    0.2,
+    300
+   ],
+   "TIME": [
+    "TIME",
+    null,
+    null,
+    120
+   ],
+   "SETTLE": [
+    "SETTLE",
+    null,
+    null,
+    null
+   ]
+  },
+  "validation": {
+   "FIXED": [
+    {
+     "policy": [
+      "FIXED",
+      0.08,
+      0.2,
+      120
+     ],
+     "delay_s": 3.0,
+     "signals": 1542,
+     "filled": 834,
+     "missed_entry_rate": 0.459,
+     "net_per_signal": -0.0242,
+     "net_per_trade": -0.0447,
+     "win_rate": 0.49,
+     "max_drawdown": -37.32,
+     "avg_profit_given_back": 0.0833,
+     "premature_exit_rate": 0.423,
+     "avg_exit_slippage": -0.002,
+     "net_per_signal_ci95_markets": [
+      -0.03,
+      -0.019
+     ]
+    },
+    {
+     "policy": [
+      "FIXED",
+      0.08,
+      0.2,
+      120
+     ],
+     "delay_s": 5.0,
+     "signals": 1542,
+     "filled": 818,
+     "missed_entry_rate": 0.47,
+     "net_per_signal": -0.0277,
+     "net_per_trade": -0.0523,
+     "win_rate": 0.462,
+     "max_drawdown": -42.77,
+     "avg_profit_given_back": 0.0922,
+     "premature_exit_rate": 0.44,
+     "avg_exit_slippage": 0.0006,
+     "net_per_signal_ci95_markets": [
+      -0.0339,
+      -0.022
+     ]
+    },
+    {
+     "policy": [
+      "FIXED",
+      0.08,
+      0.2,
+      120
+     ],
+     "delay_s": 10.0,
+     "signals": 1542,
+     "filled": 777,
+     "missed_entry_rate": 0.496,
+     "net_per_signal": -0.0225,
+     "net_per_trade": -0.0447,
+     "win_rate": 0.484,
+     "max_drawdown": -34.79,
+     "avg_profit_given_back": 0.0871,
+     "premature_exit_rate": 0.403,
+     "avg_exit_slippage": -0.0057,
+     "net_per_signal_ci95_markets": [
+      -0.0289,
+      -0.0171
+     ]
+    },
+    {
+     "policy": [
+      "FIXED",
+      0.08,
+      0.2,
+      120
+     ],
+     "delay_s": 15.0,
+     "signals": 1542,
+     "filled": 738,
+     "missed_entry_rate": 0.521,
+     "net_per_signal": -0.019,
+     "net_per_trade": -0.0397,
+     "win_rate": 0.492,
+     "max_drawdown": -29.53,
+     "avg_profit_given_back": 0.0867,
+     "premature_exit_rate": 0.394,
+     "avg_exit_slippage": -0.0097,
+     "net_per_signal_ci95_markets": [
+      -0.0246,
+      -0.0132
+     ]
+    }
+   ],
+   "TRAIL": [
+    {
+     "policy": [
+      "TRAIL",
+      0.05,
+      0.02,
+      0.2,
+      300
+     ],
+     "delay_s": 3.0,
+     "signals": 1542,
+     "filled": 834,
+     "missed_entry_rate": 0.459,
+     "net_per_signal": -0.0227,
+     "net_per_trade": -0.042,
+     "win_rate": 0.549,
+     "max_drawdown": -35.05,
+     "avg_profit_given_back": 0.0885,
+     "premature_exit_rate": 0.705,
+     "avg_exit_slippage": -0.0033,
+     "net_per_signal_ci95_markets": [
+      -0.0287,
+      -0.0168
+     ]
+    },
+    {
+     "policy": [
+      "TRAIL",
+      0.05,
+      0.02,
+      0.2,
+      300
+     ],
+     "delay_s": 5.0,
+     "signals": 1542,
+     "filled": 818,
+     "missed_entry_rate": 0.47,
+     "net_per_signal": -0.0229,
+     "net_per_trade": -0.0431,
+     "win_rate": 0.521,
+     "max_drawdown": -35.33,
+     "avg_profit_given_back": 0.091,
+     "premature_exit_rate": 0.688,
+     "avg_exit_slippage": -0.0029,
+     "net_per_signal_ci95_markets": [
+      -0.0289,
+      -0.0171
+     ]
+    },
+    {
+     "policy": [
+      "TRAIL",
+      0.05,
+      0.02,
+      0.2,
+      300
+     ],
+     "delay_s": 10.0,
+     "signals": 1542,
+     "filled": 777,
+     "missed_entry_rate": 0.496,
+     "net_per_signal": -0.0218,
+     "net_per_trade": -0.0433,
+     "win_rate": 0.505,
+     "max_drawdown": -33.68,
+     "avg_profit_given_back": 0.0941,
+     "premature_exit_rate": 0.701,
+     "avg_exit_slippage": -0.0022,
+     "net_per_signal_ci95_markets": [
+      -0.0287,
+      -0.0158
+     ]
+    },
+    {
+     "policy": [
+      "TRAIL",
+      0.05,
+      0.02,
+      0.2,
+      300
+     ],
+     "delay_s": 15.0,
+     "signals": 1542,
+     "filled": 738,
+     "missed_entry_rate": 0.521,
+     "net_per_signal": -0.019,
+     "net_per_trade": -0.0398,
+     "win_rate": 0.509,
+     "max_drawdown": -29.64,
+     "avg_profit_given_back": 0.0924,
+     "premature_exit_rate": 0.686,
+     "avg_exit_slippage": -0.0088,
+     "net_per_signal_ci95_markets": [
+      -0.0254,
+      -0.0131
+     ]
+    }
+   ],
+   "MDECAY": [
+    {
+     "policy": [
+      "MDECAY",
+      20,
+      0.2,
+      300
+     ],
+     "delay_s": 3.0,
+     "signals": 1542,
+     "filled": 834,
+     "missed_entry_rate": 0.459,
+     "net_per_signal": -0.0231,
+     "net_per_trade": -0.0428,
+     "win_rate": 0.464,
+     "max_drawdown": -36.0,
+     "avg_profit_given_back": 0.1358,
+     "premature_exit_rate": 0.508,
+     "avg_exit_slippage": -0.0044,
+     "net_per_signal_ci95_markets": [
+      -0.0322,
+      -0.0145
+     ]
+    },
+    {
+     "policy": [
+      "MDECAY",
+      20,
+      0.2,
+      300
+     ],
+     "delay_s": 5.0,
+     "signals": 1542,
+     "filled": 818,
+     "missed_entry_rate": 0.47,
+     "net_per_signal": -0.0244,
+     "net_per_trade": -0.0461,
+     "win_rate": 0.441,
+     "max_drawdown": -37.82,
+     "avg_profit_given_back": 0.1416,
+     "premature_exit_rate": 0.507,
+     "avg_exit_slippage": -0.0028,
+     "net_per_signal_ci95_markets": [
+      -0.0331,
+      -0.0158
+     ]
+    },
+    {
+     "policy": [
+      "MDECAY",
+      20,
+      0.2,
+      300
+     ],
+     "delay_s": 10.0,
+     "signals": 1542,
+     "filled": 777,
+     "missed_entry_rate": 0.496,
+     "net_per_signal": -0.0252,
+     "net_per_trade": -0.0499,
+     "win_rate": 0.432,
+     "max_drawdown": -39.04,
+     "avg_profit_given_back": 0.1474,
+     "premature_exit_rate": 0.512,
+     "avg_exit_slippage": -0.0013,
+     "net_per_signal_ci95_markets": [
+      -0.0338,
+      -0.017
+     ]
+    },
+    {
+     "policy": [
+      "MDECAY",
+      20,
+      0.2,
+      300
+     ],
+     "delay_s": 15.0,
+     "signals": 1542,
+     "filled": 738,
+     "missed_entry_rate": 0.521,
+     "net_per_signal": -0.0219,
+     "net_per_trade": -0.0458,
+     "win_rate": 0.434,
+     "max_drawdown": -34.71,
+     "avg_profit_given_back": 0.1477,
+     "premature_exit_rate": 0.495,
+     "avg_exit_slippage": -0.0041,
+     "net_per_signal_ci95_markets": [
+      -0.0305,
+      -0.0135
+     ]
+    }
+   ],
+   "TIME": [
+    {
+     "policy": [
+      "TIME",
+      null,
+      null,
+      120
+     ],
+     "delay_s": 3.0,
+     "signals": 1542,
+     "filled": 834,
+     "missed_entry_rate": 0.459,
+     "net_per_signal": -0.0275,
+     "net_per_trade": -0.0509,
+     "win_rate": 0.465,
+     "max_drawdown": -43.01,
+     "avg_profit_given_back": 0.1255,
+     "premature_exit_rate": 0.006,
+     "avg_exit_slippage": 0.0006,
+     "net_per_signal_ci95_markets": [
+      -0.0366,
+      -0.0193
+     ]
+    },
+    {
+     "policy": [
+      "TIME",
+      null,
+      null,
+      120
+     ],
+     "delay_s": 5.0,
+     "signals": 1542,
+     "filled": 818,
+     "missed_entry_rate": 0.47,
+     "net_per_signal": -0.0299,
+     "net_per_trade": -0.0564,
+     "win_rate": 0.435,
+     "max_drawdown": -46.4,
+     "avg_profit_given_back": 0.1344,
+     "premature_exit_rate": 0.006,
+     "avg_exit_slippage": 0.0024,
+     "net_per_signal_ci95_markets": [
+      -0.0385,
+      -0.0208
+     ]
+    },
+    {
+     "policy": [
+      "TIME",
+      null,
+      null,
+      120
+     ],
+     "delay_s": 10.0,
+     "signals": 1542,
+     "filled": 777,
+     "missed_entry_rate": 0.496,
+     "net_per_signal": -0.0303,
+     "net_per_trade": -0.0601,
+     "win_rate": 0.444,
+     "max_drawdown": -47.13,
+     "avg_profit_given_back": 0.142,
+     "premature_exit_rate": 0.005,
+     "avg_exit_slippage": 0.0001,
+     "net_per_signal_ci95_markets": [
+      -0.0388,
+      -0.0217
+     ]
+    },
+    {
+     "policy": [
+      "TIME",
+      null,
+      null,
+      120
+     ],
+     "delay_s": 15.0,
+     "signals": 1542,
+     "filled": 738,
+     "missed_entry_rate": 0.521,
+     "net_per_signal": -0.0278,
+     "net_per_trade": -0.0581,
+     "win_rate": 0.447,
+     "max_drawdown": -43.51,
+     "avg_profit_given_back": 0.1423,
+     "premature_exit_rate": 0.004,
+     "avg_exit_slippage": 0.0018,
+     "net_per_signal_ci95_markets": [
+      -0.0364,
+      -0.0199
+     ]
+    }
+   ],
+   "SETTLE": [
+    {
+     "policy": [
+      "SETTLE",
+      null,
+      null,
+      null
+     ],
+     "delay_s": 3.0,
+     "signals": 1542,
+     "filled": 834,
+     "missed_entry_rate": 0.459,
+     "net_per_signal": -0.0187,
+     "net_per_trade": -0.0345,
+     "win_rate": 0.653,
+     "max_drawdown": -32.82,
+     "avg_profit_given_back": 0.2246,
+     "premature_exit_rate": 0.0,
+     "avg_exit_slippage": 0.0,
+     "net_per_signal_ci95_markets": [
+      -0.0328,
+      -0.0062
+     ]
+    },
+    {
+     "policy": [
+      "SETTLE",
+      null,
+      null,
+      null
+     ],
+     "delay_s": 5.0,
+     "signals": 1542,
+     "filled": 818,
+     "missed_entry_rate": 0.47,
+     "net_per_signal": -0.0195,
+     "net_per_trade": -0.0367,
+     "win_rate": 0.633,
+     "max_drawdown": -31.17,
+     "avg_profit_given_back": 0.2331,
+     "premature_exit_rate": 0.0,
+     "avg_exit_slippage": 0.0,
+     "net_per_signal_ci95_markets": [
+      -0.0324,
+      -0.0062
+     ]
+    },
+    {
+     "policy": [
+      "SETTLE",
+      null,
+      null,
+      null
+     ],
+     "delay_s": 10.0,
+     "signals": 1542,
+     "filled": 777,
+     "missed_entry_rate": 0.496,
+     "net_per_signal": -0.0281,
+     "net_per_trade": -0.0558,
+     "win_rate": 0.606,
+     "max_drawdown": -45.01,
+     "avg_profit_given_back": 0.2536,
+     "premature_exit_rate": 0.0,
+     "avg_exit_slippage": 0.0,
+     "net_per_signal_ci95_markets": [
+      -0.0415,
+      -0.0146
+     ]
+    },
+    {
+     "policy": [
+      "SETTLE",
+      null,
+      null,
+      null
+     ],
+     "delay_s": 15.0,
+     "signals": 1542,
+     "filled": 738,
+     "missed_entry_rate": 0.521,
+     "net_per_signal": -0.0205,
+     "net_per_trade": -0.0428,
+     "win_rate": 0.607,
+     "max_drawdown": -34.21,
+     "avg_profit_given_back": 0.2457,
+     "premature_exit_rate": 0.0,
+     "avg_exit_slippage": 0.0,
+     "net_per_signal_ci95_markets": [
+      -0.0339,
+      -0.0065
+     ]
+    }
+   ]
+  },
+  "fresh": {
+   "FIXED": [
+    {
+     "policy": [
+      "FIXED",
+      0.08,
+      0.2,
+      120
+     ],
+     "delay_s": 3.0,
+     "signals": 639,
+     "filled": 334,
+     "missed_entry_rate": 0.477,
+     "net_per_signal": -0.0238,
+     "net_per_trade": -0.0455,
+     "win_rate": 0.482,
+     "max_drawdown": -15.62,
+     "avg_profit_given_back": 0.0803,
+     "premature_exit_rate": 0.449,
+     "avg_exit_slippage": 0.0045,
+     "net_per_signal_ci95_markets": [
+      -0.0327,
+      -0.0148
+     ]
+    },
+    {
+     "policy": [
+      "FIXED",
+      0.08,
+      0.2,
+      120
+     ],
+     "delay_s": 5.0,
+     "signals": 639,
+     "filled": 323,
+     "missed_entry_rate": 0.495,
+     "net_per_signal": -0.027,
+     "net_per_trade": -0.0534,
+     "win_rate": 0.449,
+     "max_drawdown": -17.43,
+     "avg_profit_given_back": 0.0875,
+     "premature_exit_rate": 0.458,
+     "avg_exit_slippage": 0.0037,
+     "net_per_signal_ci95_markets": [
+      -0.0353,
+      -0.0189
+     ]
+    },
+    {
+     "policy": [
+      "FIXED",
+      0.08,
+      0.2,
+      120
+     ],
+     "delay_s": 10.0,
+     "signals": 639,
+     "filled": 308,
+     "missed_entry_rate": 0.518,
+     "net_per_signal": -0.0284,
+     "net_per_trade": -0.0589,
+     "win_rate": 0.432,
+     "max_drawdown": -18.25,
+     "avg_profit_given_back": 0.1004,
+     "premature_exit_rate": 0.445,
+     "avg_exit_slippage": 0.0055,
+     "net_per_signal_ci95_markets": [
+      -0.0387,
+      -0.0186
+     ]
+    },
+    {
+     "policy": [
+      "FIXED",
+      0.08,
+      0.2,
+      120
+     ],
+     "delay_s": 15.0,
+     "signals": 639,
+     "filled": 294,
+     "missed_entry_rate": 0.54,
+     "net_per_signal": -0.0262,
+     "net_per_trade": -0.0569,
+     "win_rate": 0.466,
+     "max_drawdown": -17.48,
+     "avg_profit_given_back": 0.1014,
+     "premature_exit_rate": 0.439,
+     "avg_exit_slippage": 0.0011,
+     "net_per_signal_ci95_markets": [
+      -0.0366,
+      -0.0149
+     ]
+    }
+   ],
+   "TRAIL": [
+    {
+     "policy": [
+      "TRAIL",
+      0.05,
+      0.02,
+      0.2,
+      300
+     ],
+     "delay_s": 3.0,
+     "signals": 639,
+     "filled": 334,
+     "missed_entry_rate": 0.477,
+     "net_per_signal": -0.0219,
+     "net_per_trade": -0.0418,
+     "win_rate": 0.542,
+     "max_drawdown": -14.33,
+     "avg_profit_given_back": 0.0871,
+     "premature_exit_rate": 0.707,
+     "avg_exit_slippage": 0.0027,
+     "net_per_signal_ci95_markets": [
+      -0.0314,
+      -0.0126
+     ]
+    },
+    {
+     "policy": [
+      "TRAIL",
+      0.05,
+      0.02,
+      0.2,
+      300
+     ],
+     "delay_s": 5.0,
+     "signals": 639,
+     "filled": 323,
+     "missed_entry_rate": 0.495,
+     "net_per_signal": -0.021,
+     "net_per_trade": -0.0415,
+     "win_rate": 0.548,
+     "max_drawdown": -13.67,
+     "avg_profit_given_back": 0.086,
+     "premature_exit_rate": 0.672,
+     "avg_exit_slippage": 0.0003,
+     "net_per_signal_ci95_markets": [
+      -0.0296,
+      -0.0128
+     ]
+    },
+    {
+     "policy": [
+      "TRAIL",
+      0.05,
+      0.02,
+      0.2,
+      300
+     ],
+     "delay_s": 10.0,
+     "signals": 639,
+     "filled": 308,
+     "missed_entry_rate": 0.518,
+     "net_per_signal": -0.0249,
+     "net_per_trade": -0.0516,
+     "win_rate": 0.487,
+     "max_drawdown": -16.02,
+     "avg_profit_given_back": 0.1015,
+     "premature_exit_rate": 0.731,
+     "avg_exit_slippage": 0.0033,
+     "net_per_signal_ci95_markets": [
+      -0.0365,
+      -0.0144
+     ]
+    },
+    {
+     "policy": [
+      "TRAIL",
+      0.05,
+      0.02,
+      0.2,
+      300
+     ],
+     "delay_s": 15.0,
+     "signals": 639,
+     "filled": 294,
+     "missed_entry_rate": 0.54,
+     "net_per_signal": -0.024,
+     "net_per_trade": -0.0521,
+     "win_rate": 0.51,
+     "max_drawdown": -16.13,
+     "avg_profit_given_back": 0.1043,
+     "premature_exit_rate": 0.707,
+     "avg_exit_slippage": -0.0,
+     "net_per_signal_ci95_markets": [
+      -0.0357,
+      -0.0121
+     ]
+    }
+   ],
+   "MDECAY": [
+    {
+     "policy": [
+      "MDECAY",
+      20,
+      0.2,
+      300
+     ],
+     "delay_s": 3.0,
+     "signals": 639,
+     "filled": 334,
+     "missed_entry_rate": 0.477,
+     "net_per_signal": -0.0207,
+     "net_per_trade": -0.0396,
+     "win_rate": 0.461,
+     "max_drawdown": -14.41,
+     "avg_profit_given_back": 0.1276,
+     "premature_exit_rate": 0.566,
+     "avg_exit_slippage": 0.0011,
+     "net_per_signal_ci95_markets": [
+      -0.0357,
+      -0.0071
+     ]
+    },
+    {
+     "policy": [
+      "MDECAY",
+      20,
+      0.2,
+      300
+     ],
+     "delay_s": 5.0,
+     "signals": 639,
+     "filled": 323,
+     "missed_entry_rate": 0.495,
+     "net_per_signal": -0.0233,
+     "net_per_trade": -0.0462,
+     "win_rate": 0.443,
+     "max_drawdown": -15.4,
+     "avg_profit_given_back": 0.1324,
+     "premature_exit_rate": 0.548,
+     "avg_exit_slippage": 0.002,
+     "net_per_signal_ci95_markets": [
+      -0.0368,
+      -0.0101
+     ]
+    },
+    {
+     "policy": [
+      "MDECAY",
+      20,
+      0.2,
+      300
+     ],
+     "delay_s": 10.0,
+     "signals": 639,
+     "filled": 308,
+     "missed_entry_rate": 0.518,
+     "net_per_signal": -0.0279,
+     "net_per_trade": -0.0578,
+     "win_rate": 0.422,
+     "max_drawdown": -18.33,
+     "avg_profit_given_back": 0.1474,
+     "premature_exit_rate": 0.562,
+     "avg_exit_slippage": 0.0058,
+     "net_per_signal_ci95_markets": [
+      -0.0437,
+      -0.0118
+     ]
+    },
+    {
+     "policy": [
+      "MDECAY",
+      20,
+      0.2,
+      300
+     ],
+     "delay_s": 15.0,
+     "signals": 639,
+     "filled": 294,
+     "missed_entry_rate": 0.54,
+     "net_per_signal": -0.0242,
+     "net_per_trade": -0.0527,
+     "win_rate": 0.429,
+     "max_drawdown": -16.36,
+     "avg_profit_given_back": 0.1498,
+     "premature_exit_rate": 0.517,
+     "avg_exit_slippage": -0.0007,
+     "net_per_signal_ci95_markets": [
+      -0.0399,
+      -0.008
+     ]
+    }
+   ],
+   "TIME": [
+    {
+     "policy": [
+      "TIME",
+      null,
+      null,
+      120
+     ],
+     "delay_s": 3.0,
+     "signals": 639,
+     "filled": 334,
+     "missed_entry_rate": 0.477,
+     "net_per_signal": -0.0248,
+     "net_per_trade": -0.0474,
+     "win_rate": 0.458,
+     "max_drawdown": -16.67,
+     "avg_profit_given_back": 0.1206,
+     "premature_exit_rate": 0.009,
+     "avg_exit_slippage": -0.0007,
+     "net_per_signal_ci95_markets": [
+      -0.0386,
+      -0.0114
+     ]
+    },
+    {
+     "policy": [
+      "TIME",
+      null,
+      null,
+      120
+     ],
+     "delay_s": 5.0,
+     "signals": 639,
+     "filled": 323,
+     "missed_entry_rate": 0.495,
+     "net_per_signal": -0.0235,
+     "net_per_trade": -0.0465,
+     "win_rate": 0.477,
+     "max_drawdown": -15.23,
+     "avg_profit_given_back": 0.1229,
+     "premature_exit_rate": 0.006,
+     "avg_exit_slippage": -0.0057,
+     "net_per_signal_ci95_markets": [
+      -0.0369,
+      -0.0102
+     ]
+    },
+    {
+     "policy": [
+      "TIME",
+      null,
+      null,
+      120
+     ],
+     "delay_s": 10.0,
+     "signals": 639,
+     "filled": 308,
+     "missed_entry_rate": 0.518,
+     "net_per_signal": -0.02,
+     "net_per_trade": -0.0415,
+     "win_rate": 0.474,
+     "max_drawdown": -13.86,
+     "avg_profit_given_back": 0.1285,
+     "premature_exit_rate": 0.003,
+     "avg_exit_slippage": -0.0031,
+     "net_per_signal_ci95_markets": [
+      -0.0338,
+      -0.0074
+     ]
+    },
+    {
+     "policy": [
+      "TIME",
+      null,
+      null,
+      120
+     ],
+     "delay_s": 15.0,
+     "signals": 639,
+     "filled": 294,
+     "missed_entry_rate": 0.54,
+     "net_per_signal": -0.0229,
+     "net_per_trade": -0.0497,
+     "win_rate": 0.466,
+     "max_drawdown": -15.43,
+     "avg_profit_given_back": 0.1394,
+     "premature_exit_rate": 0.0,
+     "avg_exit_slippage": 0.0028,
+     "net_per_signal_ci95_markets": [
+      -0.0378,
+      -0.0082
+     ]
+    }
+   ],
+   "SETTLE": [
+    {
+     "policy": [
+      "SETTLE",
+      null,
+      null,
+      null
+     ],
+     "delay_s": 3.0,
+     "signals": 639,
+     "filled": 334,
+     "missed_entry_rate": 0.477,
+     "net_per_signal": 0.0027,
+     "net_per_trade": 0.0052,
+     "win_rate": 0.68,
+     "max_drawdown": -4.57,
+     "avg_profit_given_back": 0.1887,
+     "premature_exit_rate": 0.0,
+     "avg_exit_slippage": 0.0,
+     "net_per_signal_ci95_markets": [
+      -0.0207,
+      0.0247
+     ]
+    },
+    {
+     "policy": [
+      "SETTLE",
+      null,
+      null,
+      null
+     ],
+     "delay_s": 5.0,
+     "signals": 639,
+     "filled": 323,
+     "missed_entry_rate": 0.495,
+     "net_per_signal": -0.0064,
+     "net_per_trade": -0.0126,
+     "win_rate": 0.659,
+     "max_drawdown": -7.12,
+     "avg_profit_given_back": 0.2002,
+     "premature_exit_rate": 0.0,
+     "avg_exit_slippage": 0.0,
+     "net_per_signal_ci95_markets": [
+      -0.0265,
+      0.0131
+     ]
+    },
+    {
+     "policy": [
+      "SETTLE",
+      null,
+      null,
+      null
+     ],
+     "delay_s": 10.0,
+     "signals": 639,
+     "filled": 308,
+     "missed_entry_rate": 0.518,
+     "net_per_signal": -0.011,
+     "net_per_trade": -0.0228,
+     "win_rate": 0.636,
+     "max_drawdown": -9.96,
+     "avg_profit_given_back": 0.2245,
+     "premature_exit_rate": 0.0,
+     "avg_exit_slippage": 0.0,
+     "net_per_signal_ci95_markets": [
+      -0.033,
+      0.0095
+     ]
+    },
+    {
+     "policy": [
+      "SETTLE",
+      null,
+      null,
+      null
+     ],
+     "delay_s": 15.0,
+     "signals": 639,
+     "filled": 294,
+     "missed_entry_rate": 0.54,
+     "net_per_signal": -0.0112,
+     "net_per_trade": -0.0243,
+     "win_rate": 0.626,
+     "max_drawdown": -11.09,
+     "avg_profit_given_back": 0.2293,
+     "premature_exit_rate": 0.0,
+     "avg_exit_slippage": 0.0,
+     "net_per_signal_ci95_markets": [
+      -0.0345,
+      0.0116
+     ]
+    }
+   ]
+  }
+ },
+ "E_CTL": {
+  "train_signals": 7279,
+  "validation_signals": 3640,
+  "fresh_signals": 1470,
+  "chosen_on_train_at_5s": {
+   "FIXED": [
+    "FIXED",
+    0.08,
+    0.2,
+    300
+   ],
+   "TRAIL": [
+    "TRAIL",
+    0.05,
+    0.03,
+    0.1,
+    300
+   ],
+   "MDECAY": [
+    "MDECAY",
+    20,
+    0.2,
+    300
+   ],
+   "TIME": [
+    "TIME",
+    null,
+    null,
+    300
+   ],
+   "SETTLE": [
+    "SETTLE",
+    null,
+    null,
+    null
+   ]
+  },
+  "validation": {
+   "FIXED": [
+    {
+     "policy": [
+      "FIXED",
+      0.08,
+      0.2,
+      300
+     ],
+     "delay_s": 3.0,
+     "signals": 3640,
+     "filled": 2129,
+     "missed_entry_rate": 0.415,
+     "net_per_signal": -0.0215,
+     "net_per_trade": -0.0367,
+     "win_rate": 0.435,
+     "max_drawdown": -78.19,
+     "avg_profit_given_back": 0.0774,
+     "premature_exit_rate": 0.531,
+     "avg_exit_slippage": 0.0005,
+     "net_per_signal_ci95_markets": [
+      -0.0244,
+      -0.0182
+     ]
+    },
+    {
+     "policy": [
+      "FIXED",
+      0.08,
+      0.2,
+      300
+     ],
+     "delay_s": 5.0,
+     "signals": 3640,
+     "filled": 2067,
+     "missed_entry_rate": 0.432,
+     "net_per_signal": -0.0208,
+     "net_per_trade": -0.0367,
+     "win_rate": 0.432,
+     "max_drawdown": -75.78,
+     "avg_profit_given_back": 0.0791,
+     "premature_exit_rate": 0.545,
+     "avg_exit_slippage": 0.0009,
+     "net_per_signal_ci95_markets": [
+      -0.0233,
+      -0.0181
+     ]
+    },
+    {
+     "policy": [
+      "FIXED",
+      0.08,
+      0.2,
+      300
+     ],
+     "delay_s": 10.0,
+     "signals": 3640,
+     "filled": 2011,
+     "missed_entry_rate": 0.448,
+     "net_per_signal": -0.02,
+     "net_per_trade": -0.0362,
+     "win_rate": 0.414,
+     "max_drawdown": -72.79,
+     "avg_profit_given_back": 0.0818,
+     "premature_exit_rate": 0.537,
+     "avg_exit_slippage": 0.0008,
+     "net_per_signal_ci95_markets": [
+      -0.0231,
+      -0.0168
+     ]
+    },
+    {
+     "policy": [
+      "FIXED",
+      0.08,
+      0.2,
+      300
+     ],
+     "delay_s": 15.0,
+     "signals": 3640,
+     "filled": 1958,
+     "missed_entry_rate": 0.462,
+     "net_per_signal": -0.019,
+     "net_per_trade": -0.0353,
+     "win_rate": 0.396,
+     "max_drawdown": -69.3,
+     "avg_profit_given_back": 0.0844,
+     "premature_exit_rate": 0.532,
+     "avg_exit_slippage": 0.0025,
+     "net_per_signal_ci95_markets": [
+      -0.0222,
+      -0.0158
+     ]
+    }
+   ],
+   "TRAIL": [
+    {
+     "policy": [
+      "TRAIL",
+      0.05,
+      0.03,
+      0.1,
+      300
+     ],
+     "delay_s": 3.0,
+     "signals": 3640,
+     "filled": 2129,
+     "missed_entry_rate": 0.415,
+     "net_per_signal": -0.0232,
+     "net_per_trade": -0.0396,
+     "win_rate": 0.292,
+     "max_drawdown": -84.29,
+     "avg_profit_given_back": 0.0577,
+     "premature_exit_rate": 0.616,
+     "avg_exit_slippage": -0.0003,
+     "net_per_signal_ci95_markets": [
+      -0.0252,
+      -0.0211
+     ]
+    },
+    {
+     "policy": [
+      "TRAIL",
+      0.05,
+      0.03,
+      0.1,
+      300
+     ],
+     "delay_s": 5.0,
+     "signals": 3640,
+     "filled": 2067,
+     "missed_entry_rate": 0.432,
+     "net_per_signal": -0.0216,
+     "net_per_trade": -0.0381,
+     "win_rate": 0.294,
+     "max_drawdown": -78.67,
+     "avg_profit_given_back": 0.0585,
+     "premature_exit_rate": 0.607,
+     "avg_exit_slippage": -0.0005,
+     "net_per_signal_ci95_markets": [
+      -0.0237,
+      -0.0194
+     ]
+    },
+    {
+     "policy": [
+      "TRAIL",
+      0.05,
+      0.03,
+      0.1,
+      300
+     ],
+     "delay_s": 10.0,
+     "signals": 3640,
+     "filled": 2011,
+     "missed_entry_rate": 0.448,
+     "net_per_signal": -0.0204,
+     "net_per_trade": -0.0369,
+     "win_rate": 0.277,
+     "max_drawdown": -74.19,
+     "avg_profit_given_back": 0.0595,
+     "premature_exit_rate": 0.609,
+     "avg_exit_slippage": -0.0009,
+     "net_per_signal_ci95_markets": [
+      -0.0229,
+      -0.0178
+     ]
+    },
+    {
+     "policy": [
+      "TRAIL",
+      0.05,
+      0.03,
+      0.1,
+      300
+     ],
+     "delay_s": 15.0,
+     "signals": 3640,
+     "filled": 1958,
+     "missed_entry_rate": 0.462,
+     "net_per_signal": -0.0191,
+     "net_per_trade": -0.0354,
+     "win_rate": 0.295,
+     "max_drawdown": -69.39,
+     "avg_profit_given_back": 0.0615,
+     "premature_exit_rate": 0.603,
+     "avg_exit_slippage": -0.0018,
+     "net_per_signal_ci95_markets": [
+      -0.0217,
+      -0.0167
+     ]
+    }
+   ],
+   "MDECAY": [
+    {
+     "policy": [
+      "MDECAY",
+      20,
+      0.2,
+      300
+     ],
+     "delay_s": 3.0,
+     "signals": 3640,
+     "filled": 2129,
+     "missed_entry_rate": 0.415,
+     "net_per_signal": -0.0199,
+     "net_per_trade": -0.034,
+     "win_rate": 0.323,
+     "max_drawdown": -72.46,
+     "avg_profit_given_back": 0.1291,
+     "premature_exit_rate": 0.373,
+     "avg_exit_slippage": -0.0007,
+     "net_per_signal_ci95_markets": [
+      -0.0243,
+      -0.0153
+     ]
+    },
+    {
+     "policy": [
+      "MDECAY",
+      20,
+      0.2,
+      300
+     ],
+     "delay_s": 5.0,
+     "signals": 3640,
+     "filled": 2067,
+     "missed_entry_rate": 0.432,
+     "net_per_signal": -0.0198,
+     "net_per_trade": -0.0349,
+     "win_rate": 0.319,
+     "max_drawdown": -72.04,
+     "avg_profit_given_back": 0.1311,
+     "premature_exit_rate": 0.38,
+     "avg_exit_slippage": -0.0012,
+     "net_per_signal_ci95_markets": [
+      -0.0243,
+      -0.0149
+     ]
+    },
+    {
+     "policy": [
+      "MDECAY",
+      20,
+      0.2,
+      300
+     ],
+     "delay_s": 10.0,
+     "signals": 3640,
+     "filled": 2011,
+     "missed_entry_rate": 0.448,
+     "net_per_signal": -0.022,
+     "net_per_trade": -0.0399,
+     "win_rate": 0.308,
+     "max_drawdown": -80.21,
+     "avg_profit_given_back": 0.134,
+     "premature_exit_rate": 0.387,
+     "avg_exit_slippage": -0.0021,
+     "net_per_signal_ci95_markets": [
+      -0.0261,
+      -0.018
+     ]
+    },
+    {
+     "policy": [
+      "MDECAY",
+      20,
+      0.2,
+      300
+     ],
+     "delay_s": 15.0,
+     "signals": 3640,
+     "filled": 1958,
+     "missed_entry_rate": 0.462,
+     "net_per_signal": -0.0188,
+     "net_per_trade": -0.0349,
+     "win_rate": 0.315,
+     "max_drawdown": -68.34,
+     "avg_profit_given_back": 0.1343,
+     "premature_exit_rate": 0.356,
+     "avg_exit_slippage": 0.0005,
+     "net_per_signal_ci95_markets": [
+      -0.0232,
+      -0.0145
+     ]
+    }
+   ],
+   "TIME": [
+    {
+     "policy": [
+      "TIME",
+      null,
+      null,
+      300
+     ],
+     "delay_s": 3.0,
+     "signals": 3640,
+     "filled": 2129,
+     "missed_entry_rate": 0.415,
+     "net_per_signal": -0.0207,
+     "net_per_trade": -0.0355,
+     "win_rate": 0.358,
+     "max_drawdown": -75.5,
+     "avg_profit_given_back": 0.1583,
+     "premature_exit_rate": 0.009,
+     "avg_exit_slippage": 0.0,
+     "net_per_signal_ci95_markets": [
+      -0.0252,
+      -0.0158
+     ]
+    },
+    {
+     "policy": [
+      "TIME",
+      null,
+      null,
+      300
+     ],
+     "delay_s": 5.0,
+     "signals": 3640,
+     "filled": 2067,
+     "missed_entry_rate": 0.432,
+     "net_per_signal": -0.0193,
+     "net_per_trade": -0.034,
+     "win_rate": 0.365,
+     "max_drawdown": -71.27,
+     "avg_profit_given_back": 0.16,
+     "premature_exit_rate": 0.008,
+     "avg_exit_slippage": -0.0024,
+     "net_per_signal_ci95_markets": [
+      -0.024,
+      -0.0145
+     ]
+    },
+    {
+     "policy": [
+      "TIME",
+      null,
+      null,
+      300
+     ],
+     "delay_s": 10.0,
+     "signals": 3640,
+     "filled": 2011,
+     "missed_entry_rate": 0.448,
+     "net_per_signal": -0.0221,
+     "net_per_trade": -0.0399,
+     "win_rate": 0.355,
+     "max_drawdown": -80.31,
+     "avg_profit_given_back": 0.167,
+     "premature_exit_rate": 0.007,
+     "avg_exit_slippage": 0.001,
+     "net_per_signal_ci95_markets": [
+      -0.0267,
+      -0.0177
+     ]
+    },
+    {
+     "policy": [
+      "TIME",
+      null,
+      null,
+      300
+     ],
+     "delay_s": 15.0,
+     "signals": 3640,
+     "filled": 1958,
+     "missed_entry_rate": 0.462,
+     "net_per_signal": -0.0164,
+     "net_per_trade": -0.0304,
+     "win_rate": 0.363,
+     "max_drawdown": -61.2,
+     "avg_profit_given_back": 0.1623,
+     "premature_exit_rate": 0.003,
+     "avg_exit_slippage": 0.0,
+     "net_per_signal_ci95_markets": [
+      -0.021,
+      -0.0121
+     ]
+    }
+   ],
+   "SETTLE": [
+    {
+     "policy": [
+      "SETTLE",
+      null,
+      null,
+      null
+     ],
+     "delay_s": 3.0,
+     "signals": 3640,
+     "filled": 2129,
+     "missed_entry_rate": 0.415,
+     "net_per_signal": -0.0146,
+     "net_per_trade": -0.0249,
+     "win_rate": 0.412,
+     "max_drawdown": -55.51,
+     "avg_profit_given_back": 0.2201,
+     "premature_exit_rate": 0.0,
+     "avg_exit_slippage": 0.0,
+     "net_per_signal_ci95_markets": [
+      -0.0213,
+      -0.0075
+     ]
+    },
+    {
+     "policy": [
+      "SETTLE",
+      null,
+      null,
+      null
+     ],
+     "delay_s": 5.0,
+     "signals": 3640,
+     "filled": 2067,
+     "missed_entry_rate": 0.432,
+     "net_per_signal": -0.015,
+     "net_per_trade": -0.0264,
+     "win_rate": 0.405,
+     "max_drawdown": -55.97,
+     "avg_profit_given_back": 0.2249,
+     "premature_exit_rate": 0.0,
+     "avg_exit_slippage": 0.0,
+     "net_per_signal_ci95_markets": [
+      -0.0223,
+      -0.0072
+     ]
+    },
+    {
+     "policy": [
+      "SETTLE",
+      null,
+      null,
+      null
+     ],
+     "delay_s": 10.0,
+     "signals": 3640,
+     "filled": 2011,
+     "missed_entry_rate": 0.448,
+     "net_per_signal": -0.0155,
+     "net_per_trade": -0.0281,
+     "win_rate": 0.395,
+     "max_drawdown": -56.53,
+     "avg_profit_given_back": 0.2261,
+     "premature_exit_rate": 0.0,
+     "avg_exit_slippage": 0.0,
+     "net_per_signal_ci95_markets": [
+      -0.0215,
+      -0.0091
+     ]
+    },
+    {
+     "policy": [
+      "SETTLE",
+      null,
+      null,
+      null
+     ],
+     "delay_s": 15.0,
+     "signals": 3640,
+     "filled": 1958,
+     "missed_entry_rate": 0.462,
+     "net_per_signal": -0.0114,
+     "net_per_trade": -0.0213,
+     "win_rate": 0.386,
+     "max_drawdown": -45.52,
+     "avg_profit_given_back": 0.2219,
+     "premature_exit_rate": 0.0,
+     "avg_exit_slippage": 0.0,
+     "net_per_signal_ci95_markets": [
+      -0.0174,
+      -0.0056
+     ]
+    }
+   ]
+  },
+  "fresh": {
+   "FIXED": [
+    {
+     "policy": [
+      "FIXED",
+      0.08,
+      0.2,
+      300
+     ],
+     "delay_s": 3.0,
+     "signals": 1470,
+     "filled": 838,
+     "missed_entry_rate": 0.43,
+     "net_per_signal": -0.0184,
+     "net_per_trade": -0.0322,
+     "win_rate": 0.449,
+     "max_drawdown": -27.0,
+     "avg_profit_given_back": 0.0742,
+     "premature_exit_rate": 0.57,
+     "avg_exit_slippage": 0.0004,
+     "net_per_signal_ci95_markets": [
+      -0.0225,
+      -0.0142
+     ]
+    },
+    {
+     "policy": [
+      "FIXED",
+      0.08,
+      0.2,
+      300
+     ],
+     "delay_s": 5.0,
+     "signals": 1470,
+     "filled": 801,
+     "missed_entry_rate": 0.455,
+     "net_per_signal": -0.0173,
+     "net_per_trade": -0.0318,
+     "win_rate": 0.428,
+     "max_drawdown": -25.48,
+     "avg_profit_given_back": 0.0766,
+     "premature_exit_rate": 0.554,
+     "avg_exit_slippage": -0.0014,
+     "net_per_signal_ci95_markets": [
+      -0.0218,
+      -0.0129
+     ]
+    },
+    {
+     "policy": [
+      "FIXED",
+      0.08,
+      0.2,
+      300
+     ],
+     "delay_s": 10.0,
+     "signals": 1470,
+     "filled": 793,
+     "missed_entry_rate": 0.461,
+     "net_per_signal": -0.0203,
+     "net_per_trade": -0.0376,
+     "win_rate": 0.404,
+     "max_drawdown": -29.84,
+     "avg_profit_given_back": 0.081,
+     "premature_exit_rate": 0.52,
+     "avg_exit_slippage": 0.0025,
+     "net_per_signal_ci95_markets": [
+      -0.0248,
+      -0.0157
+     ]
+    },
+    {
+     "policy": [
+      "FIXED",
+      0.08,
+      0.2,
+      300
+     ],
+     "delay_s": 15.0,
+     "signals": 1470,
+     "filled": 785,
+     "missed_entry_rate": 0.466,
+     "net_per_signal": -0.0189,
+     "net_per_trade": -0.0353,
+     "win_rate": 0.399,
+     "max_drawdown": -27.77,
+     "avg_profit_given_back": 0.0802,
+     "premature_exit_rate": 0.517,
+     "avg_exit_slippage": -0.0015,
+     "net_per_signal_ci95_markets": [
+      -0.0239,
+      -0.0138
+     ]
+    }
+   ],
+   "TRAIL": [
+    {
+     "policy": [
+      "TRAIL",
+      0.05,
+      0.03,
+      0.1,
+      300
+     ],
+     "delay_s": 3.0,
+     "signals": 1470,
+     "filled": 838,
+     "missed_entry_rate": 0.43,
+     "net_per_signal": -0.0212,
+     "net_per_trade": -0.0372,
+     "win_rate": 0.283,
+     "max_drawdown": -31.26,
+     "avg_profit_given_back": 0.0571,
+     "premature_exit_rate": 0.624,
+     "avg_exit_slippage": -0.0012,
+     "net_per_signal_ci95_markets": [
+      -0.0247,
+      -0.0178
+     ]
+    },
+    {
+     "policy": [
+      "TRAIL",
+      0.05,
+      0.03,
+      0.1,
+      300
+     ],
+     "delay_s": 5.0,
+     "signals": 1470,
+     "filled": 801,
+     "missed_entry_rate": 0.455,
+     "net_per_signal": -0.0207,
+     "net_per_trade": -0.0379,
+     "win_rate": 0.282,
+     "max_drawdown": -30.38,
+     "avg_profit_given_back": 0.0584,
+     "premature_exit_rate": 0.635,
+     "avg_exit_slippage": -0.0011,
+     "net_per_signal_ci95_markets": [
+      -0.0244,
+      -0.017
+     ]
+    },
+    {
+     "policy": [
+      "TRAIL",
+      0.05,
+      0.03,
+      0.1,
+      300
+     ],
+     "delay_s": 10.0,
+     "signals": 1470,
+     "filled": 793,
+     "missed_entry_rate": 0.461,
+     "net_per_signal": -0.022,
+     "net_per_trade": -0.0409,
+     "win_rate": 0.246,
+     "max_drawdown": -32.41,
+     "avg_profit_given_back": 0.0612,
+     "premature_exit_rate": 0.632,
+     "avg_exit_slippage": 0.0016,
+     "net_per_signal_ci95_markets": [
+      -0.0256,
+      -0.0184
+     ]
+    },
+    {
+     "policy": [
+      "TRAIL",
+      0.05,
+      0.03,
+      0.1,
+      300
+     ],
+     "delay_s": 15.0,
+     "signals": 1470,
+     "filled": 785,
+     "missed_entry_rate": 0.466,
+     "net_per_signal": -0.021,
+     "net_per_trade": -0.0393,
+     "win_rate": 0.274,
+     "max_drawdown": -30.83,
+     "avg_profit_given_back": 0.06,
+     "premature_exit_rate": 0.606,
+     "avg_exit_slippage": -0.0002,
+     "net_per_signal_ci95_markets": [
+      -0.0241,
+      -0.0181
+     ]
+    }
+   ],
+   "MDECAY": [
+    {
+     "policy": [
+      "MDECAY",
+      20,
+      0.2,
+      300
+     ],
+     "delay_s": 3.0,
+     "signals": 1470,
+     "filled": 838,
+     "missed_entry_rate": 0.43,
+     "net_per_signal": -0.0178,
+     "net_per_trade": -0.0312,
+     "win_rate": 0.348,
+     "max_drawdown": -27.82,
+     "avg_profit_given_back": 0.1225,
+     "premature_exit_rate": 0.418,
+     "avg_exit_slippage": -0.001,
+     "net_per_signal_ci95_markets": [
+      -0.0239,
+      -0.012
+     ]
+    },
+    {
+     "policy": [
+      "MDECAY",
+      20,
+      0.2,
+      300
+     ],
+     "delay_s": 5.0,
+     "signals": 1470,
+     "filled": 801,
+     "missed_entry_rate": 0.455,
+     "net_per_signal": -0.0154,
+     "net_per_trade": -0.0283,
+     "win_rate": 0.342,
+     "max_drawdown": -25.38,
+     "avg_profit_given_back": 0.1212,
+     "premature_exit_rate": 0.414,
+     "avg_exit_slippage": -0.0022,
+     "net_per_signal_ci95_markets": [
+      -0.0219,
+      -0.0084
+     ]
+    },
+    {
+     "policy": [
+      "MDECAY",
+      20,
+      0.2,
+      300
+     ],
+     "delay_s": 10.0,
+     "signals": 1470,
+     "filled": 793,
+     "missed_entry_rate": 0.461,
+     "net_per_signal": -0.0178,
+     "net_per_trade": -0.0329,
+     "win_rate": 0.322,
+     "max_drawdown": -26.27,
+     "avg_profit_given_back": 0.1225,
+     "premature_exit_rate": 0.38,
+     "avg_exit_slippage": -0.0021,
+     "net_per_signal_ci95_markets": [
+      -0.0231,
+      -0.0119
+     ]
+    },
+    {
+     "policy": [
+      "MDECAY",
+      20,
+      0.2,
+      300
+     ],
+     "delay_s": 15.0,
+     "signals": 1470,
+     "filled": 785,
+     "missed_entry_rate": 0.466,
+     "net_per_signal": -0.0174,
+     "net_per_trade": -0.0325,
+     "win_rate": 0.32,
+     "max_drawdown": -25.58,
+     "avg_profit_given_back": 0.1227,
+     "premature_exit_rate": 0.366,
+     "avg_exit_slippage": -0.0045,
+     "net_per_signal_ci95_markets": [
+      -0.0234,
+      -0.011
+     ]
+    }
+   ],
+   "TIME": [
+    {
+     "policy": [
+      "TIME",
+      null,
+      null,
+      300
+     ],
+     "delay_s": 3.0,
+     "signals": 1470,
+     "filled": 838,
+     "missed_entry_rate": 0.43,
+     "net_per_signal": -0.0142,
+     "net_per_trade": -0.0249,
+     "win_rate": 0.388,
+     "max_drawdown": -25.6,
+     "avg_profit_given_back": 0.1521,
+     "premature_exit_rate": 0.016,
+     "avg_exit_slippage": 0.0013,
+     "net_per_signal_ci95_markets": [
+      -0.0207,
+      -0.0068
+     ]
+    },
+    {
+     "policy": [
+      "TIME",
+      null,
+      null,
+      300
+     ],
+     "delay_s": 5.0,
+     "signals": 1470,
+     "filled": 801,
+     "missed_entry_rate": 0.455,
+     "net_per_signal": -0.0136,
+     "net_per_trade": -0.025,
+     "win_rate": 0.38,
+     "max_drawdown": -22.66,
+     "avg_profit_given_back": 0.1545,
+     "premature_exit_rate": 0.016,
+     "avg_exit_slippage": -0.001,
+     "net_per_signal_ci95_markets": [
+      -0.0214,
+      -0.0049
+     ]
+    },
+    {
+     "policy": [
+      "TIME",
+      null,
+      null,
+      300
+     ],
+     "delay_s": 10.0,
+     "signals": 1470,
+     "filled": 793,
+     "missed_entry_rate": 0.461,
+     "net_per_signal": -0.0175,
+     "net_per_trade": -0.0325,
+     "win_rate": 0.366,
+     "max_drawdown": -25.84,
+     "avg_profit_given_back": 0.157,
+     "premature_exit_rate": 0.01,
+     "avg_exit_slippage": 0.0009,
+     "net_per_signal_ci95_markets": [
+      -0.0242,
+      -0.0109
+     ]
+    },
+    {
+     "policy": [
+      "TIME",
+      null,
+      null,
+      300
+     ],
+     "delay_s": 15.0,
+     "signals": 1470,
+     "filled": 785,
+     "missed_entry_rate": 0.466,
+     "net_per_signal": -0.0188,
+     "net_per_trade": -0.0353,
+     "win_rate": 0.341,
+     "max_drawdown": -27.84,
+     "avg_profit_given_back": 0.1618,
+     "premature_exit_rate": 0.006,
+     "avg_exit_slippage": 0.0036,
+     "net_per_signal_ci95_markets": [
+      -0.0257,
+      -0.012
+     ]
+    }
+   ],
+   "SETTLE": [
+    {
+     "policy": [
+      "SETTLE",
+      null,
+      null,
+      null
+     ],
+     "delay_s": 3.0,
+     "signals": 1470,
+     "filled": 838,
+     "missed_entry_rate": 0.43,
+     "net_per_signal": -0.0013,
+     "net_per_trade": -0.0023,
+     "win_rate": 0.426,
+     "max_drawdown": -13.75,
+     "avg_profit_given_back": 0.2036,
+     "premature_exit_rate": 0.0,
+     "avg_exit_slippage": 0.0,
+     "net_per_signal_ci95_markets": [
+      -0.0119,
+      0.0106
+     ]
+    },
+    {
+     "policy": [
+      "SETTLE",
+      null,
+      null,
+      null
+     ],
+     "delay_s": 5.0,
+     "signals": 1470,
+     "filled": 801,
+     "missed_entry_rate": 0.455,
+     "net_per_signal": -0.0063,
+     "net_per_trade": -0.0116,
+     "win_rate": 0.406,
+     "max_drawdown": -17.06,
+     "avg_profit_given_back": 0.2142,
+     "premature_exit_rate": 0.0,
+     "avg_exit_slippage": 0.0,
+     "net_per_signal_ci95_markets": [
+      -0.0174,
+      0.0061
+     ]
+    },
+    {
+     "policy": [
+      "SETTLE",
+      null,
+      null,
+      null
+     ],
+     "delay_s": 10.0,
+     "signals": 1470,
+     "filled": 793,
+     "missed_entry_rate": 0.461,
+     "net_per_signal": -0.0116,
+     "net_per_trade": -0.0215,
+     "win_rate": 0.387,
+     "max_drawdown": -20.91,
+     "avg_profit_given_back": 0.2173,
+     "premature_exit_rate": 0.0,
+     "avg_exit_slippage": 0.0,
+     "net_per_signal_ci95_markets": [
+      -0.0224,
+      -0.0003
+     ]
+    },
+    {
+     "policy": [
+      "SETTLE",
+      null,
+      null,
+      null
+     ],
+     "delay_s": 15.0,
+     "signals": 1470,
+     "filled": 785,
+     "missed_entry_rate": 0.466,
+     "net_per_signal": -0.0133,
+     "net_per_trade": -0.0249,
+     "win_rate": 0.375,
+     "max_drawdown": -21.95,
+     "avg_profit_given_back": 0.2195,
+     "premature_exit_rate": 0.0,
+     "avg_exit_slippage": 0.0,
+     "net_per_signal_ci95_markets": [
+      -0.0236,
+      -0.0021
+     ]
+    }
+   ]
+  }
+ }
+}

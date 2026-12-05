@@ -1,0 +1,18 @@
+{
+ "study": "SCALP2-P - prospective accuracy of the frozen SCALP2 logistic target-hit predictor (measurement only; not a trading rule)",
+ "registered_at": "2026-11-30T01:25:00Z",
+ "model": "L2 logistic (C=0.5) per horizon H in [30, 60, 120, 240] s, fitted ONLY on the 528 SCALP2 TRAIN markets (development); exported coefficients research_artifacts/scalp2/logistic_target_hit.json (frozen at export; sha256 recorded in the live ledger START event)",
+ "live_procedure": "kalshi-smart-scalp computes, at each 15 s grid point from open+15 s to open+840 s and for each side, the predicted probability that a 1-contract taker entry at the decision ask (filled only if the ask after 2 s is <= the decision ask with displayed size >= 1, within 5 s) reaches +5c net before -10c net before the deadline H, using exactly the research features; then scores it causally on the executable bids that follow",
+ "denominators": "every grid prediction is logged; only FILLED entries get a label (unfilled = NO_FILL, counted separately); predictions interrupted by a restart or market rollover are UNSCORED and counted",
+ "metrics_per_horizon": [
+  "n labelled",
+  "observed hit rate",
+  "mean predicted",
+  "Brier",
+  "Brier of the TRAIN base rate",
+  "AUC",
+  "calibration by predicted decile"
+ ],
+ "evaluation": "after >= 2000 labelled predictions per horizon: report AUC with bootstrap CI and Brier vs base-rate Brier; this measures prediction accuracy only - SCALP2 already showed the predictor does not yield positive net after costs",
+ "prohibitions": "no refit, recalibration or threshold change during the study; no Telegram output; no trading"
+}

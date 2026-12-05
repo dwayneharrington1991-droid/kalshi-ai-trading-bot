@@ -1,0 +1,13 @@
+{
+ "name": "FX2 - AI #1 with the four drifted liquidity-withdrawal inputs replaced by the repaired v2 values (research only)",
+ "registered_at": "2026-11-29T17:36:00Z",
+ "prospective_start": "2026-11-29T18:15:00Z",
+ "min_markets": 200,
+ "neutralised_inputs": ["micro_5s_liquidity_withdrawal_fraction", "micro_15s_liquidity_withdrawal_fraction",
+                        "micro_30s_liquidity_withdrawal_fraction", "micro_1m_liquidity_withdrawal_fraction"],
+ "repair": "liquidity_withdrawal_fraction_v2 (f05fcd3): one consistent multi-level depth scope per window (>= 10 levels; top-of-book never enters; mixed scopes -> None), first depth >= 1.0, last observation <= 5 s old by receipt time, bounded to [-1, 1]; primary source if multi-level, else the 20-level Kraken BTC/USD book.",
+ "eligibility": "Markets opening at/after prospective_start whose immutable frozen opening record carries finite v2 values for all four inputs in frozen_features.shadow_values. Records written before the v2 code is served carry none and are counted as unavailable, never scored. Recomputed AI #1 must reproduce the recorded probability exactly.",
+ "comparison": "AI #1 as recorded (production artifact b50b9dc30f6d664c) vs the same artifact on the same frozen record with the four v1 inputs replaced by their v2 values. FX1 (neutralised inputs) is separate and unchanged.",
+ "pass_rule": "After >= 200 scored markets: value only if the 95% paired bootstrap CI of Brier(v2) - Brier(recorded) lies entirely below 0. Accuracy, coverage, log loss and UP/DOWN balance at 0.55 reported alongside.",
+ "note": "No production change. Activating v2 inside AI #1 changes live calls and requires explicit approval after this test."
+}

@@ -1,0 +1,123 @@
+{
+ "study": "Codex six-candidate hazard + adaptive targets on the verified development bundle (aggregates only)",
+ "bundle_manifest_sha256": "2ca21eab6b5c2ce04dfa2648157287536de34579f3c389abd5e2baf3826d978d",
+ "scope": [
+  "2026-12-01T00:00:00+00:00",
+  "2026-12-02T03:30:00+00:00"
+ ],
+ "markets": 107,
+ "provenance": "repackaged private research_scalp extracts; pinned exporter 3cddb7c refused by its scan cap on the 55 GB journal",
+ "hazard": {
+  "3": {
+   "split_markets": [
+    52,
+    20,
+    10
+   ],
+   "brier_300s": {
+    "time_base": 0.11917878307575241,
+    "kalshi_logistic": 0.20733214963530855,
+    "kalshi_boosted": 0.19810529513999542,
+    "multi_engine_logistic": 0.397068853620005,
+    "multi_engine_boosted": 0.08116497089560196,
+    "regime_weighted_logistic": 0.19143184677226469
+   },
+   "test_verified": {
+    "time_base": 13,
+    "kalshi_logistic": 13,
+    "kalshi_boosted": 13,
+    "multi_engine_logistic": 13,
+    "multi_engine_boosted": 13,
+    "regime_weighted_logistic": 13
+   }
+  },
+  "5": {
+   "split_markets": [
+    51,
+    21,
+    10
+   ],
+   "brier_300s": {
+    "time_base": 0.22381481312592466,
+    "kalshi_logistic": 0.24364729684804778,
+    "kalshi_boosted": 0.2354903540975918,
+    "multi_engine_logistic": 0.34854764617813677,
+    "multi_engine_boosted": 0.2653400526129081,
+    "regime_weighted_logistic": 0.35235821351553476
+   },
+   "test_verified": {
+    "time_base": 12,
+    "kalshi_logistic": 12,
+    "kalshi_boosted": 12,
+    "multi_engine_logistic": 12,
+    "multi_engine_boosted": 12,
+    "regime_weighted_logistic": 12
+   }
+  },
+  "10": {
+   "split_markets": [
+    49,
+    22,
+    10
+   ],
+   "brier_300s": {
+    "time_base": 0.2740205554269087,
+    "kalshi_logistic": 0.23352064020911897,
+    "kalshi_boosted": 0.26338288036845775,
+    "multi_engine_logistic": 0.3139520320296242,
+    "multi_engine_boosted": 0.3422310587269279,
+    "regime_weighted_logistic": 0.33414266415331006
+   },
+   "test_verified": {
+    "time_base": 12,
+    "kalshi_logistic": 12,
+    "kalshi_boosted": 12,
+    "multi_engine_logistic": 12,
+    "multi_engine_boosted": 12,
+    "regime_weighted_logistic": 12
+   }
+  },
+  "15": {
+   "split_markets": [
+    47,
+    21,
+    11
+   ],
+   "brier_300s": {
+    "time_base": 0.3062547028324305,
+    "kalshi_logistic": 0.27587544026092375,
+    "kalshi_boosted": 0.22437372668362696,
+    "multi_engine_logistic": 0.32406442171308475,
+    "multi_engine_boosted": 0.345628916600114,
+    "regime_weighted_logistic": 0.4067006987197857
+   },
+   "test_verified": {
+    "time_base": 14,
+    "kalshi_logistic": 14,
+    "kalshi_boosted": 14,
+    "multi_engine_logistic": 14,
+    "multi_engine_boosted": 14,
+    "regime_weighted_logistic": 14
+   }
+  }
+ },
+ "adaptive": {
+  "3": {
+   "kalshi": "NO_POSITIVE_CALIBRATION_EDGE",
+   "multi_engine": "NO_POSITIVE_CALIBRATION_EDGE"
+  },
+  "5": {
+   "kalshi": "NO_POSITIVE_CALIBRATION_EDGE",
+   "multi_engine": "NO_POSITIVE_CALIBRATION_EDGE"
+  },
+  "10": {
+   "kalshi": "NO_POSITIVE_CALIBRATION_EDGE",
+   "multi_engine": "NO_POSITIVE_CALIBRATION_EDGE"
+  },
+  "15": {
+   "kalshi": "NO_POSITIVE_CALIBRATION_EDGE",
+   "multi_engine": "NO_POSITIVE_CALIBRATION_EDGE"
+  }
+ },
+ "conclusion": "No candidate validated: test slices of 10-11 markets; no consistent Brier gain over time_base; adaptive gate withheld (no positive calibration edge). No promotion."
+}

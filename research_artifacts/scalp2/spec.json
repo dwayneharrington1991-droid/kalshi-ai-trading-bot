@@ -1,0 +1,55 @@
+{
+ "study": "SCALP2 - why the SCALP1 strategies lose, and a causal short-horizon target-hit model (research / paper only)",
+ "registered_at": "2026-11-30T00:50:00Z",
+ "registered_before": "any SCALP2 computation",
+ "data": {
+  "markets": "ONLY the 792 SCALP1 DEVELOPMENT markets (research_artifacts/scalp1/selection_dev.json: opens before 2026-11-24T09:45:00Z)",
+  "inner_split": "chronological by market open: first 2/3 TRAIN, last 1/3 VALIDATION",
+  "excluded": "the 529 SCALP1 TEST markets (opens >= 2026-11-24T09:45:00Z) are never read by SCALP2; they were used once and are spent",
+  "confirmation": "any SCALP2 model or exit rule that passes VALIDATION is frozen and confirmed only by a NEW prospective paper run (registered separately before it starts); never on the SCALP1 TEST markets"
+ },
+ "rejected_strategies": {
+  "source": "SCALP1 one-time TEST, research_artifacts/scalp1/test_report.json",
+  "list": [
+   "S0_ALL scalp/settle",
+   "S1_DV_EDGE scalp (m 0.12, thesis exit) and settle",
+   "S2_MOMENTUM_LAG scalp (k 2.0, +15/-20/240) and settle (k 1.5)",
+   "S3_CHEAP_REVERSAL scalp (k 1.5, +3/-20/120) and settle (k 1.0)",
+   "S4_ENGINE_EDGE scalp and settle"
+  ],
+  "status": "REJECTED as trading rules (no positive net after costs); they keep running unchanged in the prospective paper service as registered"
+ },
+ "analyses": {
+  "A_loss_decomposition": "for every SCALP1 frozen selection, on TRAIN+VALIDATION separately: per trade net = mid move (decision mid -> exit mid) - entry half-spread - exit half-spread - latency slippage (fill ask - decision ask) - fees; plus exit-selection gap (best executable net within the hold window - realised net) and false-signal share (side mid never rose above its decision mid during the hold)",
+  "B_opportunities_vs_fills": "decisions whose side would have reached +5c net before -10c within 120 s at the DECISION ask (no latency): share filled under the causal fill rule, and realised net of filled vs the counterfactual of missed",
+  "C_target_hit_model": "labels: +T net before -S net before deadline H, T 0.05, S 0.10, H in [30, 60, 120, 240] s, using the causal fill and exit (2 s latency) rules; features: SCALP1 decision features + contract-price momentum (side mid change over 5/15/60 s, spread, touch-size imbalance, depth-5 not available in archive) + BTC order flow (micro trade-flow / depth imbalance 15 s / 1 m, acceleration); models: L2 logistic (standardised, missing -> indicator) and histogram gradient boosting, fitted on TRAIN; reported on VALIDATION: AUC, Brier, log loss, calibration deciles, base rate, top-decile hit rate, and NET economics of entering when predicted EV > 0 (bootstrap CI by market)",
+  "D_adaptive_hold_exit": "continuation model fitted on TRAIN: at each 10 s step of an open position, P(reach +T before -S in the remaining window) from position state (unrealised net, time held, time left) + current features; policy: exit when the predicted value of holding is below the current executable sell net; compared on VALIDATION with the fixed SCALP1 exit policies on the SAME entries (paired by market)"
+ },
+ "decision_rule": "a component is a CANDIDATE only if its VALIDATION net per trade after all costs has a 95% bootstrap CI above 0 AND beats the same-entry fixed policy / S0 baseline; candidates go to a registered prospective paper run; nothing changes live alerts",
+ "prohibitions": "no SCALP1 TEST market is read; no threshold chosen on VALIDATION is reported as a VALIDATION result without saying so (thresholds are chosen on TRAIN only)",
+ "amendments": [
+  {
+   "id": "E",
+   "at": "2026-11-30T01:12:00Z",
+   "before_any_result": true,
+   "reason": "owner: investigate entry timing, limit pricing and missed fills (adverse selection)",
+   "analysis": "E_entry_execution: on VALIDATION decisions (30 s grid; development markets only), scenarios latency in [2, 5, 10] s x entry in [limit = decision ask, ask + 1c, ask + 2c, any price, resting at the decision BID filled only if a later observed ask is strictly below the bid within 30 s]; exits +5c/-10c/240 s with the same latency; per scenario: fill rate for opportunities (would reach +5c before -10c within 120 s at the decision ask) vs non-opportunities, net per filled trade with market-bootstrap CI, win rate; signal sets: ALL decisions and TOP-DECILE of the TRAIN-fitted 240 s target-hit model (thresholds from TRAIN). Resting entries are costed with the taker fee (conservative); a zero-entry-fee sensitivity is reported separately and labelled as an unverified fee assumption.",
+   "decision_rule": "same as SCALP2: a scenario is a candidate only if VALIDATION net per filled trade CI > 0; candidates need a new registered prospective paper run"
+  },
+  {
+   "id": "F",
+   "at": "2026-11-30T01:28:00Z",
+   "before_any_result": true,
+   "reason": "owner: human-speed manual execution",
+   "analysis": "E_entry_execution repeated with entry AND exit delay in [3, 5, 10, 15] s (same scenarios, signal sets, exits and decision rule); report fill rate, opportunity vs non-opportunity fill rates (adverse selection), net per filled trade with CI, and the price deterioration = fill ask - decision ask; used to set paper signal expiry, not to select a trading rule"
+  },
+  {
+   "id": "G",
+   "at": "2026-11-30T02:06:00Z",
+   "before_any_result": true,
+   "reason": "owner: compare target-hit prediction with the contemporaneous Kalshi benchmark",
+   "analysis": "G_kalshi_benchmark: same samples/labels as C (current research_scalp2 code: executed-bid labels after latency, Codex fixes), H in [30, 60, 120, 240]; L2 logistic and HGB fitted on TRAIN with (i) KALSHI-ONLY inputs [ask, spread, elapsed, secs_left, cmom5, cmom15, cmom60, ask_chg5, qmom30, touch_imb] vs (ii) FULL inputs (adds strike distance z, fair, edge, sigma, BTC returns, engine edge, micro order flow); VALIDATION AUC and Brier with paired bootstrap CI (by market) of FULL - KALSHI-ONLY",
+   "decision_rule": "BTC/order-flow information counts as incremental only if the paired AUC difference CI is above 0 at that horizon"
+  }
+ ]
+}

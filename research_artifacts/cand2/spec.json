@@ -1,0 +1,14 @@
+{
+ "name": "CAND2 - CAL1 (Platt-recalibrated AI #1) and GBX1 (BTC-only gradient-boosted trees + collector order flow); research only",
+ "registered_at": "2026-11-29T06:00:00Z",
+ "prospective_start": "2026-11-29T06:15:00Z",
+ "models_sha256": "b2e90c320dedc9c66ac096f3a72396a6a4b69fc3b13213ddd0d2d953150d9898",
+ "min_markets": 200,
+ "candidates": {
+  "CAL1": "sigmoid(a*logit(AI #1 recorded P(UP)) + b), a=0.9938, b=0.0752 (fitted on the fit window)",
+  "GBX1": "sklearn HistGradientBoosting (depth 2, 60 iterations, lr 0.05, l2 5, min leaf 15) on 11 frozen BTC opening features + 10 collector order-flow features at/before the opening (Coinbase/Kraken 60/300 s executed-volume imbalance, 300 s CVD change, +-0.25% book imbalance, top wall balance); no Kalshi prices"
+ },
+ "pass_rule": "After >= 200 settled markets from prospective_start: a candidate shows value only if the 95% paired bootstrap CI of Brier(candidate) - Brier(AI #1) lies entirely below 0. Accuracy/coverage at 0.55 and the Kalshi-mid comparison are reported alongside (benchmark only, never an input).",
+ "fit": "151 markets 2026-11-27 12:45 -> 2026-11-29 03:00 UTC (outside every V3/V4/V5 window, before OF1 evaluation). Ideas adapted (not copied; repos A and C carry no license): Platt calibration (A, C); boosted trees (A, which used the Kalshi mid as an input - rejected here).",
+ "note": "No live call changes; promotion needs explicit approval."
+}

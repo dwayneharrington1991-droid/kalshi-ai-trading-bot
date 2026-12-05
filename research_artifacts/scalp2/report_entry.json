@@ -1,0 +1,588 @@
+{
+ "validation_markets": 264,
+ "top_decile_threshold_from_train": 0.41690734054685286,
+ "scenarios": [
+  {
+   "signals": "ALL",
+   "latency_s": 2.0,
+   "entry": "any",
+   "decisions": 14784,
+   "opportunities": 4100,
+   "filled": 14522,
+   "fill_rate": 0.9822781385281385,
+   "fill_rate_opportunities": 0.9948780487804878,
+   "fill_rate_non_opportunities": 0.9774429052789217,
+   "net_per_filled_trade": -0.039698250929624014,
+   "ci95": [
+    -0.04086954429857724,
+    -0.03850472055681895
+   ],
+   "win_rate": 0.3307395675526787,
+   "candidate": false
+  },
+  {
+   "signals": "ALL",
+   "latency_s": 2.0,
+   "entry": "ask",
+   "decisions": 14784,
+   "opportunities": 4100,
+   "filled": 8744,
+   "fill_rate": 0.5914502164502164,
+   "fill_rate_opportunities": 0.4063414634146341,
+   "fill_rate_non_opportunities": 0.6624859603144889,
+   "net_per_filled_trade": -0.03805718206770357,
+   "ci95": [
+    -0.03987528604118994,
+    -0.03631425300515171
+   ],
+   "win_rate": 0.32193504117108873,
+   "candidate": false
+  },
+  {
+   "signals": "ALL",
+   "latency_s": 2.0,
+   "entry": "ask+1c",
+   "decisions": 14784,
+   "opportunities": 4100,
+   "filled": 11299,
+   "fill_rate": 0.7642721861471862,
+   "fill_rate_opportunities": 0.5543902439024391,
+   "fill_rate_non_opportunities": 0.8448146761512542,
+   "net_per_filled_trade": -0.03740755819099035,
+   "ci95": [
+    -0.03883603058865375,
+    -0.036066440132343724
+   ],
+   "win_rate": 0.31914328701655015,
+   "candidate": false
+  },
+  {
+   "signals": "ALL",
+   "latency_s": 2.0,
+   "entry": "ask+2c",
+   "decisions": 14784,
+   "opportunities": 4100,
+   "filled": 12469,
+   "fill_rate": 0.8434117965367965,
+   "fill_rate_opportunities": 0.6770731707317074,
+   "fill_rate_non_opportunities": 0.907244477723699,
+   "net_per_filled_trade": -0.03822199053653059,
+   "ci95": [
+    -0.03958699134892664,
+    -0.036995369631167174
+   ],
+   "win_rate": 0.3252867110433876,
+   "candidate": false
+  },
+  {
+   "signals": "ALL",
+   "latency_s": 2.0,
+   "entry": "rest_bid",
+   "decisions": 14784,
+   "opportunities": 4100,
+   "filled": 9936,
+   "fill_rate": 0.672077922077922,
+   "fill_rate_opportunities": 0.37609756097560976,
+   "fill_rate_non_opportunities": 0.7856608011980531,
+   "net_per_filled_trade": -0.061466586151368754,
+   "ci95": [
+    -0.06326215139442228,
+    -0.059733252623083044
+   ],
+   "win_rate": 0.2378220611916264,
+   "candidate": false,
+   "zero_entry_fee_sensitivity_UNVERIFIED_FEE": {
+    "net_per_filled_trade": -0.04486231884057971,
+    "ci95": [
+     -0.04651999194279383,
+     -0.043318260869565195
+    ]
+   }
+  },
+  {
+   "signals": "ALL",
+   "latency_s": 5.0,
+   "entry": "any",
+   "decisions": 14784,
+   "opportunities": 4100,
+   "filled": 14494,
+   "fill_rate": 0.9803841991341992,
+   "fill_rate_opportunities": 0.9929268292682927,
+   "fill_rate_non_opportunities": 0.9755709472107825,
+   "net_per_filled_trade": -0.03924154822685249,
+   "ci95": [
+    -0.04050241379310347,
+    -0.03797881736010489
+   ],
+   "win_rate": 0.3285497447219539,
+   "candidate": false
+  },
+  {
+   "signals": "ALL",
+   "latency_s": 5.0,
+   "entry": "ask",
+   "decisions": 14784,
+   "opportunities": 4100,
+   "filled": 8265,
+   "fill_rate": 0.5590503246753247,
+   "fill_rate_opportunities": 0.30658536585365853,
+   "fill_rate_non_opportunities": 0.6559341070760015,
+   "net_per_filled_trade": -0.03850550514216576,
+   "ci95": [
+    -0.04035113664140796,
+    -0.03672589382448537
+   ],
+   "win_rate": 0.3145795523290986,
+   "candidate": false
+  },
+  {
+   "signals": "ALL",
+   "latency_s": 5.0,
+   "entry": "ask+1c",
+   "decisions": 14784,
+   "opportunities": 4100,
+   "filled": 10553,
+   "fill_rate": 0.7138122294372294,
+   "fill_rate_opportunities": 0.4295121951219512,
+   "fill_rate_non_opportunities": 0.8229127667540247,
+   "net_per_filled_trade": -0.03735733914526674,
+   "ci95": [
+    -0.03892834061965408,
+    -0.03587075339260644
+   ],
+   "win_rate": 0.3085378565336871,
+   "candidate": false
+  },
+  {
+   "signals": "ALL",
+   "latency_s": 5.0,
+   "entry": "ask+2c",
+   "decisions": 14784,
+   "opportunities": 4100,
+   "filled": 11654,
+   "fill_rate": 0.7882846320346321,
+   "fill_rate_opportunities": 0.5407317073170732,
+   "fill_rate_non_opportunities": 0.8832834144515163,
+   "net_per_filled_trade": -0.03750274583833876,
+   "ci95": [
+    -0.03897898393399913,
+    -0.03606785929302483
+   ],
+   "win_rate": 0.31774498026428694,
+   "candidate": false
+  },
+  {
+   "signals": "ALL",
+   "latency_s": 5.0,
+   "entry": "rest_bid",
+   "decisions": 14784,
+   "opportunities": 4100,
+   "filled": 9771,
+   "fill_rate": 0.6609172077922078,
+   "fill_rate_opportunities": 0.335609756097561,
+   "fill_rate_non_opportunities": 0.7857543991014602,
+   "net_per_filled_trade": -0.0652176849861836,
+   "ci95": [
+    -0.06729177691837979,
+    -0.06330732008648204
+   ],
+   "win_rate": 0.2181967045338246,
+   "candidate": false,
+   "zero_entry_fee_sensitivity_UNVERIFIED_FEE": {
+    "net_per_filled_trade": -0.048622658888547735,
+    "ci95": [
+     -0.05049717343024429,
+     -0.04685870584557676
+    ]
+   }
+  },
+  {
+   "signals": "ALL",
+   "latency_s": 10.0,
+   "entry": "any",
+   "decisions": 14784,
+   "opportunities": 4100,
+   "filled": 14455,
+   "fill_rate": 0.9777462121212122,
+   "fill_rate_opportunities": 0.9939024390243902,
+   "fill_rate_non_opportunities": 0.971546237364283,
+   "net_per_filled_trade": -0.039063369076444136,
+   "ci95": [
+    -0.04025907271974607,
+    -0.037872392042697725
+   ],
+   "win_rate": 0.3158076790038049,
+   "candidate": false
+  },
+  {
+   "signals": "ALL",
+   "latency_s": 10.0,
+   "entry": "ask",
+   "decisions": 14784,
+   "opportunities": 4100,
+   "filled": 8002,
+   "fill_rate": 0.5412608225108225,
+   "fill_rate_opportunities": 0.23195121951219513,
+   "fill_rate_non_opportunities": 0.6599588169225009,
+   "net_per_filled_trade": -0.03745838540364909,
+   "ci95": [
+    -0.03950548342367328,
+    -0.03543393168785837
+   ],
+   "win_rate": 0.30092476880779806,
+   "candidate": false
+  },
+  {
+   "signals": "ALL",
+   "latency_s": 10.0,
+   "entry": "ask+1c",
+   "decisions": 14784,
+   "opportunities": 4100,
+   "filled": 9951,
+   "fill_rate": 0.6730925324675324,
+   "fill_rate_opportunities": 0.32365853658536586,
+   "fill_rate_non_opportunities": 0.8071883189816548,
+   "net_per_filled_trade": -0.0363279067430409,
+   "ci95": [
+    -0.03805328489252197,
+    -0.03461242012779555
+   ],
+   "win_rate": 0.2922319364887951,
+   "candidate": false
+  },
+  {
+   "signals": "ALL",
+   "latency_s": 10.0,
+   "entry": "ask+2c",
+   "decisions": 14784,
+   "opportunities": 4100,
+   "filled": 10951,
+   "fill_rate": 0.7407332251082251,
+   "fill_rate_opportunities": 0.41536585365853657,
+   "fill_rate_non_opportunities": 0.8655934107076001,
+   "net_per_filled_trade": -0.03656460597205734,
+   "ci95": [
+    -0.03818839103869653,
+    -0.03495775031800833
+   ],
+   "win_rate": 0.2995160259337047,
+   "candidate": false
+  },
+  {
+   "signals": "ALL",
+   "latency_s": 10.0,
+   "entry": "rest_bid",
+   "decisions": 14784,
+   "opportunities": 4100,
+   "filled": 9528,
+   "fill_rate": 0.6444805194805194,
+   "fill_rate_opportunities": 0.2895121951219512,
+   "fill_rate_non_opportunities": 0.780700112317484,
+   "net_per_filled_trade": -0.07032189336691855,
+   "ci95": [
+    -0.07256710268822741,
+    -0.06823189627911876
+   ],
+   "win_rate": 0.1998320738874895,
+   "candidate": false,
+   "zero_entry_fee_sensitivity_UNVERIFIED_FEE": {
+    "net_per_filled_trade": -0.053736041141897554,
+    "ci95": [
+     -0.05579180637049454,
+     -0.051811531569516206
+    ]
+   }
+  },
+  {
+   "signals": "TOP_DECILE",
+   "latency_s": 2.0,
+   "entry": "any",
+   "decisions": 1184,
+   "opportunities": 421,
+   "filled": 1175,
+   "fill_rate": 0.9923986486486487,
+   "fill_rate_opportunities": 0.9881235154394299,
+   "fill_rate_non_opportunities": 0.9947575360419397,
+   "net_per_filled_trade": -0.041095319148936174,
+   "ci95": [
+    -0.047380710659898496,
+    -0.034694207836456555
+   ],
+   "win_rate": 0.4076595744680851,
+   "candidate": false
+  },
+  {
+   "signals": "TOP_DECILE",
+   "latency_s": 2.0,
+   "entry": "ask",
+   "decisions": 1184,
+   "opportunities": 421,
+   "filled": 698,
+   "fill_rate": 0.589527027027027,
+   "fill_rate_opportunities": 0.4156769596199525,
+   "fill_rate_non_opportunities": 0.6854521625163827,
+   "net_per_filled_trade": -0.04022349570200573,
+   "ci95": [
+    -0.04897888386123681,
+    -0.03138174273858921
+   ],
+   "win_rate": 0.3939828080229226,
+   "candidate": false
+  },
+  {
+   "signals": "TOP_DECILE",
+   "latency_s": 2.0,
+   "entry": "ask+1c",
+   "decisions": 1184,
+   "opportunities": 421,
+   "filled": 887,
+   "fill_rate": 0.7491554054054054,
+   "fill_rate_opportunities": 0.5748218527315915,
+   "fill_rate_non_opportunities": 0.8453473132372215,
+   "net_per_filled_trade": -0.041567080045095836,
+   "ci95": [
+    -0.048764775413711554,
+    -0.033699470899470875
+   ],
+   "win_rate": 0.3923337091319053,
+   "candidate": false
+  },
+  {
+   "signals": "TOP_DECILE",
+   "latency_s": 2.0,
+   "entry": "ask+2c",
+   "decisions": 1184,
+   "opportunities": 421,
+   "filled": 1011,
+   "fill_rate": 0.8538851351351351,
+   "fill_rate_opportunities": 0.7173396674584323,
+   "fill_rate_non_opportunities": 0.9292267365661862,
+   "net_per_filled_trade": -0.04055786350148369,
+   "ci95": [
+    -0.047687910028116294,
+    -0.03316360116166508
+   ],
+   "win_rate": 0.4035608308605341,
+   "candidate": false
+  },
+  {
+   "signals": "TOP_DECILE",
+   "latency_s": 2.0,
+   "entry": "rest_bid",
+   "decisions": 1184,
+   "opportunities": 421,
+   "filled": 841,
+   "fill_rate": 0.7103040540540541,
+   "fill_rate_opportunities": 0.42042755344418054,
+   "fill_rate_non_opportunities": 0.8702490170380078,
+   "net_per_filled_trade": -0.05868133174791914,
+   "ci95": [
+    -0.0653850931677019,
+    -0.05159571788413095
+   ],
+   "win_rate": 0.3091557669441142,
+   "candidate": false,
+   "zero_entry_fee_sensitivity_UNVERIFIED_FEE": {
+    "net_per_filled_trade": -0.0437705112960761,
+    "ci95": [
+     -0.0503588162762022,
+     -0.03684760705289673
+    ]
+   }
+  },
+  {
+   "signals": "TOP_DECILE",
+   "latency_s": 5.0,
+   "entry": "any",
+   "decisions": 1184,
+   "opportunities": 421,
+   "filled": 1172,
+   "fill_rate": 0.9898648648648649,
+   "fill_rate_opportunities": 0.9857482185273159,
+   "fill_rate_non_opportunities": 0.9921363040629095,
+   "net_per_filled_trade": -0.03803839590443686,
+   "ci95": [
+    -0.044423588039867144,
+    -0.03125236864771748
+   ],
+   "win_rate": 0.4121160409556314,
+   "candidate": false
+  },
+  {
+   "signals": "TOP_DECILE",
+   "latency_s": 5.0,
+   "entry": "ask",
+   "decisions": 1184,
+   "opportunities": 421,
+   "filled": 632,
+   "fill_rate": 0.5337837837837838,
+   "fill_rate_opportunities": 0.29691211401425177,
+   "fill_rate_non_opportunities": 0.6644823066841415,
+   "net_per_filled_trade": -0.0406123417721519,
+   "ci95": [
+    -0.04868316831683169,
+    -0.03214500000000001
+   ],
+   "win_rate": 0.38449367088607594,
+   "candidate": false
+  },
+  {
+   "signals": "TOP_DECILE",
+   "latency_s": 5.0,
+   "entry": "ask+1c",
+   "decisions": 1184,
+   "opportunities": 421,
+   "filled": 794,
+   "fill_rate": 0.6706081081081081,
+   "fill_rate_opportunities": 0.4251781472684085,
+   "fill_rate_non_opportunities": 0.8060288335517694,
+   "net_per_filled_trade": -0.04002015113350126,
+   "ci95": [
+    -0.04731360946745567,
+    -0.03240382317801673
+   ],
+   "win_rate": 0.3904282115869018,
+   "candidate": false
+  },
+  {
+   "signals": "TOP_DECILE",
+   "latency_s": 5.0,
+   "entry": "ask+2c",
+   "decisions": 1184,
+   "opportunities": 421,
+   "filled": 926,
+   "fill_rate": 0.7820945945945946,
+   "fill_rate_opportunities": 0.5795724465558195,
+   "fill_rate_non_opportunities": 0.8938401048492791,
+   "net_per_filled_trade": -0.037362850971922254,
+   "ci95": [
+    -0.044514192139737944,
+    -0.029922077922077926
+   ],
+   "win_rate": 0.4103671706263499,
+   "candidate": false
+  },
+  {
+   "signals": "TOP_DECILE",
+   "latency_s": 5.0,
+   "entry": "rest_bid",
+   "decisions": 1184,
+   "opportunities": 421,
+   "filled": 826,
+   "fill_rate": 0.6976351351351351,
+   "fill_rate_opportunities": 0.38717339667458434,
+   "fill_rate_non_opportunities": 0.8689384010484927,
+   "net_per_filled_trade": -0.06098305084745763,
+   "ci95": [
+    -0.0683483290488432,
+    -0.05368904593639577
+   ],
+   "win_rate": 0.29539951573849876,
+   "candidate": false,
+   "zero_entry_fee_sensitivity_UNVERIFIED_FEE": {
+    "net_per_filled_trade": -0.04606779661016949,
+    "ci95": [
+     -0.05338688946015426,
+     -0.03885133565621372
+    ]
+   }
+  },
+  {
+   "signals": "TOP_DECILE",
+   "latency_s": 10.0,
+   "entry": "any",
+   "decisions": 1184,
+   "opportunities": 421,
+   "filled": 1177,
+   "fill_rate": 0.9940878378378378,
+   "fill_rate_opportunities": 0.9928741092636579,
+   "fill_rate_non_opportunities": 0.9947575360419397,
+   "net_per_filled_trade": -0.03989889549702634,
+   "ci95": [
+    -0.04707993338884259,
+    -0.032738746690203
+   ],
+   "win_rate": 0.40611724723874254,
+   "candidate": false
+  },
+  {
+   "signals": "TOP_DECILE",
+   "latency_s": 10.0,
+   "entry": "ask",
+   "decisions": 1184,
+   "opportunities": 421,
+   "filled": 638,
+   "fill_rate": 0.5388513513513513,
+   "fill_rate_opportunities": 0.27790973871733965,
+   "fill_rate_non_opportunities": 0.6828309305373526,
+   "net_per_filled_trade": -0.03752037617554859,
+   "ci95": [
+    -0.04628959999999997,
+    -0.028668789808917204
+   ],
+   "win_rate": 0.3996865203761755,
+   "candidate": false
+  },
+  {
+   "signals": "TOP_DECILE",
+   "latency_s": 10.0,
+   "entry": "ask+1c",
+   "decisions": 1184,
+   "opportunities": 421,
+   "filled": 770,
+   "fill_rate": 0.6503378378378378,
+   "fill_rate_opportunities": 0.3657957244655582,
+   "fill_rate_non_opportunities": 0.8073394495412844,
+   "net_per_filled_trade": -0.03974805194805195,
+   "ci95": [
+    -0.04776961394769616,
+    -0.03148399999999999
+   ],
+   "win_rate": 0.3961038961038961,
+   "candidate": false
+  },
+  {
+   "signals": "TOP_DECILE",
+   "latency_s": 10.0,
+   "entry": "ask+2c",
+   "decisions": 1184,
+   "opportunities": 421,
+   "filled": 865,
+   "fill_rate": 0.7305743243243243,
+   "fill_rate_opportunities": 0.47030878859857483,
+   "fill_rate_non_opportunities": 0.8741808650065531,
+   "net_per_filled_trade": -0.03907976878612717,
+   "ci95": [
+    -0.0469797136038186,
+    -0.03085465116279066
+   ],
+   "win_rate": 0.4069364161849711,
+   "candidate": false
+  },
+  {
+   "signals": "TOP_DECILE",
+   "latency_s": 10.0,
+   "entry": "rest_bid",
+   "decisions": 1184,
+   "opportunities": 421,
+   "filled": 793,
+   "fill_rate": 0.6697635135135135,
+   "fill_rate_opportunities": 0.334916864608076,
+   "fill_rate_non_opportunities": 0.854521625163827,
+   "net_per_filled_trade": -0.06899999999999999,
+   "ci95": [
+    -0.0775220125786163,
+    -0.06084081632653061
+   ],
+   "win_rate": 0.28247162673392184,
+   "candidate": false,
+   "zero_entry_fee_sensitivity_UNVERIFIED_FEE": {
+    "net_per_filled_trade": -0.05413240857503152,
+    "ci95": [
+     -0.062503144654088,
+     -0.04607891156462585
+    ]
+   }
+  }
+ ]
+}

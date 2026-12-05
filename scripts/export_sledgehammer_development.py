@@ -74,13 +74,16 @@ def json_line(f, value):
     f.write(json.dumps(value, allow_nan=False, separators=(",", ":")) + "\n")
 
 
-def quote_paths(path, dest, lo, hi):
+def quote_paths(path, dest, lo, hi, *, source_reader=reader, fail_on_catalog_limit=False):
     catalog_sql = ("SELECT ticker,closes_at FROM btc_engine_contracts "
                    "WHERE closes_at>? AND closes_at<=? AND mode=? ORDER BY closes_at LIMIT 120")
     valid = {}
     output_quotes = 0
-    with reader(path) as db, gzip.open(dest, "xt", compresslevel=1) as out:
-        for ticker, closed in rows(db, catalog_sql, (iso(lo), iso(hi), sc.MODE)):
+    with source_reader(path) as db, gzip.open(dest, "xt", compresslevel=1) as out:
+        catalog = rows(db, catalog_sql, (iso(lo), iso(hi), sc.MODE))
+        if fail_on_catalog_limit and len(catalog) == 120:
+            raise ValueError("quote export reached its catalog budget")
+        for ticker, closed in catalog:
             if not MARKET.fullmatch(ticker or ""):
                 continue
             end = epoch(closed)

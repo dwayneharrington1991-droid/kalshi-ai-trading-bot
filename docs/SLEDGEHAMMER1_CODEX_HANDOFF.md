@@ -290,3 +290,12 @@ python scripts/research_joint_bid.py evaluate --registry "$plan" --registry-sha2
 ```
 
 Run the four prespecified delays as separate artifacts. Build the fit and calibration tensors with `research_engine_c_examples.py --help`, then verify and pass them separately to `research_engine_c_executable.py --help`. The latter fits only on fit data and reports strict bid-rise metrics (flat is no rise) on calibration against a fit-rate, current-bid logistic and depth logistic baseline. The new small causal attention and GRU encoders join the five existing compact sequence candidates. The tests verify prefix causality and restored state output parity. The trainer requires at least 30 distinct markets per phase; this is a software guard, not a promotion sample size. No new model has been trained on genuine fresh data. Request the private registry and per-phase manifests through the existing authorized handoff; do not attach market dumps to the PR.
+
+For quote-only fresh cohorts, the new standalone exporter fills the handoff gap without extending the old live export's allowed dates. After an authorized operator prepares a private, static SQLite snapshot with the indexed two-table public-source projection, run:
+
+```bash
+python scripts/export_sledgehammer_registered_quotes.py --registry "$plan" --registry-sha256 "$plan_sha" \
+  --phase fit --snapshot "$snapshot" --snapshot-sha256 "$snapshot_sha" --out "$fit"
+```
+
+Use the registered phase name and a new private output directory each time. Fit and calibration exports run before the prospective opening. Prospective export requires the entire registered phase to end. The quote exporter is limited to 119 intervals per phase, rejects SQLite sidecars and checks the source digest before and after projection. Only the checked manifest and public quote archive are output. Book, derivatives, and executed-volume evidence still require separately approved exports.

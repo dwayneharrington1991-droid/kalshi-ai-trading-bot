@@ -109,3 +109,42 @@ def test_read_only_mode_and_nonindexed_scan_refusal(tmp_path):
             db.execute("INSERT INTO x VALUES(1)")
         with pytest.raises(ValueError, match="range index"):
             ex.rows(db, "SELECT * FROM x WHERE ts>?", (0,))
+
+
+def test_registered_snapshot_export_validates_digest_scope_and_public_projection(tmp_path):
+    import export_sledgehammer_registered_quotes as fresh
+    from research_sledgehammer_cohort import Registry
+
+    lo = ex.epoch("2026-12-08T00:00:00+00:00")
+    hi = lo + 900
+    plan = Registry("registered", {"fit": (lo, hi), "prospective": (hi + 900, hi + 1800)}, lo)
+    source = tmp_path / "snapshot.db"
+    with sqlite3.connect(source) as db:
+        db.executescript("""
+            CREATE TABLE btc_engine_contracts(ticker,closes_at,mode);
+            CREATE INDEX close_ts ON btc_engine_contracts(closes_at,mode);
+            CREATE TABLE predictions(timestamp,probability_up,payload,mode,ticker);
+            CREATE INDEX quote_time ON predictions(ticker,mode,timestamp);
+        """)
+        ticker = "KXBTC15M-REGISTERED"
+        db.execute("INSERT INTO btc_engine_contracts VALUES (?,?,?)", (ticker, ex.iso(hi), ex.sc.MODE))
+        payload = {"market": {"observed_at": ex.iso(lo), "fee_multiplier": 1},
+                   "private_field": "not in the allowlist"}
+        db.executemany("INSERT INTO predictions VALUES (?,?,?,?,?)",
+                       [(ex.iso(lo), 0.5, json.dumps(payload), ex.sc.MODE, ticker),
+                        (ex.iso(hi), 0.5, "INVALID DATA OUTSIDE THE WINDOW", ex.sc.MODE, ticker)])
+    sha = fresh.digest(source)
+    out = tmp_path / "registered"
+    with pytest.raises(ValueError, match="still sealed"):
+        fresh.export(source, sha, plan, "prospective", out, now=lambda: hi)
+    with pytest.raises(ValueError, match="checksum"):
+        fresh.export(source, "wrong", plan, "fit", out, now=lambda: hi)
+    with pytest.raises(ValueError, match="must precede"):
+        fresh.export(source, sha, plan, "fit", out, now=lambda: hi + 900)
+    assert not out.exists()
+    report = fresh.export(source, sha, plan, "fit", out, now=lambda: hi)
+    assert report["markets"] == report["quote_rows"] == 1
+    assert report["manifest_sha256"] == fresh.digest(out / "manifest.json")
+    assert fresh.digest(source) == sha
+    market, = lines(out / "kalshi.jsonl.gz")
+    assert len(market["rows"]) == 1 and "allowlist" not in str(market)

@@ -1,0 +1,275 @@
+"""Development-only competing-risk forecasts for a delayed executable +3-cent exit."""
+import argparse
+from bisect import bisect_left, bisect_right
+from collections import Counter
+import json
+from time import perf_counter
+
+import numpy as np
+
+import research_contract_price as contract
+import research_scalp as sc
+from research_scalp3_tpx import markets
+from research_scalp_execution_audit import first_order_quote, opening_time, price
+from research_xex import cluster_ci
+
+HORIZONS = (120, 180, 240, 300)
+STEP, DEADLINE, MIN_MARKETS, MAX_RECEIPT_GAP = 30, 300, 10, 10
+GRID = np.arange(STEP, DEADLINE + 1, STEP)
+DELAYS = (3, 5, 10, 15)
+TARGET, STOP = .03, -.10
+NO_EVENT, TARGET_HIT, COMPETING_EXIT = 0, 1, 2
+
+
+def outcome(rows, times, side, decision, entry, paid, multiplier, delay):
+    """Observe only a contiguous prefix. The event time is the executable exit receipt."""
+    end = decision + DEADLINE
+    last_receipt = entry
+    for i in range(bisect_right(times, entry), bisect_right(times, end + 4)):
+        t = times[i]
+        bid = price(rows[i], side, t)
+        if bid is None:
+            continue
+        receipt = t - rows[i]["quote_age"]
+        if receipt - last_receipt > MAX_RECEIPT_GAP:
+            break
+        last_receipt = max(last_receipt, receipt)
+        if last_receipt >= end:
+            return DEADLINE, NO_EVENT
+        if t + delay > end:
+            continue
+        marked_net = sc.exit_net(bid, paid, multiplier)
+        if marked_net >= TARGET - 1e-9 or marked_net <= STOP + 1e-9:
+            arrival = t + delay
+            sold = first_order_quote(rows, times, side, arrival, min(arrival + 5, end))
+            if sold is None:
+                break
+            executed_at, executed_bid = sold
+            actual_net = sc.exit_net(executed_bid, paid, multiplier)
+            success = marked_net >= TARGET - 1e-9 and actual_net >= TARGET - 1e-9
+            return (executed_at - decision, TARGET_HIT if success else COMPETING_EXIT)
+    return last_receipt - decision, NO_EVENT
+
+
+def sample_market(market, delay, books, cross):
+    rows = market["rows"]
+    times = [sc.num(row.get("t"), 0, 900) for row in rows]
+    if None in times or any(b <= a for a, b in zip(times, times[1:])):
+        raise ValueError(f"duplicate or unordered row time in {market['ticker']}")
+    multiplier = sc.num(market.get("fee_multiplier"), 0, 10)
+    if multiplier is None:
+        raise ValueError(f"fee multiplier unavailable in {market['ticker']}")
+    opened = opening_time(market)
+    found, counts = [], Counter()
+    # Keep the entire window reserved even when a fill misses or the path is
+    # censored. This non-overlap calendar is identical for all models.
+    for d in range(STEP, 900 - DEADLINE, DEADLINE + STEP):
+        i = bisect_right(times, d) - 1
+        if i < 0:
+            continue
+        # Choose a side prospectively. The second side cannot replace a later missed fill.
+        side_order = ("UP", "DOWN") if d // STEP % 2 else ("DOWN", "UP")
+        for side in side_order:
+            ask, bid = price(rows[i], side, d, entry=True), price(rows[i], side, d)
+            if ask is None or bid is None:
+                continue
+            counts["quotes"] += 1
+            arrival = d + delay
+            fill = first_order_quote(rows, times, side, arrival, arrival + 5, entry=True)
+            if fill is None:
+                counts["unverified_entry"] += 1
+            elif fill[1] > ask + 1e-9:
+                counts["missed_entry"] += 1
+            else:
+                counts["fills"] += 1
+                seconds, event = outcome(rows, times, side, d, *fill, multiplier, delay)
+                behind = bisect_right(times, d - STEP, hi=i) - 1
+                old_bid = price(rows[behind], side, d - STEP) if behind >= 0 else None
+                _, ask_size, _, bid_size = sc.SIDES[side]
+                base = [bid, ask, (900 - d) / 900, float(side == "UP"),
+                        np.log1p(rows[i][ask_size]), np.log1p(rows[i][bid_size]),
+                        0 if old_bid is None else bid - old_bid, float(old_bid is None)]
+                full = base + contract.vector(
+                    contract.feature_map(market, rows, times, books, cross, d, side, DEADLINE, delay)
+                ) if books or cross else None
+                found.append({"ticker": market["ticker"], "opened": opened, "base": base, "full": full,
+                              "seconds": seconds, "event": event})
+            break
+    return found, counts
+
+
+def regime(row):
+    bid, ask, _, _, _, _, momentum, missing = row["base"]
+    if ask - bid > .03 + 1e-9:
+        return "wide_spread"
+    if missing:
+        return "missing_momentum"
+    return "moving" if abs(momentum) >= .03 - 1e-9 else "quiet"
+
+
+def design_row(row, feature):
+    if feature != "regime_full":
+        return row[feature]
+    # A pooled model plus a regularized increment for moving books. No
+    # test-dependent regime selection or equal weighting among engine inputs.
+    bucket = regime(row)
+    strength = float(bucket == "moving")
+    flags = [float(bucket == key) for key in ("wide_spread", "missing_momentum", "moving")]
+    return [*row["full"], *flags, *(strength * value for value in row["full"])]
+
+
+def risk_set(records, feature):
+    x, y = [], []
+    for row in records:
+        event = row["event"]
+        values = design_row(row, feature)
+        for edge in GRID:
+            if row["seconds"] > edge or (row["seconds"] == edge and event == NO_EVENT):
+                y.append(NO_EVENT)
+            elif event != NO_EVENT:
+                y.append(event)
+            else:
+                break  # A partially unobserved bin has no label.
+            x.append([*values, edge / DEADLINE])
+            if y[-1] != NO_EVENT:
+                break
+    return np.asarray(x), np.asarray(y)
+
+
+def softening(p, temperature):
+    z = np.maximum(p, 1e-8) ** (1 / temperature)
+    return z / z.sum(axis=-1, keepdims=True)
+
+
+def cumulative(p):
+    survive = np.concatenate((np.ones((*p.shape[:-2], 1)), np.cumprod(p[..., :-1, NO_EVENT], axis=-1)), axis=-1)
+    return np.cumsum(survive * p[..., TARGET_HIT], axis=-1)
+
+
+def target_outcome(row, horizon):
+    if row["event"] != NO_EVENT and row["seconds"] <= horizon:
+        return int(row["event"] == TARGET_HIT)
+    return 0 if row["seconds"] >= horizon else None
+
+
+def benchmark(train, calibration, test, feature, kind):
+    if any(len({r["ticker"] for r in group}) < MIN_MARKETS for group in (train, calibration, test)):
+        return None
+    x, y = risk_set(train, feature)
+    cx, cy = risk_set(calibration, feature)
+    if set(y) != {0, 1, 2} or set(cy) != {0, 1, 2}:
+        return None
+    if kind == "time_base":
+        per_bin = {t: (np.bincount(y[x[:, -1] == t], minlength=3) + 1) for t in GRID / DEADLINE}
+        prediction = lambda rows: np.asarray([per_bin[t] / per_bin[t].sum() for t in rows[:, -1]])
+    else:
+        from sklearn.ensemble import HistGradientBoostingClassifier
+        from sklearn.linear_model import LogisticRegression
+        from sklearn.pipeline import make_pipeline
+        from sklearn.preprocessing import StandardScaler
+
+        model = (make_pipeline(StandardScaler(), LogisticRegression(max_iter=500, random_state=9))
+                 if kind == "logistic" else HistGradientBoostingClassifier(max_iter=80, max_leaf_nodes=12,
+                                                                           l2_regularization=2, random_state=9))
+        model.fit(x, y)
+        prediction = model.predict_proba
+    cp = prediction(cx)
+    candidates = (.5, .75, 1., 1.25, 1.5, 2.)
+    temperature = min(candidates, key=lambda t: -np.log(softening(cp, t)[np.arange(len(cy)), cy]).mean())
+    tx = np.asarray([[*values, edge / DEADLINE] for values in (design_row(row, feature) for row in test)
+                     for edge in GRID])
+    start = perf_counter()
+    probabilities = cumulative(softening(prediction(tx), temperature).reshape(len(test), len(GRID), 3))
+    elapsed = perf_counter() - start
+    return probabilities, {"temperature": temperature, "train_risk_bins": len(y), "calibration_risk_bins": len(cy),
+                           "inference_seconds": elapsed, "test_forecasts": len(test)}
+
+
+def evaluate(splits):
+    train, calibration, test = splits
+    methods = [("time_base", "base", "time_base"), ("kalshi_logistic", "base", "logistic"),
+               ("kalshi_boosted", "base", "boosted")]
+    if all(row["full"] is not None for group in splits for row in group):
+        methods += [("multi_engine_logistic", "full", "logistic"), ("multi_engine_boosted", "full", "boosted"),
+                    ("regime_weighted_logistic", "regime_full", "logistic")]
+    outputs, predictions = {}, {}
+    for name, feature, kind in methods:
+        if (result := benchmark(train, calibration, test, feature, kind)) is not None:
+            predictions[name], outputs[name] = result
+    for name, matrix in predictions.items():
+        report = outputs[name]["horizons"] = {}
+        for h in HORIZONS:
+            i = h // STEP - 1
+            rows = [(j, y) for j, row in enumerate(test) if (y := target_outcome(row, h)) is not None]
+            p = [float(matrix[j, i]) for j, _ in rows]
+            y = [label for _, label in rows]
+            paired = {}
+            if "kalshi_logistic" in predictions:
+                for (j, actual), prob in zip(rows, p):
+                    bucket = paired.setdefault(test[j]["ticker"], [0., 0])
+                    base = predictions["kalshi_logistic"][j, i]
+                    bucket[0] += float((prob - actual)**2 - (base - actual)**2)
+                    bucket[1] += 1
+            known_positions = {j for j, _ in rows}
+            known_loss = sum((a - b)**2 for a, b in zip(p, y))
+            unknown = [float(matrix[j, i]) for j in range(len(test)) if j not in known_positions]
+            thresholds = {}
+            for threshold in (.55, .70, .80, .90):
+                calls = [(prob, actual) for prob, actual in zip(p, y) if prob >= threshold]
+                correct = sum(actual for _, actual in calls)
+                thresholds[str(threshold)] = {"correct": correct, "wrong": len(calls) - correct,
+                    "accuracy": correct / len(calls) if calls else None,
+                    "coverage_among_verifiable": len(calls) / len(rows) if rows else None,
+                    "issued_with_censored_result": sum(prob >= threshold for prob in unknown)}
+            groups = {}
+            for (j, actual), probability in zip(rows, p):
+                bucket = groups.setdefault(regime(test[j]), [0., 0])
+                bucket[0] += (probability - actual)**2
+                bucket[1] += 1
+            report[h] = {"regimes": {key: {"verified": count, "brier": loss / count}
+                                      for key, (loss, count) in sorted(groups.items())},
+                         "confidence_thresholds": thresholds, "verified": len(rows), "censored": len(test) - len(rows),
+                         "markets": len({test[j]["ticker"] for j, _ in rows}), "target_events": sum(y),
+                         "brier": known_loss / len(rows) if rows else None,
+                         "all_entry_brier_bounds": [
+                             (known_loss + sum(op(a*a, (1-a)**2) for a in unknown)) / len(test)
+                             for op in (min, max)
+                         ],
+                         "calibration": contract.reliability(p, y),
+                         "brier_delta_vs_kalshi_logistic_ci95_market": cluster_ci(paired)}
+    return {"status": "DEVELOPMENT_ONLY" if outputs else "INSUFFICIENT_MARKETS_OR_EVENT_CLASSES",
+            "split_markets": [len({r["ticker"] for r in group}) for group in splits], "models": outputs}
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--kalshi", nargs="+", required=True)
+    ap.add_argument("--books", nargs="*", default=[])
+    ap.add_argument("--cross", nargs="*", default=[])
+    ap.add_argument("--delay", type=int, choices=DELAYS, required=True)
+    args = ap.parse_args()
+    boundaries = [contract.epoch(t) for t in (
+        contract.TRAIN_START, contract.CALIBRATION_START, contract.TEST_START, contract.TEST_END)]
+    books = contract.load_pre_cutoff(args.books, "books", boundaries[-1]) if args.books else {}
+    cross = contract.load_pre_cutoff(args.cross, "cross", boundaries[-1]) if args.cross else {}
+    splits, totals = [[], [], []], Counter()
+    seen = set()
+    for m in markets(args.kalshi, contract.TRAIN_START, contract.TEST_END):
+        start = opening_time(m)
+        part = next((i for i, (lo, hi) in enumerate(zip(boundaries, boundaries[1:]))
+                     if lo <= start and start + 900 < hi), None)
+        if part is None:
+            continue
+        if m["ticker"] in seen or start in seen:
+            ap.error("duplicate or overlapping market exports")
+        seen.update((m["ticker"], start))
+        records, counts = sample_market(m, args.delay, books, cross)
+        splits[part].extend(records)
+        totals.update(counts)
+    print(json.dumps(dict(evaluate(splits), delay=args.delay, entry_counts=totals,
+                          scope="target success conditional on a one-contract simulated entry"),
+                     allow_nan=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()

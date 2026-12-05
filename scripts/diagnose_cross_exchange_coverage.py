@@ -235,9 +235,18 @@ def _coverage_state(events, start, end):
 
 def _index_export_rows(bundle, windows):
     relevant = defaultdict(list)
+    merged = []
+    for start, end in sorted(windows):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    starts = [start for start, _ in merged]
+    row_count = 0
 
     def in_window(stamp):
-        return any(start < stamp <= end for start, end in windows)
+        index = bisect_right(starts, stamp) - 1
+        return index >= 0 and stamp <= merged[index][1]
 
     with gzip.open(bundle / "books.csv.gz", "rt", newline="") as stream:
         for row in csv.DictReader(stream):
@@ -249,7 +258,8 @@ def _index_export_rows(bundle, windows):
                 continue
             if in_window(stamp):
                 relevant[row["venue"]].append(row)
-                if sum(map(len, relevant.values())) > MAX_BOOK_ROWS:
+                row_count += 1
+                if row_count > MAX_BOOK_ROWS:
                     raise ValueError("decision windows exceed the bounded export-row budget")
     return relevant
 

@@ -158,10 +158,12 @@ for ((i=0;i<18;i++)); do
     if check_scalp "$sha"; then
         [[ $(opening_identity) == "$opening" ]] || exit 6
         report_ok=0
-        report_deadline=$((SECONDS + 360))
+        # first report is due ~240 s (PERF_FIRST_DELAY_S) + first fill; measured 316 s after restart on 2026-12-05
+        # 04:48Z under ~30% steal, so 540 s gives margin without relaxing what the report must contain
+        report_deadline=$((SECONDS + 540))
         while (( SECONDS < report_deadline )); do
             if reporting_ready "$sha"; then report_ok=1; break; fi
-            sleep 5
+            sleep 10
         done
         (( report_ok )) || { echo "SOAK FAILED: first historical performance report not ready" >&2; exit 7; }
         # soak: the service must stay up and never restart for 90 s (2026-12-02 20:46Z: a crash 31 s after start

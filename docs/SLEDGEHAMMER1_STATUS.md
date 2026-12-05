@@ -40,6 +40,16 @@ Production baseline at start (2026-12-02 05:20Z): Smart Scalp 8770 `8a40887`, or
 - Band study (dev bundle, unconditional entries, 0/3/5/10/15 s delays, +1..+12c objectives): EVERY band negative
   (-2 to -6c/trade); 66-70c +12c ~0. Live target-scalper ledger (241 scored, Dec 2 23:21Z - Dec 5 06:50Z):
   71+ = 161 trades -2.65c; 41-50 -7.97c; 51-65 +2.32c (33, noise); 66-70 -6.89c; no 1-40 trades (no table targets).
+- WHY no candidate beats the baseline (dev bundle, 5 s delay): break-even needs the profitable rate 9-15 points
+  above unconditional entry in 21-65c (window-end losers average -25..-36c vs winners +4..+14c), 0-4 points in
+  66-70c. Stops of 10c/20c reshape the distribution but net stays ~ -4..-5c (= spread + fees): contract prices are
+  close to a martingale at 2-5 min, so exits/targets cannot create edge; only predictive information can.
+  Lead-lag entry (10 s Coinbase move, 5 s delay, 20-70c): dev -4.4c, check -2.6c (13) - lead gone by 5 s.
+  Kalshi ask-queue depletion (same ask, size -30..-90% in 10 s; `scripts/research_queue_depletion.py`): dev -4.7..
+  -6.3c, check -4.0c (369, 33 markets); the ask had already stepped up before the 5 s entry in 44%.
+  Conclusion: limitation = absence of exploitable signal in the tested feature families at realistic delay, not
+  calibration or labels; next: features available BEFORE the move (queue depletion on Kalshi itself, Engine C
+  sequences on Dec 5+ data), and entries that do not pay the full spread (a MANUAL resting-bid entry would; owner decision, never automatic).
 - 7e52003 deploy-workflow full suite failed (logs need auth); likeliest cause the loopback RST flake fixed in 0284578.
 - NEXT: CI green on 517e042 -> set S= in /tmp/inst.sh, upload ops/inst_8770.sh, nohup launch; verify_8770.log;
   check ENTRY_PRICE_NOT_SENT / withheld above_70c in /scalp/api/status target_scalper. Engine C/I training after

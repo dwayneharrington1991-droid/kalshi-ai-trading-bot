@@ -940,6 +940,60 @@ def test_incremental_metric_cursors_skip_unrelated_event_tails(tmp_path):
     assert second_prediction > high_water
 
 
+def test_performance_reuses_unchanged_report_and_tracks_final5_updates(tmp_path, monkeypatch):
+    ledger = ss.Ledger(tmp_path / "scalp.sqlite3")
+    calls = 0
+    original = ss.final5_metrics
+
+    def counted_final5_metrics(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(ss, "final5_metrics", counted_final5_metrics)
+    first = ss.performance(ledger)
+    ledger.add(OPEN, "HEARTBEAT", "system")
+    assert ss.performance(ledger) is first
+    assert calls == 1
+
+    with ledger.lock:
+        ledger.db.execute(
+            "INSERT INTO final5(ticker,ts,forecast,detail) VALUES(?,?,?,?)",
+            ("TEST-MARKET", OPEN, "WAIT", "{}"),
+        )
+        ledger.db.commit()
+    ss.performance(ledger)
+    assert calls == 2
+
+    with ledger.lock:
+        ledger.db.execute("UPDATE final5 SET outcome='UP' WHERE ticker='TEST-MARKET'")
+        ledger.db.commit()
+    ss.performance(ledger)
+    assert calls == 3
+
+
+def test_performance_cache_invalidates_for_target_prediction_events(tmp_path):
+    ledger = ss.Ledger(tmp_path / "scalp.sqlite3")
+    first = ss.performance(ledger)
+    ledger.add(
+        OPEN, "TARGET_PREDICTION", "SCALP2P", "A", "UP",
+        label_version=ss.TP_LABEL_VERSION, p={"30": 0.6},
+    )
+    updated = ss.performance(ledger)
+    assert updated is not first
+    assert updated["target_hit_prediction"]["predictions"] == 1
+    assert not updated["books"]
+    ledger.add(
+        OPEN + 1, "TARGET_PREDICTION_OUTCOME", "SCALP2P", "A", "UP",
+        prediction_id=1, label_version=ss.TP_LABEL_VERSION, status="labelled",
+        filled=True, hits={"30": True},
+    )
+    labelled = ss.performance(ledger)
+    assert labelled is not updated
+    assert labelled["target_hit_prediction"]["awaiting_label"] == 0
+    assert labelled["target_hit_prediction"]["horizons"]["30"]["labelled"] == 1
+
+
 def test_slow_worker_publishes_performance_report_completion_time(tmp_path, monkeypatch):
     class StopAfterReport(Exception):
         pass

@@ -1593,8 +1593,15 @@ def performance(ledger):
         new = ledger.db.execute(
             "SELECT id, ts, kind, book, net, detail, ticker, side FROM events WHERE id>? AND kind IN "
             "('PAPER_SIGNAL','PAPER_FILL','PAPER_MISSED','PAPER_EXIT','PAPER_SETTLED','MANUAL_SELL_CONFIRMED',"
-            "'SIGNAL_OUTCOME','DATA_DEFECT') AND id<=? ORDER BY id",
+            "'SIGNAL_OUTCOME','DATA_DEFECT','TARGET_PREDICTION','TARGET_PREDICTION_OUTCOME') AND id<=? ORDER BY id",
             (cache["last_id"], high_water)).fetchall()
+        final5_signature = (
+            *ledger.db.execute("SELECT COUNT(*), COUNT(outcome) FROM final5").fetchone(),
+            ledger.db.execute("SELECT COUNT(*) FROM final5_outcome_conflicts").fetchone()[0],
+        )
+        if not new and cache.get("report") is not None and cache.get("final5_signature") == final5_signature:
+            cache["last_id"] = max(cache["last_id"], high_water)
+            return cache["report"]
         f5 = ledger.db.execute("SELECT ticker, ts, forecast, outcome, p_up_kalshi, p_up_fair, up_bid, up_ask, "
                                "detail FROM final5").fetchall()
         conflicts = {ticker for (ticker,) in ledger.db.execute("SELECT ticker FROM final5_outcome_conflicts")}
@@ -1604,6 +1611,8 @@ def performance(ledger):
         d = json.loads(detail or "{}")
         if kind == "DATA_DEFECT":
             cache["excluded"] |= {(b, ticker) for b in d.get("books", [])}
+        elif kind in ("TARGET_PREDICTION", "TARGET_PREDICTION_OUTCOME"):
+            pass
         else:
             if kind == "PAPER_FILL":
                 cache["fills"][i] = (side, d)
@@ -1710,12 +1719,15 @@ def performance(ledger):
     theoretical = {name: {key: result.get(key, 0) for key in
                           ("signals", "spike_scored", "spikes", "spike_unscored")}
                    for name, result in out.items() if name != "manual"}
-    return {"books": out, "final5": out_f5, "overall_rule_books": overall,
-            "target_hit_prediction": tp_metrics(ledger),
-            "scoreboards": {"theoretical_spikes": theoretical,
-                            "paper": {name: result for name, result in out.items() if name != "manual"},
-                            "manual_confirmed": out.get("manual")},
-            "excluded_for_data_defects": sorted(f"{b} {t}" for b, t in excluded)}
+    report = {"books": out, "final5": out_f5, "overall_rule_books": overall,
+              "target_hit_prediction": tp_metrics(ledger),
+              "scoreboards": {"theoretical_spikes": theoretical,
+                              "paper": {name: result for name, result in out.items() if name != "manual"},
+                              "manual_confirmed": out.get("manual")},
+              "excluded_for_data_defects": sorted(f"{b} {t}" for b, t in excluded)}
+    cache["report"] = report
+    cache["final5_signature"] = final5_signature
+    return report
 
 
 def kalshi_mom120(engine, ts):

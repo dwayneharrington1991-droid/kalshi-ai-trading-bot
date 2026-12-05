@@ -50,6 +50,10 @@ def forecast_snapshot(market, times, decision, side, delay, books, cross, target
         return result
     context = hazard.decision_input(market, rows, times, decision, index, side, bid, ask,
                                     books, cross, delay, opened)
+    if context["full"] is None and bid_models:
+        decision_values = contract.feature_map(market, rows, times, books, cross, decision, side, hazard.DEADLINE,
+                                               delay, base={})
+        context["full"] = context["base"] + contract.vector(decision_values)
     if required_features:
         flags = context["full"][len(context["base"]) + len(contract.INPUTS):] if context["full"] is not None else None
         missing = [name for name in required_features if flags is None or flags[contract.INPUTS.index(name)]]

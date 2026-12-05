@@ -42,6 +42,7 @@ HORIZONS = (30, 60, 90, 120, 180, 240, 300)
 DELAYS = (5, 10)
 TARGETS = (0.01, 0.03, 0.05)
 QUANTILES = (0.1, 0.5, 0.9)
+ANCHORED_QUANTILES = QUANTILES
 STEP_S = 30
 MAX_MISSING_EXIT_LOSS = "full_loss"
 
@@ -304,6 +305,55 @@ def pinball(y, prediction, q):
     return np.maximum(q * residual, (q - 1) * residual)
 
 
+def bid_bucket(values):
+    bid, ask = (values[INPUTS.index(k)] for k in ("decision_bid", "decision_ask"))
+    return f"{min(4, int(bid * 5))}|{int(ask - bid > .03 + 1e-9)}"
+
+
+def fit_bid_change_table(train, *, stratified):
+    """Fit empirical bid-change quantiles around a fresh decision bid."""
+    bid_index = INPUTS.index("decision_bid")
+
+    changes = defaultdict(list)
+    all_changes = []
+    for row in train:
+        delta = row["future_bid"] - row["x"][bid_index]
+        all_changes.append(delta)
+        if stratified:
+            changes[bid_bucket(row["x"])].append((row["ticker"], delta))
+    fallback = np.quantile(all_changes, ANCHORED_QUANTILES)
+    tables = {k: np.quantile([x[1] for x in vals], ANCHORED_QUANTILES) for k, vals in changes.items()
+              if len(vals) >= 30 and len({x[0] for x in vals}) >= 10}
+    return fallback, tables
+
+
+def anchored_bid_forecast(train, test, *, stratified):
+    fallback, tables = fit_bid_change_table(train, stratified=stratified)
+    bid_index = INPUTS.index("decision_bid")
+    return np.asarray([np.clip(row["x"][bid_index] + tables.get(bid_bucket(row["x"]), fallback), 0., 1.) for row in test])
+
+
+def anchored_bid_report(train, test):
+    actual = np.asarray([r["future_bid"] for r in test])
+    naive = np.asarray([r["x"][INPUTS.index("decision_bid")] for r in test])
+    report = {}
+    for strategy, stratified in (("pooled_bid_change", False), ("price_spread_bid_change", True)):
+        p = anchored_bid_forecast(train, test, stratified=stratified)
+        error, baseline_error = np.abs(actual - p[:, 1]), np.abs(actual - naive)
+        paired = defaultdict(lambda: [0., 0])
+        for row, diff in zip(test, error - baseline_error):
+            totals = paired[row["ticker"]]
+            totals[0] += float(diff)
+            totals[1] += 1
+        report[strategy] = {"median_mae": float(error.mean()), "persistence_mae": float(baseline_error.mean()),
+                            "mae_delta_vs_persistence_ci95_markets": rx.cluster_ci(paired),
+                            "market_count": len(paired), "verified": len(actual),
+                            "central_80_interval_coverage": float(np.mean((p[:, 0] <= actual) & (actual <= p[:, 2]))),
+                            "pinball": {str(q): float(pinball(actual, p[:, i], q).mean())
+                                        for i, q in enumerate(ANCHORED_QUANTILES)}}
+    return report
+
+
 def reliability(probabilities, outcomes, bins=10):
     rows = []
     for index in range(bins):
@@ -495,6 +545,7 @@ def evaluate(records, train_end=epoch(CALIBRATION_START), calibration_end=epoch(
                     naive = np.asarray([r["x"][INPUTS.index("decision_bid")] for r in te_valid])
                     summary["regression"][target_name]["persistence_median_mae"] = round(
                         float(np.abs(yte - naive).mean()), 6)
+                    summary["regression"][target_name]["anchored_candidates"] = anchored_bid_report(tr_valid, te_valid)
 
             entry_medians = summary["regression"]["entry_ask"].pop("_median_by_key", {})
             exit_medians = summary["regression"]["future_executable_bid"].pop("_median_by_key", {})

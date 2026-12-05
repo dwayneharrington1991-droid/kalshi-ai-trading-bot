@@ -2,8 +2,12 @@
 import argparse
 from bisect import bisect_right
 from collections import defaultdict
+import csv
+import gzip
 import hashlib
+from itertools import product
 import json
+import math
 from pathlib import Path
 
 import numpy as np
@@ -21,11 +25,70 @@ from verify_sledgehammer_development import audit
 HORIZONS = (30, 60, 120, 180, 300)
 DELAYS = hazard.DELAYS
 THRESHOLDS = (.70, .85, .97)
+EXIT_POLICIES = ("target_table", "target_with_deterioration")
+BANDS = ("20-40", "41-50", "51-65", "66-70")
 FEATURES = {
     "price": ("ask", "spread", "fraction_left", "is_up"),
     "transitions": ("ask", "spread", "fraction_left", "is_up", "strike_distance_bps", "book_imbalance",
                     "bid_acceleration", "spread_change", "imbalance_change", "failed_breakout", "volatility_ratio"),
 }
+FLOW_FEATURES = ("coinbase_pressure_acceleration", "kraken_pressure_acceleration", "pressure_disagreement",
+                 "price_move_disagreement", "flow_bid_divergence")
+
+
+class FlowHistory:
+    """Public one-second flow observations indexed by receipt time."""
+
+    def __init__(self, records):
+        self.rows = sorted(records)
+        self.times = [r[0] for r in self.rows]
+        if any(a == b for a, b in zip(self.times, self.times[1:])):
+            raise ValueError("duplicate public flow receipt timestamp")
+
+    def pressure(self, start, end):
+        first, last = bisect_right(self.times, start), bisect_right(self.times, end)
+        section = self.rows[first:last]
+        if (not section or section[0][0] - start > 1.5 or end - section[-1][0] > 1.5
+                or any(b[0] - a[0] > 1.5 for a, b in zip(section, section[1:]))):
+            return None
+        buy, sell = (sum(r[i] for r in section) for i in (2, 3))
+        if buy + sell <= 0:
+            return None
+        return (buy - sell) / (buy + sell), section[-1][1]
+
+
+def load_verified_flow(path):
+    venues = {"coinbase": [], "kraken": []}
+    with gzip.open(path, "rt", newline="") as stream:
+        for row in csv.DictReader(stream):
+            spot = row.get("venue")
+            if spot not in venues or row.get("status") != "LIVE":
+                continue
+            try:
+                t, mid, buy, sell, coverage = (float(row[k]) for k in ("ts", "mid", "buy_1s", "sell_1s", "trade_cov_s"))
+            except (KeyError, TypeError, ValueError):
+                continue
+            if all(math.isfinite(x) for x in (t, mid, buy, sell, coverage)) and min(buy, sell) >= 0 and mid > 0 and coverage == 1:
+                venues[spot].append((t, mid, buy, sell))
+    return {k: FlowHistory(rows) for k, rows in venues.items()}
+
+
+def flow_features(flow, at, side, bid_change):
+    if not flow or bid_change is None:
+        return {}
+    windows = []
+    for name in ("coinbase", "kraken"):
+        series = flow[name]
+        earlier, recent = series.pressure(at - 30, at - 10), series.pressure(at - 10, at)
+        if earlier is None or recent is None:
+            return {}
+        windows.append((earlier, recent))
+    (cb_old, cb_now), (kr_old, kr_now) = windows
+    sign = 1 if side == "UP" else -1
+    average_pressure = (cb_now[0] + kr_now[0]) / 2 * sign
+    return dict(zip(FLOW_FEATURES, (sign * (cb_now[0] - cb_old[0]), sign * (kr_now[0] - kr_old[0]),
+                sign * (cb_now[0] - kr_now[0]), sign * 10_000 * (cb_now[1] / cb_old[1] - kr_now[1] / kr_old[1]),
+                average_pressure * max(-1., min(1., -20 * bid_change)))))
 
 
 def entry_band(ask):
@@ -51,7 +114,7 @@ def asof_quote(rows, times, side, t):
     return bid, ask, depth, row
 
 
-def decision_features(rows, times, side, decision, current):
+def decision_features(rows, times, side, decision, current, *, flow=None, opened=0.):
     bid, ask, depth, row = current
     ref_age = sc.num(row.get("ref_age"), 0, 5)
     ref, strike = (sc.num(row.get(k), 1) for k in ("ref", "strike"))
@@ -65,6 +128,7 @@ def decision_features(rows, times, side, decision, current):
     if history[0] is not None:
         last_bid, last_ask, last_depth, _ = history[0]
         result.update(spread_change=(ask - bid) - (last_ask - last_bid), imbalance_change=depth - last_depth)
+        result.update(flow_features(flow, opened + decision, side, bid - last_bid))
         if history[1] is not None:
             result["bid_acceleration"] = (bid - last_bid) - (last_bid - history[1][0])
     if all(quote is not None for quote in history):
@@ -75,7 +139,7 @@ def decision_features(rows, times, side, decision, current):
     return result
 
 
-def opportunities(market, delay):
+def opportunities(market, delay, flow=None, *, only_band=None):
     rows = market["rows"]
     times = [sc.num(row.get("t"), 0, 900) for row in rows]
     if None in times or any(a >= b for a, b in zip(times, times[1:])):
@@ -83,20 +147,21 @@ def opportunities(market, delay):
     multiplier = sc.num(market.get("fee_multiplier"), 0, 10)
     if multiplier is None:
         raise ValueError("unverified fee multiplier")
+    opened = contract.epoch(market["opens_at"])
     # Reserve the complete longest horizon and exit reaction across both sides.
     # No future fill, winner or price change can pick the contract at a decision.
     for decision in (90, 450):
         quotes = [(side, q) for side in sc.SIDES if (q := asof_quote(rows, times, side, decision)) is not None
-                  and entry_band(q[1]) is not None]
+                  and (band := entry_band(q[1])) is not None and only_band in (None, band)]
         if not quotes:
             continue
         side, quote = min(quotes, key=lambda pair: (pair[1][1] > PREFERRED_MAX_ASK,
                                                    pair[1][1] - pair[1][0], pair[1][1], pair[0]))
         ask = quote[1]
-        features = decision_features(rows, times, side, decision, quote)
+        features = decision_features(rows, times, side, decision, quote, flow=flow, opened=opened)
         earliest = decision + delay
         entry = first_order_quote(rows, times, side, earliest, earliest + ARRIVAL_WINDOW, entry=True)
-        yield dict(ticker=market["ticker"], opened=contract.epoch(market["opens_at"]),
+        yield dict(ticker=market["ticker"], opened=opened,
                    decision=decision, side=side, ask=ask,
                    band=entry_band(ask), features=features), rows, times, multiplier, entry
 
@@ -179,7 +244,7 @@ def economics(records, eligible):
             "max_drawdown_lower_path": drawdown, "median_seconds_given_hit": float(np.median(times)) if times else None}
 
 
-def reports(splits):
+def reports(splits, *, include_flow=False, verified_flow=False):
     train, cal, test = splits
     if not train or not cal or not test:
         return {"status": "INSUFFICIENT_COHORT", "split_rows": [len(group) for group in splits]}
@@ -190,11 +255,14 @@ def reports(splits):
             rates[row["band"]][1] += 1
     base = [rates[r["band"]][0] / rates[r["band"]][1] for r in test]
     forecasts = {"band_base_rate": (None, base)}
-    for name, fields in FEATURES.items():
+    families = dict(FEATURES)
+    if verified_flow:
+        families["verified_flow"] = (*FEATURES["transitions"], *FLOW_FEATURES)
+    for name, fields in families.items():
         if (predictions := train_predict(train, cal, test, fields)) is not None:
             forecasts[name] = predictions
     result = {}
-    for band in ("20-40", "41-50", "51-65", "66-70"):
+    for band in BANDS:
         later = [(i, row) for i, row in enumerate(test) if row["band"] == band]
         seen = [(i, row["net"] > 0) for i, row in later if row["net"] is not None]
         out = {"unconditional": economics([row for _, row in later], len(later)), "candidates": {}}
@@ -220,42 +288,62 @@ def reports(splits):
                                                         "calibration": stats, "later": economics(selected, len(later))}
             out["candidates"][name] = model
         result[band] = out
-    return {"status": "DEVELOPMENT_ONLY", "split_rows": [len(group) for group in splits], "bands": result}
+    output = {"status": "DEVELOPMENT_ONLY", "split_rows": [len(group) for group in splits], "bands": result}
+    if include_flow:
+        covered = [[r for r in group if all(k in r["features"] for k in FLOW_FEATURES)] for group in splits]
+        output["flow_matched_subset"] = reports(covered, verified_flow=True)
+    return output
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bundle", type=Path)
     parser.add_argument("--manifest-sha256", required=True)
-    parser.add_argument("--delay", choices=DELAYS, type=int, required=True)
-    parser.add_argument("--horizon", choices=HORIZONS, type=int, required=True)
-    parser.add_argument("--objective", choices=OBJECTIVES, type=int, required=True)
-    parser.add_argument("--exit-policy", choices=("target_table", "target_with_deterioration"), required=True)
+    parser.add_argument("--grid", action="store_true")
+    parser.add_argument("--delay", choices=DELAYS, type=int)
+    parser.add_argument("--horizon", choices=HORIZONS, type=int)
+    parser.add_argument("--objective", choices=OBJECTIVES, type=int)
+    parser.add_argument("--exit-policy", choices=EXIT_POLICIES)
+    parser.add_argument("--entry-band", choices=BANDS,
+                        help="separate counterfactual for one band; never combine positions across band runs")
     args = parser.parse_args()
+    selected = (args.delay, args.horizon, args.objective, args.exit_policy)
+    if (args.grid and any(value is not None for value in selected)) or (not args.grid and None in selected):
+        parser.error("use --grid or specify all four single-cell arguments")
+    cases = list(product(DELAYS, HORIZONS, OBJECTIVES, EXIT_POLICIES)) if args.grid else [selected]
+    by_delay = {d: [case for case in cases if case[0] == d] for d in {case[0] for case in cases}}
     try:
         sha = hashlib.sha256((args.bundle / "manifest.json").read_bytes()).hexdigest()
         if sha != args.manifest_sha256:
             raise ValueError("manifest digest differs from the private handoff")
-        audit(args.bundle)
+        intake = audit(args.bundle)
+        flow = load_verified_flow(args.bundle / "books.csv.gz") if "books.csv.gz" in intake["files_verified"] else None
         cut = [contract.epoch(t) for t in (contract.TRAIN_START, contract.CALIBRATION_START,
                                            contract.TEST_START, contract.TEST_END)]
-        groups = [[], [], []]
+        groups = {case: [[], [], []] for case in cases}
         for market in markets([args.bundle / "kalshi.jsonl.gz"], contract.TRAIN_START, contract.TEST_END):
             opened = contract.epoch(market["opens_at"])
             slot = next((i for i, (a, b) in enumerate(zip(cut, cut[1:])) if a <= opened and opened + 900 < b), None)
             if slot is None:
                 continue
-            for context, rows, times, fees, fill in opportunities(market, args.delay):
-                result = replay(context, rows, times, fees, fill, args.horizon, args.objective, args.delay, args.exit_policy)
-                if result is not None:
-                    groups[slot].append(result)
-        for group in groups:
-            group.sort(key=lambda r: (r["opened"], r["decision"]))
-        report = reports(groups)
+            for delay, variants in by_delay.items():
+                for context, rows, times, fees, fill in opportunities(market, delay, flow, only_band=args.entry_band):
+                    for case in variants:
+                        _, horizon, objective, policy = case
+                        result = replay(context, rows, times, fees, fill, horizon, objective, delay, policy)
+                        if result is not None:
+                            groups[case][slot].append(result)
+        output = []
+        for (delay, horizon, objective, policy), splits in groups.items():
+            for group in splits:
+                group.sort(key=lambda r: (r["opened"], r["decision"]))
+            output.append({"delay": delay, "horizon": horizon, "objective": objective, "exit_policy": policy,
+                           **reports(splits, include_flow=flow is not None)})
     except (KeyError, TypeError, ValueError, OSError) as exc:
         parser.error(str(exc))
-    print(json.dumps({"manifest_sha256": sha, "delay": args.delay, "horizon": args.horizon,
-                      "objective": args.objective, "exit_policy": args.exit_policy, **report}, allow_nan=False, indent=2))
+    report = {"cells": output} if args.grid else output[0]
+    print(json.dumps({"manifest_sha256": sha, "entry_band_counterfactual": args.entry_band, **report},
+                     allow_nan=False, indent=2))
 
 
 if __name__ == "__main__":

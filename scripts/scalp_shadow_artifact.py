@@ -61,6 +61,15 @@ def target_predictor(entry):
 
 
 def bid_predictor(entry):
+    if entry.get("kind") == "anchored_change":
+        fallback = sc.num(entry["fallback"], -1, 1)
+        buckets = {k: sc.num(v, -1, 1) for k, v in entry["buckets"].items()}
+        allowed = {f"{i}|{j}" for i in range(5) for j in (0, 1)}
+        if fallback is None or buckets.keys() - allowed or None in buckets.values():
+            raise ValueError("invalid anchored bid table")
+        bid_index = contract.INPUTS.index("decision_bid")
+        return lambda values: np.asarray([np.clip(row[bid_index] + buckets.get(contract.bid_bucket(row), fallback),
+                                                 0., 1.) for row in values])
     weights, offset = affine(entry, 2 * len(contract.INPUTS))
     return lambda values: values @ weights + offset
 

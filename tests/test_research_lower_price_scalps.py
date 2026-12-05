@@ -40,6 +40,14 @@ def test_target_touch_can_lose_money_when_exit_liquidity_deteriorates():
     assert study.economics([result, unknown], 2)["profitable_fraction_bounds"] == [0., .5]
 
 
+def test_band_counterfactual_selects_before_fill_and_never_reserves_two_sides():
+    rows = [quote(90, .34, .35, down=.65), quote(95, .35, .36, down=.64)]
+    (base, *_), = study.opportunities(market(rows), 5)
+    (other, *rest), = study.opportunities(market(rows), 5, only_band="51-65")
+    assert base["side"] == "UP"
+    assert other["side"] == "DOWN" and other["ask"] == .65 and rest[-1] == (95, .64)
+
+
 def test_future_outcomes_cannot_pass_earlier_profit_gate(monkeypatch):
     def rows(tag, profit):
         return [{"ticker": f"{tag}{i}", "band": "20-40", "entry": "FILLED", "net": profit,
@@ -59,3 +67,15 @@ def test_transition_inputs_ignore_future_and_stale_historical_quotes():
     assert ctx["features"]["ask"] == .30
     assert "failed_breakout" not in ctx["features"] and "volatility_ratio" not in ctx["features"]
     assert ctx["features"]["bid_acceleration"] == 0
+
+
+def test_pressure_requires_both_complete_receipt_windows_and_ignores_future():
+    quotes = [(t, 100 + t / 100, 1 if t <= 20 else 3, 1) for t in range(1, 31)]
+    cb = study.FlowHistory([*quotes, (31, 10_000, 1000, 0)])
+    kr = study.FlowHistory(quotes)
+    result = study.flow_features({"coinbase": cb, "kraken": kr}, 30, "UP", -.01)
+    assert result["coinbase_pressure_acceleration"] == pytest.approx(.5)
+    assert result["price_move_disagreement"] == 0
+    assert result["flow_bid_divergence"] == pytest.approx(.1)
+    gap = study.FlowHistory([q for q in quotes if q[0] != 25])
+    assert study.flow_features({"coinbase": cb, "kraken": gap}, 30, "UP", -.01) == {}

@@ -1910,6 +1910,8 @@ def final5_metrics(rows, *, conflicts=(), official=None):
 def write_entry_quote(ts, market, row, fresh, path=None):
     """Latest executable asks for the sender's BUY re-validation immediately before Telegram delivery (70% max)."""
     q = {"ticker": market["ticker"] if market else None, "written_at": ts, "fresh": bool(fresh and row is not None)}
+    qt = row.get("quote_t") if row is not None else None
+    q["quote_received_at"] = market["opens"] + qt if market and isinstance(qt, (int, float)) else None   # exchange time
     for side, (ak, asz, _, _) in sc.SIDES.items():
         q[side] = {"ask": row.get(ak), "size": row.get(asz)} if row is not None else {}
     path = Path(path or notify.ENTRY_QUOTE_FILE)

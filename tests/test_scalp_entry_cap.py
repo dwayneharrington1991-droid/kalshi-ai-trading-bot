@@ -18,8 +18,8 @@ MKT = {"ticker": "KXBTC15M-T", "opens": OPEN, "closes": OPEN + 900}
 MODEL = {"left_bands": [[315, 900]], "table": {f"{b:02d}|0": {"offset_c": 6 if b == 65 else 20} for b in range(0, 100, 5)}}
 
 
-def row(ua, da, size=10):
-    return {"ua": ua, "uas": size, "ub": ua - .02, "ubs": size, "da": da, "das": size, "db": da - .02, "dbs": size}
+def row(ua, da, size=10, quote_t=None):
+    return {"quote_t": quote_t, "ua": ua, "uas": size, "ub": ua - .02, "ubs": size, "da": da, "das": size, "db": da - .02, "dbs": size}
 
 
 def make(tmp_path):
@@ -79,21 +79,21 @@ def _cfg():
 def test_sender_revalidates_fresh_executable_ask_immediately_before_delivery(tmp_path):
     qf = tmp_path / "q.json"
     now = OPEN + 400
-    check = lambda tk, side, t: sn.entry_quote_check(tk, side, t, path=qf)   # noqa: E731
+    check = lambda tk, side, t, **kw: sn.entry_quote_check(tk, side, t, path=qf, **kw)   # noqa: E731
     out = []
     send = lambda cred, text, **kw: out.append(text) or "1"             # noqa: E731
     ob = sn.Outbox(tmp_path / "n.sqlite3")
     # price moved to 72c after the BUY was queued at 64c -> withheld
-    ss.write_entry_quote(now, MKT, row(ua=.72, da=.30), True, path=qf)
+    ss.write_entry_quote(now, MKT, row(ua=.72, da=.30, quote_t=399.5), True, path=qf)
     _queue_buy(ob, 0.64, now)
     assert sn.sender_pass(ob, _cfg(), {"x": 1}, now + .3, send=send, clock=lambda: now + .3,
                           entry_check=check)[0][1] == "ENTRY_PRICE_NOT_SENT" and out == []
     # stale quote file -> withheld; fresh 66c -> sent
-    ss.write_entry_quote(now - 10, MKT, row(ua=.60, da=.30), True, path=qf)
+    ss.write_entry_quote(now - 10, MKT, row(ua=.60, da=.30, quote_t=389.5), True, path=qf)
     _queue_buy(ob, 0.60, now)
     assert sn.sender_pass(ob, _cfg(), {"x": 1}, now, send=send, clock=lambda: now,
                           entry_check=check)[0][1] == "ENTRY_PRICE_NOT_SENT"
-    ss.write_entry_quote(now, MKT, row(ua=.66, da=.30), True, path=qf)
+    ss.write_entry_quote(now, MKT, row(ua=.66, da=.30, quote_t=399.5), True, path=qf)
     _queue_buy(ob, 0.65, now)
     assert sn.sender_pass(ob, _cfg(), {"x": 1}, now, send=send, clock=lambda: now,
                           entry_check=check)[0][1] == "SENT" and len(out) == 1
@@ -103,3 +103,26 @@ def test_entry_quote_check_fails_closed():
     now = OPEN
     assert sn.entry_quote_check(MKT["ticker"], "UP", now, path=Path("/nonexistent/q.json"))[0] is False
     assert sn.entry_quote_check(MKT["ticker"], None, now)[0] is False
+
+
+def test_rewritten_quote_file_cannot_make_a_stale_exchange_quote_fresh(tmp_path):
+    qf, now = tmp_path / "q.json", OPEN + 400
+    # file written NOW (fresh flag set) but the exchange quote itself is 25 s old -> withheld
+    ss.write_entry_quote(now, MKT, row(ua=.60, da=.40, quote_t=375.0), True, path=qf)
+    ok, why = sn.entry_quote_check(MKT["ticker"], "UP", now, path=qf)
+    assert ok is False and "exchange quote stale" in why
+    ss.write_entry_quote(now, MKT, row(ua=.60, da=.40, quote_t=None), True, path=qf)
+    assert sn.entry_quote_check(MKT["ticker"], "UP", now, path=qf)[0] is False
+    ss.write_entry_quote(now, MKT, row(ua=.60, da=.40, quote_t=398.0), True, path=qf)
+    assert sn.entry_quote_check(MKT["ticker"], "UP", now, path=qf) == (True, None)
+
+
+def test_buy_withheld_when_entry_moved_above_advert_or_target_no_longer_clears_fees(tmp_path):
+    qf, now = tmp_path / "q.json", OPEN + 400
+    ss.write_entry_quote(now, MKT, row(ua=.63, da=.40, quote_t=399.0), True, path=qf)
+    chk = lambda text: sn.entry_quote_check(MKT["ticker"], "UP", now, path=qf, text=text)   # noqa: E731
+    assert chk(sn.pred_buy("UP", now, .60, .85))[0] is False          # 63c now vs advertised 60c
+    assert chk(sn.pred_buy("UP", now, .62, .85)) == (True, None)      # within 1c display rounding
+    assert chk(sn.pred_buy("UP", now, .63, .65))[0] is False          # 2c gross minus fees < 1c net
+    assert chk("BUY SIGNAL\ngarbled")[0] is False
+    # SELL / FINAL5 / FIRST6 are never price-checked: only PRED_BUY reaches entry_check

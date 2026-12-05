@@ -15,6 +15,7 @@ the opening alerts use (mode 0600) and are never logged or written anywhere.
 """
 import argparse
 import json
+import math
 import os
 import re
 import sqlite3
@@ -565,9 +566,32 @@ def buy_side(text):
     return "UP" if line.startswith("🟢 BUY UP") else "DOWN" if line.startswith("🔴 BUY DOWN") else None
 
 
-def entry_quote_check(ticker, side, now, path=None):
+ENTRY_EXCHANGE_MAX_AGE_S = 10.0     # = research_scalp.MAX_QUOTE_AGE_S: the exchange quote itself, not the file write
+ENTRY_MOVE_TOLERANCE = 0.01        # advertised whole-percent price vs current ask (display rounding)
+ENTRY_MIN_TARGET_NET = 0.01
+
+
+def _taker_fee(price):
+    """Kalshi quadratic taker fee per contract rounded up to the cent (research_scalp.fee, multiplier 1)."""
+    return math.ceil(round(7 * price * (1 - price), 9)) / 100
+
+
+def _advertised(text):
+    """(buy, sell target) probabilities parsed from a BUY SIGNAL's lines 2 and 3, or (None, None)."""
+    lines = (text or "").splitlines()
+    try:
+        buy = float(lines[1].split(" @ ")[1].rstrip("%")) / 100
+        sell = float(lines[2].split(" @ ")[1].split("%")[0]) / 100
+        return buy, sell
+    except (IndexError, ValueError):
+        return None, None
+
+
+def entry_quote_check(ticker, side, now, path=None, text=None):
     """(True, None) only if the engine's latest FRESH executable ask for this contract side is <= the 70% hard
-    maximum with size >= 1, for the same market. Anything unknown -> (False, reason): the BUY is withheld."""
+    maximum with size >= 1, for the same market, and the EXCHANGE quote (not just the file write) is recent. With the
+    BUY text: the ask has not risen above the advertised entry and the advertised SELL target still clears fees.
+    Anything unknown -> (False, reason): the BUY is withheld."""
     try:
         q = json.loads(Path(path or ENTRY_QUOTE_FILE).read_text())
     except (OSError, ValueError):
@@ -577,12 +601,23 @@ def entry_quote_check(ticker, side, now, path=None):
     written = q.get("written_at")
     if not isinstance(written, (int, float)) or not -1.0 <= now - written <= ENTRY_QUOTE_MAX_AGE_S or not q.get("fresh"):
         return False, "executable quote not fresh at delivery"
+    received = q.get("quote_received_at")
+    if not isinstance(received, (int, float)) or not -1.0 <= now - received <= ENTRY_EXCHANGE_MAX_AGE_S:
+        return False, "exchange quote stale at delivery"
     s = q.get(side) or {}
     ask, size = s.get("ask"), s.get("size")
     if not isinstance(ask, (int, float)) or not 0 < ask < 1 or not isinstance(size, (int, float)) or size < 1:
         return False, "no executable ask with size at delivery"
     if ask > telegram_policy.SCALP_MAX_BUY + 1e-9:
         return False, f"executable ask {ask:.2f} above the {telegram_policy.SCALP_MAX_BUY:.0%} hard maximum at delivery"
+    if text is not None:
+        buy, sell = _advertised(text)
+        if buy is None:
+            return False, "advertised entry unreadable at delivery"
+        if ask > buy + ENTRY_MOVE_TOLERANCE + 1e-9:
+            return False, f"executable ask {ask:.2f} above the advertised entry {buy:.2f} at delivery"
+        if not 0 < sell < 1 or sell - ask - _taker_fee(sell) - _taker_fee(ask) < ENTRY_MIN_TARGET_NET - 1e-9:
+            return False, "advertised SELL target no longer clears fees at delivery"
     return True, None
 
 
@@ -602,17 +637,19 @@ def sender_pass(ob, cfg, cred, now, send=telegram_send, *, clock=None, entry_che
         low = dict(ob.db.execute("SELECT ticker, COUNT(*) FROM notices WHERE status='SENT' AND priority<=? AND "
                                  "created_at>=? GROUP BY ticker", (P_BUY, now - 1800)).fetchall())
         verdict, reason = decide(n, now, cfg, sent_recent, low)
+        if verdict in ("SEND", "DEFER", "RATE_LIMITED_NOT_SENT"):
+            # Copilot 1ad9483: a policy-violating notice is blocked at once, never parked behind a quiet-window DEFER
+            allowed, why = telegram_policy.check(kind, text)
+            if not allowed:
+                ob.db.execute("UPDATE notices SET status='POLICY_BLOCKED', error=? WHERE id=? AND status='QUEUED'",
+                              (why, id_))
+                done.append((id_, "POLICY_BLOCKED"))
+                continue
         if verdict == "DEFER":
             continue
         if verdict != "SEND":
             ob.db.execute("UPDATE notices SET status=?, error=? WHERE id=? AND status='QUEUED'", (verdict, reason, id_))
             done.append((id_, verdict))
-            continue
-        allowed, why = telegram_policy.check(kind, text)
-        if not allowed:
-            ob.db.execute("UPDATE notices SET status='POLICY_BLOCKED', error=? WHERE id=? AND status='QUEUED'",
-                          (why, id_))
-            done.append((id_, "POLICY_BLOCKED"))
             continue
         if cred is None:
             ob.db.execute("UPDATE notices SET status='NO_CREDENTIALS', error='private credentials file unusable' "
@@ -633,7 +670,7 @@ def sender_pass(ob, cfg, cred, now, send=telegram_send, *, clock=None, entry_che
                 continue
         if kind == PRED_BUY and entry_check is not None:
             try:
-                ok_px, why_px = entry_check(ticker, buy_side(text), clock() if clock is not None else now)
+                ok_px, why_px = entry_check(ticker, buy_side(text), clock() if clock is not None else now, text=text)
             except Exception:  # noqa: BLE001 - unknown price at delivery -> withhold the BUY
                 ok_px, why_px = False, "entry price check failed"
             if not ok_px:

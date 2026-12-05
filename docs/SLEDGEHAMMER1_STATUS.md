@@ -32,6 +32,25 @@ file used all of Dec 2 (overlap with XEX-TOX) and are superseded by the re-run w
 - Dashboard: collapsed SLEDGEHAMMER 1 RESEARCH section (MASTER + A-K, research scoreboard). API 0.18 s.
 - Shadow scanners feeding TESTING BUY are NOT profitable so far (pressure 120 scored, 44% profitable, -$7.17).
 
+## RESUME HERE (checkpoint 2026-12-03 20:35Z)
+Production (Oracle, systemd, independent of any desktop): 8770 `f15ea16` (policy gate, PRED_* kinds, target scalper,
+FINAL 5 MIN owner format); 8768 alert service files from `f15ea16` (legacy opening/minute-6 texts suppressed, FIRST 6
+MIN three-line notice); collector level capture `d1a07de`; kalshi-xvenue; derivatives. telegram.json kinds: account/
+safety + PRED_FINAL5/PRED_BUY/PRED_SELL (FINAL5, RESEARCH_FORECAST, TESTING_* removed => rollback-proof).
+Pinned research-stream disclosure in Telegram (message 3684).
+Hourly server checkpoint: cron :09 -> ~/dual-ai-alerts/ops/checkpoints.jsonl (append-only).
+Overnight (21 h unattended): all services up, 0 restarts; Telegram every hour (BUY/SELL/FINAL5 + FIRST 6 MIN).
+LIVE independent scalps (target scalper): 101 trades, 54% target hit, 61% profitable, -$7.14 (-7.1c/trade) -> NOT
+profitable; consistent with held-out independent-trade test (-12.6c, n=15). Multi-engine gates gave no improvement.
+Server load: 1 core saturated (load ~7, swap ~700 MB) since ~06Z; 8768 engine missed openings 08:00-09:45Z (cause
+inside 8768, not investigated yet; no broad journal scans). Do NOT run test suites on Oracle (use CI).
+DONE 2026-12-03 21:22Z: 8770 `5dd31fa` (one open scalp per market; soak tolerant of the saturated core) and 8768
+alert files `3b169d2` (FIRST 6 MIN claim status). Verified live: BUY/SELL same side, TARGET REACHED x2, FINAL 5 MIN,
+FIRST 6 MIN SENT; 0 restarts. Two earlier attempts were safely rolled back by the soak (no code change applied).
+NEXT RESEARCH: scalp decision layer still unproven — try (1) exit-rule research (earlier time exits / stop on bid
+deterioration) on independent trades, (2) entries conditioned on master recorder agreement once >= 2 days of rows,
+(3) Engine C training on level history (>= 2026-12-05), (4) Engine F with >= 5 days of derivatives.
+
 ## 2026-12-02 21:11Z — 8770 `b291267` installed (fix + owner formats), 90 s installer soak + 90 s watch passed
 - 0 restarts, 0 errors, research panel 12 rows, scanners SCANNING (passed through DATA STALE at start-up), API
   0.02-0.22 s, 3.8% CPU / 123 MB. Telegram: FINAL 5 MIN three lines; TESTING BUY/SELL (SELL only after a

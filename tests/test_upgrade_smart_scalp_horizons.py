@@ -57,7 +57,8 @@ curl() {
 '''
     script = tmp_path / "test-upgrade.sh"
     script.write_text(stub + launch)
-    env = dict(os.environ, OPS=str(root), SOURCE=str(ROOT), CASE=case, NEW_SHA=SHA, PYTHONDONTWRITEBYTECODE="1")
+    env = dict(os.environ, OPS=str(root), SOURCE=str(ROOT), CASE=case, NEW_SHA=SHA, PYTHONDONTWRITEBYTECODE="1",
+               SOAK_CHECKS="2")
     result = subprocess.run(["bash", str(script), SHA], env=env, capture_output=True, text=True, timeout=15)
     assert result.returncode == expected, result.stdout + result.stderr
     assert journal.read_bytes() == b"historical evidence"

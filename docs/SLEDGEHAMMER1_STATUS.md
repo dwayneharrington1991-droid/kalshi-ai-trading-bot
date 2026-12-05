@@ -1,5 +1,12 @@
 # SLEDGEHAMMER 1 — engine status (persistent; newest first within each engine)
 
+## Integration checkpoint — 2026-12-05
+
+- Latest Claude checkpoint `9f46b2a` and Codex lower-price checkpoint `98cc8a6` integrated locally.
+- MASTER v0 artifact default path corrected and default loading covered by a regression test.
+- MASTER v0 training import is lazy; shadow parity/inference does not require scikit-learn to be installed.
+- Genuine 107-market bundle and private raw datasets remain absent locally; no accuracy or promotion claim was made.
+
 Legend: PLANNED · IMPLEMENTED (code) · TESTS PASSED · SHADOW (installed, no actionable alerts) · PROSPECTIVELY
 VALIDATED · APPROVED (owner) · BLOCKED. Research is never reported as installed; installation is never accuracy.
 

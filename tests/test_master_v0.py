@@ -19,6 +19,7 @@ def side(ask=0.45, bid=0.44, scores=None):
 def test_pinned_artifact_loads_and_tampering_disables_it(tmp_path):
     model = m.load_master_v0(ART)
     assert model and set(model["heads"]) == {"settle", "hit5"} and "not validated" in model["label"]
+    assert m.load_master_v0() == model
     bad = tmp_path / "x.json"
     bad.write_bytes(ART.read_bytes() + b" ")
     assert m.load_master_v0(bad) is None

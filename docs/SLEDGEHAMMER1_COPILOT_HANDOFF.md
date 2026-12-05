@@ -1,5 +1,20 @@
 # SLEDGEHAMMER 1 — handoff for GitHub Copilot (parallel development)
 
+## Continuation checkpoint — 2026-12-05
+
+- Integrated the latest published Claude checkpoint `9f46b2a` and Codex lower-price checkpoint
+  `98cc8a6` into `copilot/sledgehammer1-parallel-intelligence`.
+- Fixed MASTER v0 default artifact resolution: live shadow inference now loads
+  `research_artifacts/master/master_v0.json` instead of a nonexistent `scripts/master_v0.json`.
+- Made MASTER v0 research training use scikit-learn lazily, allowing shadow inference and feature-parity tests to
+  import and run in environments without the research-only dev extra.
+- Confirmed Codex's genuine 107-market bundle is not present in this workspace. Protected-data training was not
+  attempted. Use `scripts/verify_sledgehammer_development.py` and the pinned manifest only after authorized transfer.
+- Added the lower-price strict-executable research tooling to the integration branch. It contains no live model
+  promotion or production threshold change.
+- Validation: 59 passed, 2 PyTorch-skipped in the MASTER/entry/Telegram/lower-price/Engine-C slice; 79 passed in the
+  smart-scalp/MASTER-recorder/visibility slice. `compileall` and `git diff --check` pass.
+
 Lead integration / production deployment: Claude Code on `fix/opening-selection-learning` (draft PR #4).
 Copilot works on `copilot/sledgehammer1-parallel-intelligence`, branched from `fix/opening-selection-learning`,
 and opens DRAFT pull requests into `fix/opening-selection-learning`. Claude reviews, tests and integrates; only

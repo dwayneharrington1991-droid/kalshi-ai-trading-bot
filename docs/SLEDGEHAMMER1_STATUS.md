@@ -21,7 +21,22 @@ Production baseline at start (2026-12-02 05:20Z): Smart Scalp 8770 `8a40887`, or
 | K Last-minute flip | SHADOW flip monitor on 8770 (`23a9267`): final 120 s trailing contract ask/size + Kalshi-implied flip probability (labelled market price). RESEARCH + prospective study FLIP1 (FLIP-G, proxy BRTI) running since 2026-11-30 | 2026-12-02: 174/300 markets; FLIP-G beats constant-rate Brier at all checkpoints but **Kalshi's own trailing-side price is better calibrated at every checkpoint** (significantly at 90 s and 15 s; FLIP1-K, `scripts/research_flip_kalshi_compare.py`); pre-declared economics: few signals, no edge. FLIP WARNING stays shadow. FLIP-K2 (Kalshi trailing mid + FLIP-G + 30 s Coinbase/Kraken flow, train first 60% of 162 FLIP1 markets): validation Brier 0.0606 vs Kalshi mid 0.0601 (CI of difference spans 0) - order flow adds nothing yet; Kalshi price stays the reference. Re-test when FLIP1 completes. |
 | Master decision layer | SHADOW RECORDER INSTALLED 2026-12-02 19:37Z (8770 `cfbf1e5`, CI green; includes Copilot stale-quote fix `a5baf2b`): 30 s rows with tox/chart2/mom/flow scores, Kalshi bid/ask/mid only when fresh, agreement/disagreement -> `scalp/master_shadow.jsonl`. `research_master.py` now includes Copilot's calibrated selective stack (train/calibration/test with purge, Platt, disagreement gate, leave-one-engine-out) | Run ablation after >= 2 days of rows (~2026-12-04 20:00Z); Kalshi price remains the baseline. |
 
-## Three-agent checkpoint 2026-12-05 20:30Z (RESUME HERE — newest)
+## 2026-12-05 20:45Z update (RESUME HERE — newest)
+
+- 8770 `9f46b2a` INSTALLED (CI GREEN 20:33Z, first-report gate + soak passed, previous 117bfb7 backed up).
+  Live: scalp_entry_quote.json carries `quote_received_at` (exchange receipt; 0.07 s behind the write at check).
+- OWNER ORDER 20:26Z: experimental BUY delivery PAUSED by removing `PRED_BUY` from `scalp/telegram.json` kinds
+  (backup telegram.json.bak-20261205T202645Z; read each sender pass, installs never touch it). The target scalper
+  keeps running in shadow and records every BUY/target/exit (status KIND_DISABLED_NOT_SENT). PRED_SELL is sent only
+  for a BUY whose notice was SENT -> no orphan SELLs (audit: 0 ever; 0 duplicate SENT BUY/SELL texts). FINAL5,
+  account (REAL_*/MANUAL_*), feed and risk kinds unchanged. Resume BUYs only with a validated after-fee candidate.
+- FINAL 5 MIN: 24 h 87.2% / 48 h 88.8% / 7 d 84.0% correct, but 100% agreement with the Kalshi favourite (mean
+  implied 0.85-0.89): no independent edge yet. Its "Confidence: N%" is the measured hit rate at that price level
+  (n >= FINAL5_HISTORY_MIN), not the price.
+- Archive (owner authorised copy, NOT deletion) started 20:41Z: `archive/signals_monitor_20261205/` on the desktop
+  via hardened `archive_signals_monitor_offbox.sh` (dry run verified); 8770 unaffected at start (state 0.4 s, 20 ms).
+
+## Three-agent checkpoint 2026-12-05 20:30Z
 
 Ownership (avoid conflicting edits): **Claude** = production integration/deploy: `scripts/smart_scalp_service.py`,
 `scalp_notify.py`, `telegram_policy.py`, `scalp_targets.py`, `scalp_master.py`, `deploy/oracle/*`. **Codex** =

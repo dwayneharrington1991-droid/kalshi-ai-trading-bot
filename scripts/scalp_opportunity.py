@@ -75,6 +75,7 @@ class ToxScanner:
     def __init__(self, ledger, model=None):
         self.ledger, self.model = ledger, model if model is not None else self.load()
         self.ticker, self.open, self.last_signal, self.recent, self.view_cache = None, [], {}, [], {}
+        self.last_signal_by_ticker, self.cooldowns_restored = {}, False
         self.on_event = None      # optional callback(kind 'BUY'|'SELL', details); failures never affect scanning
 
     def _emit(self, kind, d):
@@ -102,13 +103,18 @@ class ToxScanner:
 
     # --- shared machinery
     def new_market(self, ticker):
+        self.ticker = ticker
+        if self.cooldowns_restored:
+            self.last_signal = dict(self.last_signal_by_ticker.get(ticker, {}))
+            return
         with self.ledger.lock:
             signals = self.ledger.db.execute(
                 "SELECT side, MAX(ts) FROM events WHERE book=? AND kind=? AND ticker=? GROUP BY side",
                 (self.BOOK, self.KIND_SIGNAL, ticker)).fetchall()
-        self.ticker = ticker
         self.last_signal = {side: ts for side, ts in signals
                             if side in SIDES and type(ts) in (int, float) and math.isfinite(ts)}
+        if self.last_signal:
+            self.last_signal_by_ticker[ticker] = dict(self.last_signal)
 
     def restore(self):
         """Reopen shadow entries that a restart interrupted (signal without exit), from the ledger."""
@@ -117,6 +123,14 @@ class ToxScanner:
                                          "kind=?", (self.BOOK, self.KIND_SIGNAL)).fetchall()
             done = {json.loads(d or "{}").get("signal_id") for (d,) in self.ledger.db.execute(
                 "SELECT detail FROM events WHERE book=? AND kind=?", (self.BOOK, self.KIND_EXIT))}
+        last_by_ticker = {}
+        for _, ts, ticker, side, _, _ in sig:
+            if (isinstance(ticker, str) and side in SIDES and type(ts) in (int, float)
+                    and math.isfinite(ts)):
+                sides = last_by_ticker.setdefault(ticker, {})
+                sides[side] = max(ts, sides.get(side, -math.inf))
+        self.last_signal_by_ticker = last_by_ticker
+        self.cooldowns_restored = True
         self.open = [{"id": i, "ts": ts, "ticker": tk, "side": sd, "entry": px,
                       "exit_at": json.loads(d or "{}").get("exit_at", ts + DELAY_S + HORIZON_S)}
                      for i, ts, tk, sd, px, d in sig if i not in done]
@@ -170,6 +184,7 @@ class ToxScanner:
                                   call_floor=self.call_floor(), exit_at=ts + DELAY_S + HORIZON_S,
                                   model_sha=self.MODEL_SHA, label="shadow; decision ask; not validated")
             self.last_signal[side] = ts
+            self.last_signal_by_ticker.setdefault(market["ticker"], {})[side] = ts
             self.open.append({"id": sid, "ts": ts, "ticker": market["ticker"], "side": side, "entry": ask,
                               "exit_at": ts + DELAY_S + HORIZON_S})
             self._emit("BUY", {"ts": ts, "ticker": market["ticker"], "side": side, "id": sid, "ask": ask})

@@ -81,7 +81,11 @@ def test_restart_preserves_per_side_cooldown_for_current_market(tmp_path):
 
     restarted = scanner(tmp_path)
     restarted.restore()
+    queries = []
+    restarted.ledger.db.set_trace_callback(queries.append)
     restarted.new_market(MKT["ticker"])
+    assert queries == []
+    restarted.ledger.db.set_trace_callback(None)
     restarted.step(OPEN + 120, MKT, row(.40), True, intel(.9))
     assert len(kinds(restarted, "SHADOW_TOX_SIGNAL")) == 1
 

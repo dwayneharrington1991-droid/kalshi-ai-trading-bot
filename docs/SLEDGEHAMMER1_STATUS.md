@@ -21,7 +21,28 @@ Production baseline at start (2026-12-02 05:20Z): Smart Scalp 8770 `8a40887`, or
 | K Last-minute flip | SHADOW flip monitor on 8770 (`23a9267`): final 120 s trailing contract ask/size + Kalshi-implied flip probability (labelled market price). RESEARCH + prospective study FLIP1 (FLIP-G, proxy BRTI) running since 2026-11-30 | 2026-12-02: 174/300 markets; FLIP-G beats constant-rate Brier at all checkpoints but **Kalshi's own trailing-side price is better calibrated at every checkpoint** (significantly at 90 s and 15 s; FLIP1-K, `scripts/research_flip_kalshi_compare.py`); pre-declared economics: few signals, no edge. FLIP WARNING stays shadow. FLIP-K2 (Kalshi trailing mid + FLIP-G + 30 s Coinbase/Kraken flow, train first 60% of 162 FLIP1 markets): validation Brier 0.0606 vs Kalshi mid 0.0601 (CI of difference spans 0) - order flow adds nothing yet; Kalshi price stays the reference. Re-test when FLIP1 completes. |
 | Master decision layer | SHADOW RECORDER INSTALLED 2026-12-02 19:37Z (8770 `cfbf1e5`, CI green; includes Copilot stale-quote fix `a5baf2b`): 30 s rows with tox/chart2/mom/flow scores, Kalshi bid/ask/mid only when fresh, agreement/disagreement -> `scalp/master_shadow.jsonl`. `research_master.py` now includes Copilot's calibrated selective stack (train/calibration/test with purge, Platt, disagreement gate, leave-one-engine-out) | Run ablation after >= 2 days of rows (~2026-12-04 20:00Z); Kalshi price remains the baseline. |
 
-## MAX ACCURACY sprint — 2026-12-05 02:15-03:05Z (RESUME HERE)
+## Continuation 2026-12-05 03:20-04:45Z (RESUME HERE)
+
+- 8770: c429be8 rolled back cleanly (startup starvation); cfdde91 INSTALL_OK 04:04Z, but its first full-history
+  fill still stalled the quote loop (state age up to 107 s, 04:08-04:14Z). Steady state after fill: state age 0-5 s,
+  status API 0.03-0.5 s (was 3.7-13.9 s). b6db5e2 (CI green): 5000-row chunks with pauses, only scored fields
+  cached (8770 had 261 MB swapped), SCALP2-P panel recomputed at most every 10 min; live-ledger snapshot: first fill
+  27.5 s, steady 0.7 s (was 13-32 s), identical to full recompute. Install armed 04:48-04:52Z via
+  ops/inst_8770.sh (enters only between the old build's stalls; no retry after a rollback) + ops/verify_8770.sh.
+- Integrated Copilot 11425df (d42eb3d; kept the target-scalper path, no TESTING relay, no 60 s cooldown) and Codex
+  b42b5d5 (df47b08; research/offline only).
+- Real-data blocker: pinned exporter 3cddb7c refused by its own scan cap on the 55 GB journal. Built the bundle from
+  the private research_scalp extracts instead: handoff/dev_bundle_20261205 (107 markets, manifest sha256
+  2ca21eab6b5c2ce04dfa2648157287536de34579f3c389abd5e2baf3826d978d), Codex verifier passes. Six candidates + adaptive
+  targets run at 3/5/10/15 s: no validated candidate (research_artifacts/hznp/six_candidates_dev_20261205.json).
+- FIRST 6: model v0 weights ~0 (always WAIT) = genuine abstention. Opening 60 s flow sign: dev 59.6% -> later 40%
+  (unstable, rejected). Dec 3-4 forward extracts stay protected (prospective only, per Codex).
+- Storage: / 133 GB, 17 GB free. 8768 journal 59 GB (+~1.5 GB/day, live). OLD 8765 journal
+  kalshi-ai-trading-bot/data/signals_monitor.db = 44 GB, last written 2026-11-19, no process holds it,
+  kalshi-signals.service inactive. Proposal (OWNER APPROVAL for deleting the original): compressed verified archive
+  (zstd, idle I/O, free-space guard), hash-verified round trip, then remove original -> ~+35-40 GB.
+
+## MAX ACCURACY sprint — 2026-12-05 02:15-03:05Z
 
 Root causes found (measured, not guessed; details in commit messages):
 1. 8768 alert "database is locked": sent.sqlite3 is rollback-journal; the opening-window capture cron held a read

@@ -54,3 +54,40 @@ The six alternatives are a time-bin baseline, Kalshi-only logistic and histogram
 The consistent target probability is useful alongside a separate entry-fill and net-expectancy test. It is conditional on a fill and excludes wallet risk or actual orders. It does not make a profitability or settlement probability forecast. Additional engine input families remain subject to actual feature completeness. The pre-cutoff price, book and trade exports are required to compare against the original target table and validate any incremental value.
 
 A single local one-thread benchmark measured roughly 0.011–0.080 ms per synthetic forecast in batches of 300, including ten time-bin predictions and probability aggregation. The regime-weighted candidate was 0.049 ms per forecast in that batch. These measurements exclude data ingestion, feature construction, retraining, Telegram, and Oracle workloads. All six models fit in the synthetic regression. The final focused selection passed 160 tests, with three SciPy optimizer-option warnings for scikit-learn 1.5.2. No genuine archived development quote or flow export was present, and the GitHub artifact listing yielded no matching development export. There are no new real accuracy or expectancy results.
+
+## Oracle export requested from Claude
+
+The export is pinned to `3cddb7c`. It reads the confirmed 8768 prediction journal plus public collectors under `/home/opc/dual-ai-alerts`. Run once as the existing authorized Oracle user during a low-load period. Set `JOURNAL_8768` to the journal from the currently verified 8768 process's `--journal` argument, resolved against that process's working directory. Use an absolute path. Run the exporter with a Python 3.11+ interpreter to support `hashlib.file_digest`.
+
+```bash
+set -euo pipefail
+umask 077
+repo=/home/opc/kalshi-ai-trading-bot
+work=$(mktemp -d /tmp/sledgehammer-export.XXXXXXXX)
+branch=codex/sledgehammer-scalp-economics
+git -C "$repo" fetch --no-tags origin "refs/heads/$branch:refs/remotes/origin/$branch"
+sha=$(git -C "$repo" rev-parse '3cddb7c^{commit}')
+git -C "$repo" merge-base --is-ancestor "$sha" "refs/remotes/origin/$branch"
+git -C "$repo" archive "$sha" scripts/export_sledgehammer_development.py scripts/research_scalp.py | tar -x -C "$work"
+export_dir="$HOME/sledgehammer-development-${work##*.}"
+timeout 300 nice -n 19 ionice -c3 /home/opc/kalshi-ai-trading-bot/.venv/bin/python \
+  "$work/scripts/export_sledgehammer_development.py" \
+  --journal "${JOURNAL_8768:?set to the verified absolute 8768 journal path}" \
+  --home /home/opc/dual-ai-alerts --out "$export_dir"
+printf 'Private export: %s\n' "$export_dir"
+```
+
+Use the existing private authorized transfer. Share the manifest and only the files it lists. Do not commit raw data or an export to GitHub. Transfer from a complete run only. Check `section_status` for missing or incomplete files. Large raw-trade windows can be narrowed by quarter-hour aligned `--since`/`--until` in the development interval. Leave scan/latency caps enabled. A refused SQLite section can be re-exported from a separately authorized snapshot or after existing indexed WAL capture is available. The command creates no database indexes and uses no sudo, credentials, restarts, or production writes.
+
+| Export | Source and schema | Use |
+|---|---|---|
+| `kalshi.jsonl.gz` | 8768 `btc_engine_contracts` time index and per-ticker public `predictions`. One row per market with opening/close, verified numeric fee multiplier when uniform, `research_scalp.COLS`, and samples containing receipt ages, UP/DOWN bids, asks, sizes, BTC proxy and candidate momentum/flow features. | Price movement and executable labels. Settlement labels are omitted. |
+| `books.csv.gz` | Public `orderbook_research.sqlite3.book_seconds`. Coinbase/Kraken receipt epoch, top-of-book and depth measures, displayed walls, aggressor buy/sell volume, CVD and available trade-coverage fields. | Causal chart, momentum, absorption and order-flow feature reconstruction. |
+| `trades.csv.gz` | Public `trades` receipt index. Venue, sanitized aggressor side, size, price, public event and receipt epochs. Trade IDs and raw text omitted. | Pressure and latency research. |
+| `cross.csv.gz`, `xvenue.csv.gz` | `crossmarket.sqlite3.cross_seconds` per product, and `xvenue/xvenue.sqlite3.xv_seconds` per public venue. | Cross is directly compatible with the hazard reader. The other venue aggregates provide separate research inputs. |
+| `paper.jsonl.gz` | `scalp/scalp.sqlite3.events`, only TARGET_SCALP_SHADOW signal/exit events for selected markets. Signal ID, side, receipt timestamp, simulated price/fee/net, target and allowlisted exit reason. | Independent simulated wins/losses and delayed exits. No manual or real fills. |
+| `master.jsonl.gz` | `scalp/master_shadow.jsonl`, only matching market times and allowlisted numeric scores/prices. | Master score availability and direction attribution. |
+
+Markets must open at or after `2026-12-01T00:00:00+00:00` and finish by `2026-12-02T03:30:00+00:00`. Every observation is before the right boundary. Public feature sources get up to 30 minutes of earlier lookback. The current 101-trade run and the reported Master recorder installation are later than this cutoff. Their records cannot be exported in this learning cohort, so empty sections are expected. Use the pre-cutoff public quotes to replay candidate strategies. Any separate operations audit of the 101 trades must stay outside candidate selection and honor the protected-window authorization.
+
+Off Oracle, use the exact hazard command above for each reaction delay. Point `--kalshi` at `kalshi.jsonl.gz`, `--books` at `books.csv.gz` and `--cross` at `cross.csv.gz` when those checksummed sections exist. First run the one-position execution audit over that same data. An absent or inadequate calibration/result slice yields a withheld result.

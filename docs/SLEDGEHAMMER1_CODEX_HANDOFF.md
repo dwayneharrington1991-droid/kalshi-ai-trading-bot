@@ -33,3 +33,24 @@ Execution uses one contract and displayed top-of-book size. It models fill uncer
 - Synthetic regressions cover same-side exits, target immutability despite order-arrival price improvement, opposing-position suppression, delayed target misses, depth checks, reversal/stop/time decisions, missing outcome bounds, matched attribution and protected-window refusal.
 - No raw authorized development market-path export or 101-trade ledger was present in the workspace. No new accuracy or profitability estimate is available.
 - Claude can run the CLI on the eligible export and compare the paired exit differences and winning versus losing payoff sizes before changing Engine E. Integrate the runner and tests as offline research tooling. Keep the protected prospective windows, live target artifact, FIRST 6 MIN, FINAL 5 MIN, Telegram policy, production thresholds and services outside the change.
+
+## Target timing and regime comparison
+
+- Updated Claude coordination base: `c71df163dfc6f8d99098c9d065a461819c9bb0ae`. Copilot remains at `6307c5016b149cb29dc460d99b42084dbd827354`. Production status remains a repository report.
+- New research implementation: `f74d4c18478c9b0d6db80cef3bd9f2f55c7b5a0d`.
+
+```bash
+python scripts/research_scalp_hazard.py \
+  --kalshi /path/to/eligible-kalshi.jsonl.gz \
+  --books /path/to/eligible-book-seconds.csv.gz \
+  --cross /path/to/eligible-cross-exchange-trades.csv.gz \
+  --delay 5
+```
+
+Run separately at 3, 5, 10 and 15 seconds. Books and cross-exchange inputs are optional. The fixed calendar reserves each opportunity's window even if an entry misses. It chooses the side from decision-time evidence before looking at potential fills and does not consider the other side after a missed entry. The label is the time to an executable +3¢ net exit conditional on a simulated one-contract fill. A stop or target-triggered exit that sells below target is a competing event. When the quote path cannot establish the result, the observation is censored rather than labeled a missed target. The early/mid-market calendar supports a full 300-second path. It does not estimate full-window odds for entries too near market close.
+
+The six alternatives are a time-bin baseline, Kalshi-only logistic and histogram gradient boosting, pooled multi-engine logistic and boosting, and regime-interaction logistic. The last model learns a regularized adjustment for moving markets. Results include spread and momentum regimes, forecast counts at fixed confidence thresholds, calibration, market-clustered Brier differences and all-entry Brier bounds for censored labels. Whole markets stay in one fixed chronological slice. Markets ending on either split boundary are purged. Calibration selects one temperature from the calibration slice. The CLI refuses to parse the protected market payload and cannot produce an approval or deploy a model.
+
+The consistent target probability is useful alongside a separate entry-fill and net-expectancy test. It is conditional on a fill and excludes wallet risk or actual orders. It does not make a profitability or settlement probability forecast. Additional engine input families remain subject to actual feature completeness. The pre-cutoff price, book and trade exports are required to compare against the original target table and validate any incremental value.
+
+A single local one-thread benchmark measured roughly 0.011–0.080 ms per synthetic forecast in batches of 300, including ten time-bin predictions and probability aggregation. The regime-weighted candidate was 0.049 ms per forecast in that batch. These measurements exclude data ingestion, feature construction, retraining, Telegram, and Oracle workloads. All six models fit in the synthetic regression. The final focused selection passed 160 tests, with three SciPy optimizer-option warnings for scikit-learn 1.5.2. No genuine archived development quote or flow export was present, and the GitHub artifact listing yielded no matching development export. There are no new real accuracy or expectancy results.

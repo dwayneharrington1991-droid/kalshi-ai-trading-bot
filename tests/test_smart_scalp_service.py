@@ -953,3 +953,28 @@ def test_tp_metrics_research_panel_is_recomputed_at_most_every_ten_minutes(tmp_p
     clock[0] += ss.TP_METRICS_EVERY_S
     later = ss.tp_metrics(ro)
     assert later["predictions"] == first["predictions"] + 1 and later["computed_at"] != first["computed_at"]
+
+
+def test_official_outcomes_never_holds_the_alert_db_open_while_iterating(tmp_path, monkeypatch):
+    import sqlite3 as sq
+    path = tmp_path / "sent.sqlite3"
+    w = sq.connect(path)
+    w.execute("CREATE TABLE outcomes7(ticker TEXT PRIMARY KEY, opens_at TEXT, outcome TEXT, seen_at TEXT)")
+    w.execute("CREATE TABLE official_outcome_conflicts(ticker TEXT PRIMARY KEY, original TEXT, conflicting TEXT, seen_at TEXT)")
+    for k in range(3):
+        w.execute("INSERT INTO outcomes7 VALUES(?,?,?,?)", (f"T{k}", "2026-12-01T00:00:00+00:00", "UP", "2026-12-01T00:20:00+00:00"))
+    w.commit()
+    w.close()
+    real = ss.market_close_ts
+
+    def probe(ticker):                                    # the live alert service writes during the loop
+        x = sq.connect(path, timeout=0)
+        x.execute("CREATE TABLE IF NOT EXISTS probe(v)")
+        x.execute("INSERT INTO probe VALUES(1)")
+        x.commit()
+        x.close()
+        return real(ticker)
+
+    monkeypatch.setattr(ss, "market_close_ts", probe)
+    ro = sq.connect(f"file:{path}?mode=ro", uri=True)
+    ss.official_outcomes(ro, 1.9e9)

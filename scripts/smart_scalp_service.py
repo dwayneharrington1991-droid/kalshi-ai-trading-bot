@@ -1913,14 +1913,15 @@ def official_outcomes(db, now):
     conflicts = set()
     fields = {name for _, name, *_ in db.execute("PRAGMA table_info(official_outcome_conflicts)")}
     if "seen_at" in fields:
-        for ticker, stamp in db.execute("SELECT ticker,seen_at FROM official_outcome_conflicts"):
+        for ticker, stamp in db.execute("SELECT ticker,seen_at FROM official_outcome_conflicts").fetchall():
             observed = seconds(stamp)
             if observed is None or observed <= now:
                 conflicts.add(ticker)
     elif "ticker" in fields:
-        conflicts.update(t for (t,) in db.execute("SELECT ticker FROM official_outcome_conflicts"))
+        conflicts.update(t for (t,) in db.execute("SELECT ticker FROM official_outcome_conflicts").fetchall())
     outcomes = {}
-    for ticker, opened, outcome, seen in db.execute("SELECT ticker,opens_at,outcome,seen_at FROM outcomes7"):
+    # fetchall first: sent.sqlite3 is the alert service's rollback-journal DB and an open cursor blocks its writes
+    for ticker, opened, outcome, seen in db.execute("SELECT ticker,opens_at,outcome,seen_at FROM outcomes7").fetchall():
         close, start, observed = market_close_ts(ticker), seconds(opened), seconds(seen)
         if (ticker in conflicts or close is None or start is None or observed is None or outcome not in ("UP", "DOWN")
                 or abs(start + 900 - close) >= .001 or not close <= observed <= now):

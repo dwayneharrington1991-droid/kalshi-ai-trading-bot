@@ -63,6 +63,15 @@ def test_missing_exit_sets_bounds_without_inventing_profit_or_free_slot():
     assert alternatives["fixed_time"]["all_market_net_delta_per_market_bounds"] == [-1, 1]
 
 
+def test_deterioration_requires_continuous_distinct_receipts_and_post_delay_bid():
+    rows = [quote(40, .46, .47), quote(45, .35, .36), quote(50, .35, .36, age=5),
+            quote(55, .34, .35), quote(60, .33, .34), quote(65, .31, .32)]
+    trade = audit.execute_exit(rows, [r["t"] for r in rows], "UP", 35, .40, .50, 330, 1, 5,
+                               "target_with_deterioration")
+    assert (trade["reason"], trade["trigger_at"], trade["exit_at"]) == ("DETERIORATION", 60, 65)
+    assert trade["bid"] == .31
+
+
 def test_malformed_duplicate_or_missing_fee_evidence_refuses_replay():
     with pytest.raises(ValueError, match="duplicated timestamps"):
         audit.replay(market([quote(30), quote(30)]), MODEL, 5, "target_table")

@@ -11,7 +11,8 @@ from research_scalp_execution_audit import execute_exit, opening_time
 from research_xex import cluster_ci
 from scalp_targets import load_table, target_for
 
-OBJECTIVES = (1, 3, 5)
+FIXED_CONTROLS = (1, 3, 5)
+OBJECTIVES = (*FIXED_CONTROLS, 8, 12)
 HIT_FLOOR = .65
 MAX_REVERSAL = .05  # Large probability inversions across price thresholds invalidate a choice.
 
@@ -68,6 +69,7 @@ def row_key(context):
 
 def summarize(selections, denominator):
     sums = defaultdict(lambda: [0., 0])
+    wins = defaultdict(lambda: [0, 0])
     resolved, positives, hits, verified = [], 0, 0, 0
     equity = high_water = drawdown = 0.0
     target_bids = []
@@ -78,6 +80,8 @@ def summarize(selections, denominator):
         high_water = max(high_water, equity)
         drawdown = max(drawdown, high_water - equity)
         sums[ticker][1] += 1
+        wins[ticker][0] += sample["net"] is not None and sample["net"] > 0
+        wins[ticker][1] += 1
         if (bid := sample.get("bid")) is not None:
             target_bids.append(bid)
         if sample["net"] is not None:
@@ -94,7 +98,12 @@ def summarize(selections, denominator):
             "target_hit_rate_verified": hits / verified if verified else None,
             "unresolved_pnl": n - len(resolved),
             "win_rate_resolved": positives / len(resolved) if resolved else None,
+            "profitable_fraction_all_calls_bounds": ([positives / n, (positives + n - len(resolved)) / n]
+                                                      if n else None),
+            "profitable_fraction_lower_bound_ci95_markets": cluster_ci(wins),
             "net_per_call": sum(resolved) / n if n and len(resolved) == n else None,
+            "net_per_eligible_opportunity_lower_bound": (sum(x[0] for x in sums.values()) / denominator
+                                                         if denominator else None),
             "net_per_call_lower_bound": sum(x[0] for x in sums.values()) / n if n else None,
             "net_lower_bound_ci95_markets": cluster_ci(sums), "full_loss_imputed_max_drawdown": drawdown,
             "mean_selected_target_bid": sum(target_bids) / len(target_bids) if target_bids else None}
@@ -102,6 +111,9 @@ def summarize(selections, denominator):
 
 def evaluate(splits, feature):
     _, calibration, test = splits
+    controls = {str(cost): summarize([(ctx["ticker"], choices[cost]) for ctx, choices, _ in test if cost in choices], len(test))
+                for cost in FIXED_CONTROLS}
+    fixed = summarize([(ctx["ticker"], b) for ctx, _, b in test if b is not None], len(test))
     predictions = defaultdict(dict)
     comparison = {}
     for objective in OBJECTIVES:
@@ -120,28 +132,33 @@ def evaluate(splits, feature):
             horizon_reports[horizon] = {"verified": len(comparable),
                                         "censored": len(later) - len(comparable),
                                         "brier": sum((p-y)**2 for p, y in comparable) / len(comparable) if comparable else None}
-        elapsed = [sum((cdf[i] - (cdf[i-1] if i else 0)) * (edge - hz.STEP/2)
-                       for i, edge in enumerate(hz.GRID)) / cdf[-1]
+        elapsed = [hz.target_curve(cdf, (hz.DEADLINE,))[hz.DEADLINE]["seconds_given_target_hit"]
                    for cdf in probs[len(cal):] if cdf[-1] > 0]
         model.update({"test_n": len(later), "test_horizons": horizon_reports,
                       "mean_estimated_time_seconds_given_hit": float(sum(elapsed)/len(elapsed)) if elapsed else None})
         comparison[objective] = model
     if len(comparison) < 2:
-        return {"status": "INSUFFICIENT_TRAINING_OR_CALIBRATION", "fixed_targets": comparison}
+        return {"status": "INSUFFICIENT_TRAINING_OR_CALIBRATION", "fixed_targets": comparison,
+                "fixed_objective_later": controls, "fixed_table_later": fixed}
 
     def selected(cohort):
-        for context, choices, _ in cohort:
+        for context, choices, baseline in cohort:
             level = pick(predictions.get(row_key(context), {}))
             if level is not None and level in choices:
-                yield context["ticker"], choices[level]
+                yield context["ticker"], choices[level], baseline
 
-    cal_summary = summarize(list(selected(calibration)), len(calibration))
+    cal_summary = summarize([(t, model) for t, model, _ in selected(calibration)], len(calibration))
     ci = cal_summary["net_lower_bound_ci95_markets"]
     permitted = cal_summary["market_count"] >= hz.MIN_MARKETS and ci is not None and ci[0] > 0
-    test_summary = summarize(list(selected(test)) if permitted else [], len(test))
+    later_calls = list(selected(test)) if permitted else []
+    test_summary = summarize([(t, model) for t, model, _ in later_calls], len(test))
+    paired = [(t, model, base) for t, model, base in later_calls if base is not None]
+    matched_count = len(paired)
     return {"status": "DEVELOPMENT_COMPARISON" if permitted else "NO_POSITIVE_CALIBRATION_EDGE",
             "fixed_targets": comparison, "adaptive_calibration": cal_summary, "adaptive_later": test_summary,
-            "fixed_table_later": summarize([(ctx["ticker"], b) for ctx, _, b in test if b is not None], len(test))}
+            "fixed_objective_later": controls, "fixed_table_later": fixed,
+            "matched_adaptive_later": summarize([(t, model) for t, model, _ in paired], matched_count),
+            "matched_fixed_table_later": summarize([(t, base) for t, _, base in paired], matched_count)}
 
 
 def main():

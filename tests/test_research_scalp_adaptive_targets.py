@@ -13,6 +13,7 @@ def test_target_is_frozen_from_executable_decision_ask_and_respects_fee():
     assert adaptive.fixed_bid(.40, 0, 3) == .43
     assert adaptive.fixed_bid(.98, 1, 5) is None
     assert adaptive.pick({1: .80, 3: .72, 5: .63}) == 3
+    assert adaptive.pick({1: .90, 3: .85, 5: .80, 8: .71, 12: .63}) == 8
     assert adaptive.pick({1: .66, 3: .80, 5: .75}) is None
 
 
@@ -43,6 +44,7 @@ def test_unobservable_pnl_stays_unresolved_and_counts_towards_drawdown():
     assert out["net_per_call"] is None and out["verified_target_outcomes"] == 0
     assert out["full_loss_imputed_max_drawdown"] == pytest.approx(.42)
     assert out["coverage"] == .5
+    assert out["profitable_fraction_all_calls_bounds"] == [0., 1.]
 
 
 def test_positive_calibration_releases_highest_supported_target_for_later_scoring(monkeypatch):
@@ -53,6 +55,8 @@ def test_positive_calibration_releases_highest_supported_target_for_later_scorin
     assert out["status"] == "DEVELOPMENT_COMPARISON"
     assert out["adaptive_later"]["calls"] == 12
     assert out["adaptive_later"]["coverage"] == 1
+    assert out["fixed_objective_later"]["1"]["net_per_eligible_opportunity_lower_bound"] == pytest.approx(.08)
+    assert out["matched_fixed_table_later"]["calls"] == out["matched_adaptive_later"]["calls"] == 12
     assert out["fixed_targets"][3]["test_horizons"][120]["verified"] == 12
     assert 0 < out["fixed_targets"][3]["mean_estimated_time_seconds_given_hit"] < 300
 

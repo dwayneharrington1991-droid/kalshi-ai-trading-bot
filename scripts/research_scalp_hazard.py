@@ -67,6 +67,11 @@ def decision_input(market, rows, times, decision, i, side, bid, ask, books, cros
     return {"ticker": market["ticker"], "opened": opened, "decision": decision, "base": base, "full": full}
 
 
+def fresh_quote_rows(rows):
+    return [row if sc.num(row.get("quote_age"), 0, 5) is not None and row["quote_age"] <= row["t"]
+            else dict(row, **dict.fromkeys(sc.QUOTE_COLS)) for row in rows]
+
+
 def opportunities(market, delay, books, cross):
     rows = market["rows"]
     times = [sc.num(row.get("t"), 0, 900) for row in rows]
@@ -76,11 +81,7 @@ def opportunities(market, delay, books, cross):
     if multiplier is None:
         raise ValueError(f"fee multiplier unavailable in {market['ticker']}")
     opened = opening_time(market)
-    feature_rows = [
-        row if sc.num(row.get("quote_age"), 0, 5) is not None and row["quote_age"] <= row["t"]
-        else dict(row, **dict.fromkeys(sc.QUOTE_COLS))
-        for row in rows
-    ] if books or cross else rows
+    feature_rows = fresh_quote_rows(rows) if books or cross else rows
     # Keep the entire window reserved even when a fill misses or the path is
     # censored. This non-overlap calendar is identical for all models.
     for d in range(STEP, 900 - DEADLINE, DEADLINE + STEP):
@@ -163,14 +164,28 @@ def cumulative(p):
     return np.cumsum(survive * p[..., TARGET_HIT], axis=-1)
 
 
+def target_curve(row, horizons=HORIZONS):
+    """Summarize executable target incidence and bin-midpoint time conditional on a hit."""
+    curve = np.asarray(row, dtype=float)
+    if (curve.shape != GRID.shape or not np.all(np.isfinite(curve))
+            or np.any((curve < 0) | (curve > 1 + 1e-12)) or np.any(np.diff(curve) < 0)):
+        raise ValueError("invalid cumulative target probabilities")
+    mass = np.diff(curve, prepend=0.)
+    return {int(h): {
+        "target_probability": min(1., float(curve[h // STEP - 1])),
+        "seconds_given_target_hit": (float(mass[:h // STEP] @ (GRID[:h // STEP] - STEP / 2)
+                                           / curve[h // STEP - 1]) if curve[h // STEP - 1] else None),
+    } for h in horizons}
+
+
 def target_outcome(row, horizon):
     if row["event"] != NO_EVENT and row["seconds"] <= horizon:
         return int(row["event"] == TARGET_HIT)
     return 0 if row["seconds"] >= horizon else None
 
 
-def benchmark(train, calibration, test, feature, kind):
-    if any(len({r["ticker"] for r in group}) < MIN_MARKETS for group in (train, calibration, test)):
+def fit_hazard(train, calibration, feature, kind):
+    if any(len({r["ticker"] for r in group}) < MIN_MARKETS for group in (train, calibration)):
         return None
     x, y = risk_set(train, feature)
     cx, cy = risk_set(calibration, feature)
@@ -193,18 +208,33 @@ def benchmark(train, calibration, test, feature, kind):
     cp = prediction(cx)
     candidates = (.5, .75, 1., 1.25, 1.5, 2.)
     temperature = min(candidates, key=lambda t: -np.log(softening(cp, t)[np.arange(len(cy)), cy]).mean())
-    tx = np.asarray([[*values, edge / DEADLINE] for values in (design_row(row, feature) for row in test)
-                     for edge in GRID])
+
+    def forecast(records):
+        design = np.asarray([design_row(row, feature) for row in records], dtype=float)
+        if design.shape != (len(records), x.shape[1] - 1) or not np.isfinite(design).all():
+            raise ValueError("missing or incompatible forecast features")
+        bins = np.column_stack((np.repeat(design, len(GRID), axis=0), np.tile(GRID / DEADLINE, len(records))))
+        return cumulative(softening(prediction(bins), temperature).reshape(len(records), len(GRID), 3))
+
+    return forecast, {"temperature": temperature, "train_risk_bins": len(y), "calibration_risk_bins": len(cy)}
+
+
+def benchmark(train, calibration, test, feature, kind):
+    if len({r["ticker"] for r in test}) < MIN_MARKETS:
+        return None
+    if (fitted := fit_hazard(train, calibration, feature, kind)) is None:
+        return None
+    forecast, metadata = fitted
     start = perf_counter()
-    probabilities = cumulative(softening(prediction(tx), temperature).reshape(len(test), len(GRID), 3))
+    probabilities = forecast(test)
     elapsed = perf_counter() - start
     single = []
     for _ in range(7):
         start = perf_counter()
-        one = cumulative(softening(prediction(tx[:len(GRID)]), temperature))
-        json.dumps(one.tolist(), allow_nan=False, separators=(",", ":"))
+        one = forecast(test[:1])[0]
+        json.dumps(target_curve(one), allow_nan=False, separators=(",", ":"))
         single.append(perf_counter() - start)
-    return probabilities, {"temperature": temperature, "train_risk_bins": len(y), "calibration_risk_bins": len(cy),
+    return probabilities, {**metadata,
                            "inference_seconds": elapsed, "test_forecasts": len(test),
                            "single_forecast_and_json_ms_median": median(single) * 1000}
 
@@ -238,7 +268,7 @@ def evaluate(splits):
             known_loss = sum((a - b)**2 for a, b in zip(p, y))
             unknown = [float(matrix[j, i]) for j in range(len(test)) if j not in known_positions]
             thresholds = {}
-            for threshold in (.55, .70, .80, .90):
+            for threshold in (.55, .70, .80, .90, .97):
                 calls = [(prob, actual) for prob, actual in zip(p, y) if prob >= threshold]
                 correct = sum(actual for _, actual in calls)
                 thresholds[str(threshold)] = {"correct": correct, "wrong": len(calls) - correct,

@@ -15,7 +15,7 @@ from scalp_targets import CLOSE_GUARD_S, MIN_LEFT, TABLE_SHA, WINDOW_S, load_tab
 DEV_START = "2026-12-02T00:00:00+00:00"
 PROTECTED_START = "2026-12-02T03:30:00+00:00"
 DELAYS = (3, 5, 10, 15)
-POLICIES = ("fixed_time", "target_table", "target_with_stop", "target_with_reversal")
+POLICIES = ("fixed_time", "target_table", "target_with_stop", "target_with_reversal", "target_with_deterioration")
 GRID, MAX_AGE, ARRIVAL_WINDOW = 10, 5, 5
 
 
@@ -47,6 +47,7 @@ def first_order_quote(rows, times, side, earliest, latest, *, entry=False):
 def execute_exit(rows, times, side, filled, paid, target, deadline, multiplier, delay, policy):
     reason, trigger = "WINDOW_ENDED", deadline
     best, worst = None, None
+    underwater_since, last_receipt = None, filled
     for i in range(bisect_right(times, filled), bisect_right(times, deadline)):
         t = times[i]
         bid = price(rows[i], side, t)
@@ -68,6 +69,20 @@ def execute_exit(rows, times, side, filled, paid, target, deadline, multiplier, 
                 if old is not None and old - bid >= .04 - 1e-9:
                     reason, trigger = "REVERSAL", t
                     break
+        if policy == "target_with_deterioration":
+            receipt = t - rows[i]["quote_age"]
+            if receipt <= last_receipt:
+                continue
+            if receipt - last_receipt > MAX_AGE:
+                underwater_since = None
+            last_receipt = receipt
+            if net >= 0 or best - net < .05 - 1e-9:
+                underwater_since = None
+            elif underwater_since is None:
+                underwater_since = receipt
+            elif receipt - underwater_since >= 5:
+                reason, trigger = "DETERIORATION", t
+                break
     arrival = trigger + delay
     sold = first_order_quote(rows, times, side, arrival, min(arrival + ARRIVAL_WINDOW, 899.999))
     entry_cost = paid + sc.fee(paid, 1, multiplier)

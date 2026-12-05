@@ -21,7 +21,31 @@ Production baseline at start (2026-12-02 05:20Z): Smart Scalp 8770 `8a40887`, or
 | K Last-minute flip | SHADOW flip monitor on 8770 (`23a9267`): final 120 s trailing contract ask/size + Kalshi-implied flip probability (labelled market price). RESEARCH + prospective study FLIP1 (FLIP-G, proxy BRTI) running since 2026-11-30 | 2026-12-02: 174/300 markets; FLIP-G beats constant-rate Brier at all checkpoints but **Kalshi's own trailing-side price is better calibrated at every checkpoint** (significantly at 90 s and 15 s; FLIP1-K, `scripts/research_flip_kalshi_compare.py`); pre-declared economics: few signals, no edge. FLIP WARNING stays shadow. FLIP-K2 (Kalshi trailing mid + FLIP-G + 30 s Coinbase/Kraken flow, train first 60% of 162 FLIP1 markets): validation Brier 0.0606 vs Kalshi mid 0.0601 (CI of difference spans 0) - order flow adds nothing yet; Kalshi price stays the reference. Re-test when FLIP1 completes. |
 | Master decision layer | SHADOW RECORDER INSTALLED 2026-12-02 19:37Z (8770 `cfbf1e5`, CI green; includes Copilot stale-quote fix `a5baf2b`): 30 s rows with tox/chart2/mom/flow scores, Kalshi bid/ask/mid only when fresh, agreement/disagreement -> `scalp/master_shadow.jsonl`. `research_master.py` now includes Copilot's calibrated selective stack (train/calibration/test with purge, Platt, disagreement gate, leave-one-engine-out) | Run ablation after >= 2 days of rows (~2026-12-04 20:00Z); Kalshi price remains the baseline. |
 
-## Continuation 2026-12-05 03:20-04:45Z (RESUME HERE)
+## Takeover 2026-12-05 06:50-07:40Z (RESUME HERE) — Claude owns Codex's assignment (Codex out of credits)
+
+- Branch `fix/opening-selection-learning`. Codex `codex/sledgehammer-scalp-economics` b42b5d5 fully merged.
+  Copilot `copilot/sledgehammer-integration-20261205` 9cc6176 reviewed: install first-report gate, chunk-safe
+  high-water cursor, exporter batch reads integrated in 517e042; report memoization and duplicated visibility test
+  NOT taken (reasons in commit).
+- 0284578 OWNER ENTRY RESTRICTION: scalp BUY hard max 70c on the fresh executable ask (UP/DOWN) in scalp_targets,
+  pred_buy, telegram_policy, and a sender re-check at delivery against `scalp/scalp_entry_quote.json` (fails
+  closed -> ENTRY_PRICE_NOT_SENT). 66-70c needs >= 3c after-fee net at the target; < 20c withheld
+  (VALIDATED_BELOW_20C False). Also fixes the flaky loopback test (drain body before early 403).
+- 13fd626 MASTER v0: `scripts/research_master_v0.py`, artifact `research_artifacts/master/master_v0.json`
+  (sha256 LF 886337290ca08d11896fe4a27a1792db0f98e362b672ac989b1f1315e3f56862), shadow inference in scalp_master.
+  Registered cohorts: dev Dec 2 19-24Z + Dec 5 00-04Z (34 markets), calib Dec 5 04-05:30Z, valid 05:30-07:10Z
+  (6 markets each); Dec 3-4 excluded. PROSPECTIVE (untouched): 2026-12-05 07:15Z - 2026-12-07 00:00Z.
+  Valid: settle head 0.314 log loss vs market ask 0.204; hit5 0.587 vs base 0.668 (market-only 0.594); acting on it
+  -9.5c/trade. Not validated, not promoted.
+- Band study (dev bundle, unconditional entries, 0/3/5/10/15 s delays, +1..+12c objectives): EVERY band negative
+  (-2 to -6c/trade); 66-70c +12c ~0. Live target-scalper ledger (241 scored, Dec 2 23:21Z - Dec 5 06:50Z):
+  71+ = 161 trades -2.65c; 41-50 -7.97c; 51-65 +2.32c (33, noise); 66-70 -6.89c; no 1-40 trades (no table targets).
+- 7e52003 deploy-workflow full suite failed (logs need auth); likeliest cause the loopback RST flake fixed in 0284578.
+- NEXT: CI green on 517e042 -> set S= in /tmp/inst.sh, upload ops/inst_8770.sh, nohup launch; verify_8770.log;
+  check ENTRY_PRICE_NOT_SENT / withheld above_70c in /scalp/api/status target_scalper. Engine C/I training after
+  Dec 5 19:00Z. Storage archive awaits owner approval.
+
+## Continuation 2026-12-05 03:20-04:45Z
 
 - 8770: c429be8 rolled back cleanly (startup starvation); cfdde91 INSTALL_OK 04:04Z, but its first full-history
   fill still stalled the quote loop (state age up to 107 s, 04:08-04:14Z). Steady state after fill: state age 0-5 s,

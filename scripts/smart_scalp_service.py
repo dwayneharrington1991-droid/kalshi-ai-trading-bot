@@ -1409,18 +1409,41 @@ def price_band(p):
     return "other"
 
 
+def _ledger_cache(ledger, name):
+    """Per-ledger-object cache of parsed append-only event rows (events are never updated or deleted)."""
+    caches = getattr(ledger, "_parsed_cache", None)
+    if caches is None:
+        caches = {}
+        try:
+            ledger._parsed_cache = caches
+        except AttributeError:                      # objects without attribute support: no caching
+            return {"last_id": 0}
+    return caches.setdefault(name, {"last_id": 0})
+
+
 def tp_metrics(ledger):
-    """SCALP2-P accuracy on labelled (filled, fully resolved) predictions; all other predictions counted."""
+    """SCALP2-P accuracy on labelled (filled, fully resolved) predictions; all other predictions counted.
+
+    Rows are parsed once and cached on the ledger object: re-parsing every row each minute took ~22 s of a ~32 s
+    performance() call on the one-core server and stalled the quote loop (FEED DOWN notices, 2026-12-05)."""
+    cache = _ledger_cache(ledger, "tp")
+    if "preds" not in cache:
+        cache["preds"], cache["outcome_rows"] = {}, []
     with ledger.lock:
-        all_preds = {i: (ticker, side, json.loads(d or "{}")) for i, ticker, side, d in ledger.db.execute(
-            "SELECT id,ticker,side,detail FROM events WHERE kind='TARGET_PREDICTION'")}
-        rows = ledger.db.execute(
-            "SELECT ticker,side,detail FROM events WHERE kind='TARGET_PREDICTION_OUTCOME' ORDER BY id").fetchall()
+        new = ledger.db.execute(
+            "SELECT id,kind,ticker,side,detail FROM events WHERE id>? AND kind IN "
+            "('TARGET_PREDICTION','TARGET_PREDICTION_OUTCOME') ORDER BY id", (cache["last_id"],)).fetchall()
+    for i, kind, ticker, side, d in new:
+        if kind == "TARGET_PREDICTION":
+            cache["preds"][i] = (ticker, side, json.loads(d or "{}"))
+        else:
+            cache["outcome_rows"].append((ticker, side, json.loads(d or "{}")))
+        cache["last_id"] = max(cache["last_id"], i)
+    all_preds, rows = cache["preds"], cache["outcome_rows"]
     version = TP_LABEL_VERSION if any(p.get("label_version") == TP_LABEL_VERSION for _, _, p in all_preds.values()) else None
     preds = {i: r for i, r in all_preds.items() if r[2].get("label_version") == version}
     outcomes, duplicates = {}, 0
-    for ticker, side, detail in rows:
-        o = json.loads(detail or "{}")
+    for ticker, side, o in rows:
         pid = o.get("prediction_id")
         if type(pid) is not int or pid not in preds or preds[pid][:2] != (ticker, side) or o.get("label_version") != version:
             continue
@@ -1542,23 +1565,36 @@ def flip_monitor(engine, now):
 
 
 def performance(ledger):
+    # append-only event rows are fetched and JSON-parsed once (cached on the ledger object), then re-scored in
+    # (ts, id) order each call: identical output, without re-reading the whole history every minute
+    cache = _ledger_cache(ledger, "perf")
+    if "rows" not in cache:
+        cache["rows"], cache["excluded"], cache["fills"] = [], set(), {}
     with ledger.lock:
-        rows = ledger.db.execute("SELECT kind, book, net, detail, ticker FROM events WHERE kind IN "
-                                 "('PAPER_SIGNAL','PAPER_FILL','PAPER_MISSED','PAPER_EXIT','PAPER_SETTLED',"
-                                 "'MANUAL_SELL_CONFIRMED','SIGNAL_OUTCOME') ORDER BY ts,id").fetchall()
-        excluded = set()
-        for tk, detail in ledger.db.execute("SELECT ticker, detail FROM events WHERE kind='DATA_DEFECT'"):
-            excluded |= {(b, tk) for b in json.loads(detail or "{}").get("books", [])}
+        new = ledger.db.execute(
+            "SELECT id, ts, kind, book, net, detail, ticker, side FROM events WHERE id>? AND kind IN "
+            "('PAPER_SIGNAL','PAPER_FILL','PAPER_MISSED','PAPER_EXIT','PAPER_SETTLED','MANUAL_SELL_CONFIRMED',"
+            "'SIGNAL_OUTCOME','DATA_DEFECT') ORDER BY id", (cache["last_id"],)).fetchall()
         f5 = ledger.db.execute("SELECT ticker, ts, forecast, outcome, p_up_kalshi, p_up_fair, up_bid, up_ask, "
                                "detail FROM final5").fetchall()
         conflicts = {ticker for (ticker,) in ledger.db.execute("SELECT ticker FROM final5_outcome_conflicts")}
-        fills = {i: (side, json.loads(d or "{}")) for i, side, d in
-                 ledger.db.execute("SELECT id, side, detail FROM events WHERE kind='PAPER_FILL'")}
+    for i, ts_, kind, book, net, detail, ticker, side in new:
+        d = json.loads(detail or "{}")
+        if kind == "DATA_DEFECT":
+            cache["excluded"] |= {(b, ticker) for b in d.get("books", [])}
+        else:
+            if kind == "PAPER_FILL":
+                cache["fills"][i] = (side, d)
+            cache["rows"].append((ts_, i, kind, book, net, d, ticker))
+        cache["last_id"] = max(cache["last_id"], i)
+    if new:
+        cache["rows"].sort(key=lambda r: (r[0], r[1]))
+    excluded, fills = cache["excluded"], cache["fills"]
     out = {}
     ov = {"cum": 0.0, "peak": 0.0, "dd": 0.0}       # chronological drawdown over the current-version rule books
-    rows = [r for r in rows if (r[1], r[4]) not in excluded]
-    for kind, book, net, detail, _ in rows:
-        ver = json.loads(detail or "{}").get("version", LEGACY_VERSION) if book != "manual" else STRATEGY_VERSION
+    rows = [r for r in cache["rows"] if (r[3], r[6]) not in excluded]
+    for _ts, _id, kind, book, net, parsed, _ in rows:
+        ver = parsed.get("version", LEGACY_VERSION) if book != "manual" else STRATEGY_VERSION
         book = book if ver == STRATEGY_VERSION else f"{book} [old {ver}]"
         b = out.setdefault(book, {"signals": 0, "spike_scored": 0, "spikes": 0, "filled": 0, "missed": 0,
                                   "closed": 0, "wins": 0, "net": 0.0,
@@ -1566,7 +1602,7 @@ def performance(ledger):
                                   "target_hit_sample": 0, "target_hits": 0,
                                   "peak": 0.0, "max_dd": 0.0, "cum": 0.0})
         if kind == "SIGNAL_OUTCOME":
-            sp = json.loads(detail or "{}").get("spike")
+            sp = parsed.get("spike")
             if sp is None:
                 b["spike_unscored"] = b.get("spike_unscored", 0) + 1
             else:
@@ -1579,7 +1615,7 @@ def performance(ledger):
         elif kind == "PAPER_MISSED":
             b["missed"] += 1
         elif net is not None:
-            d = json.loads(detail or "{}")
+            d = parsed
             reason = d.get("reason") or kind
             b.setdefault("exit_reasons", {})[reason] = b.setdefault("exit_reasons", {}).get(reason, 0) + 1
             target = sc.num(d.get("target_net"), 0)

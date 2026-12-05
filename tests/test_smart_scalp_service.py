@@ -871,3 +871,24 @@ def test_final5_tolerates_a_slow_quote_and_records_wait_when_none_arrives(tmp_pa
     e2.step(OPEN + 612.0)
     row = e2.ledger.db.execute("SELECT forecast, detail FROM final5").fetchone()
     assert row[0] == "WAIT" and json.loads(row[1])["unavailable_at_cutoff"] is True
+
+
+def test_incremental_performance_equals_a_fresh_full_recomputation(tmp_path):
+    e = engine(tmp_path)
+    v = ss.STRATEGY_VERSION
+    e.ledger.add(OPEN + 50, "PAPER_SIGNAL", "S1_DV_EDGE", "A", version=v)
+    fid = e.ledger.add(OPEN + 51, "PAPER_FILL", "S1_DV_EDGE", "A", version=v, decided_t=400, fill_delay=2)
+    e.ledger.add(OPEN + 90, "PAPER_EXIT", "S1_DV_EDGE", "A", net=0.04, position_id=fid, entry=.4, version=v)
+    e.ledger.add(OPEN + 95, "TARGET_PREDICTION", "S1_DV_EDGE", "A", label_version=ss.TP_LABEL_VERSION, p={})
+    warm = ss.ReadOnlyLedger(e.ledger.path)
+    first = ss.performance(warm)                                       # fills the cache
+    e.ledger.add(OPEN + 60, "PAPER_EXIT", "S1_DV_EDGE", "B", net=-0.30, entry=.8, version=v)   # earlier ts, later id
+    e.ledger.add(OPEN + 99, "PAPER_EXIT", "S1_DV_EDGE", "C", net=0.10, entry=.5, version=v)
+    e.ledger.add(OPEN + 99, "DATA_DEFECT", "system", "C", books=["S1_DV_EDGE"], reason="test")  # excludes earlier row
+    e.ledger.add(OPEN + 100, "TARGET_PREDICTION_OUTCOME", "S1_DV_EDGE", "A", prediction_id=1,
+                 label_version=ss.TP_LABEL_VERSION)
+    again = ss.performance(warm)
+    fresh = ss.performance(ss.ReadOnlyLedger(e.ledger.path))
+    assert again == fresh and again != first
+    assert again["books"]["S1_DV_EDGE"]["closed"] == 2 and again["excluded_for_data_defects"] == ["S1_DV_EDGE C"]
+    assert warm._parsed_cache["perf"]["last_id"] >= fid

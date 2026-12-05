@@ -21,7 +21,29 @@ Production baseline at start (2026-12-02 05:20Z): Smart Scalp 8770 `8a40887`, or
 | K Last-minute flip | SHADOW flip monitor on 8770 (`23a9267`): final 120 s trailing contract ask/size + Kalshi-implied flip probability (labelled market price). RESEARCH + prospective study FLIP1 (FLIP-G, proxy BRTI) running since 2026-11-30 | 2026-12-02: 174/300 markets; FLIP-G beats constant-rate Brier at all checkpoints but **Kalshi's own trailing-side price is better calibrated at every checkpoint** (significantly at 90 s and 15 s; FLIP1-K, `scripts/research_flip_kalshi_compare.py`); pre-declared economics: few signals, no edge. FLIP WARNING stays shadow. FLIP-K2 (Kalshi trailing mid + FLIP-G + 30 s Coinbase/Kraken flow, train first 60% of 162 FLIP1 markets): validation Brier 0.0606 vs Kalshi mid 0.0601 (CI of difference spans 0) - order flow adds nothing yet; Kalshi price stays the reference. Re-test when FLIP1 completes. |
 | Master decision layer | SHADOW RECORDER INSTALLED 2026-12-02 19:37Z (8770 `cfbf1e5`, CI green; includes Copilot stale-quote fix `a5baf2b`): 30 s rows with tox/chart2/mom/flow scores, Kalshi bid/ask/mid only when fresh, agreement/disagreement -> `scalp/master_shadow.jsonl`. `research_master.py` now includes Copilot's calibrated selective stack (train/calibration/test with purge, Platt, disagreement gate, leave-one-engine-out) | Run ablation after >= 2 days of rows (~2026-12-04 20:00Z); Kalshi price remains the baseline. |
 
-## 2026-12-05 20:45Z update (RESUME HERE — newest)
+## 2026-12-05 22:30Z — integration of Codex PR #9 + Copilot f5a0906; BIDSHADOW-1 registered (RESUME HERE — newest)
+
+- Merged Codex `c39c3bf` (research tooling + anchored bid artifact trainer; no live-service change).
+- Copilot `f5a0906`: sklearn import deferral taken; its MASTER_V0_PATH change would have BROKEN Oracle (the installer
+  stages `scalp_code/scripts/master_v0.json`; there is no research_artifacts/ on the server) -> resolved as "next to the
+  module first, repository research_artifacts/master second", same SHA pin; regression test for both layouts.
+- Codex artifact `anchored-bid-120s-shadow.json` independently REPRODUCED from the verified bundle on the desktop:
+  SHA-256 e06c599630daed8cbe4253b8dace26387e835f0f698aafb0cbc21504916514a5, 1,045 bytes (matches Codex). Private: kept
+  out of git, placed at `~/dual-ai-alerts/scalp/models/` on Oracle (installs never touch scalp/).
+- Live consumer `scripts/scalp_bidshadow.py` (no numpy/research imports; exact parity with
+  `scalp_shadow_artifact.bid_predictor` tested on a price grid; label = research_contract_price.execution_outcome
+  receipt windows at delay 5 s / horizon 120 s). Output `scalp/bid_shadow.jsonl` (prediction + outcome records,
+  200 MB cap). Never feeds Telegram, decisions or the target scalper.
+
+**BIDSHADOW-1 prospective registration (frozen before activation, 2026-12-05 22:30Z):** artifact sha e06c5996...,
+consumer code at the release commit that installs it. Window: first prediction after that install through
+2026-12-08 00:00Z (UTC). Primary metric: Q50 MAE vs bid persistence (decision bid) on `observed` outcomes, paired,
+market-clustered 95% bootstrap CI; secondary: Q10-Q90 coverage (nominal 80%), counts of missed_entry / unobserved.
+Success = upper CI bound of (MAE_model - MAE_persistence) < 0. No tuning, re-fitting or threshold changes during the
+window. A pass would establish a PRICE-FORECAST improvement only; it is not a BUY strategy and cannot by itself enable
+Telegram BUYs.
+
+## 2026-12-05 20:45Z update
 
 - 8770 `9f46b2a` INSTALLED (CI GREEN 20:33Z, first-report gate + soak passed, previous 117bfb7 backed up).
   Live: scalp_entry_quote.json carries `quote_received_at` (exchange receipt; 0.07 s behind the write at check).

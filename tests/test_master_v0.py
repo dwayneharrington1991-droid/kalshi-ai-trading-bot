@@ -19,6 +19,7 @@ def side(ask=0.45, bid=0.44, scores=None):
 def test_pinned_artifact_loads_and_tampering_disables_it(tmp_path):
     model = m.load_master_v0(ART)
     assert model and set(model["heads"]) == {"settle", "hit5"} and "not validated" in model["label"]
+    assert m.load_master_v0() == model
     bad = tmp_path / "x.json"
     bad.write_bytes(ART.read_bytes() + b" ")
     assert m.load_master_v0(bad) is None
@@ -42,3 +43,15 @@ def test_live_score_uses_exactly_the_training_features():
         z = h["intercept"] + sum(c * x[rm.NAMES.index(n)] for c, n in zip(h["coef"], h["cols"]))
         p = 1 / (1 + math.exp(-(h["cal"][0] * z + h["cal"][1])))
         assert abs(got[head] - p) < 1e-4
+
+
+def test_artifact_resolves_in_oracle_layout_and_repo_layout(tmp_path):
+    import importlib.util, shutil
+    scripts = tmp_path / "scalp_code" / "scripts"
+    scripts.mkdir(parents=True)
+    shutil.copy(m.__file__, scripts / "scalp_master.py")
+    shutil.copy(ART, scripts / "master_v0.json")        # installer staging (no research_artifacts on Oracle)
+    spec = importlib.util.spec_from_file_location("sm_oracle", scripts / "scalp_master.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    assert mod.MASTER_V0_PATH == scripts / "master_v0.json" and mod.load_master_v0() is not None

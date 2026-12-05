@@ -186,3 +186,49 @@ def test_market_history_follows_the_api_cursor():
         return pages.get(path, {"markets": [{"ticker": "B"}], "pagination": {"has_more": False}})
     out = dual.market_history(pages=3, fetch=fetch)
     assert [m["ticker"] for m in out["markets"]] == ["A", "B"] and "before_close=2026-11-22T18%3A45%3A00%2B00%3A00" in seen[1]
+
+
+def test_official_history_maps_kalshi_settlements_and_rejects_unsettled_or_malformed():
+    seen = []
+    raw = {"markets": [
+        {"ticker": "KXBTC15M-26DEC021600-00", "status": "finalized", "result": "no",
+         "open_time": "2026-12-02T20:45:00Z", "close_time": "2026-12-02T21:00:00Z"},
+        {"ticker": "KXBTC15M-26DEC021615-15", "status": "settled", "result": "yes",
+         "open_time": "2026-12-02T21:00:00Z", "close_time": "2026-12-02T21:15:00Z"},
+        {"ticker": "KXBTC15M-26DEC021630-30", "status": "closed", "result": "",
+         "open_time": "2026-12-02T21:15:00Z", "close_time": "2026-12-02T21:30:00Z"},
+        {"ticker": "KXBTC15M-BAD", "status": "finalized", "result": "yes",
+         "open_time": "2026-12-02T21:15:00Z", "close_time": "2026-12-02T22:30:00Z"},
+        {"ticker": "KXBTC15M-NOTIME", "status": "finalized", "result": "yes"}]}
+
+    def fetch(url):
+        seen.append(url)
+        return raw
+    out = dual.official_history(pages=3, fetch=fetch)["markets"]
+    assert [(m["ticker"], m["final_outcome"]) for m in out] == [
+        ("KXBTC15M-26DEC021600-00", "DOWN"), ("KXBTC15M-26DEC021615-15", "UP")]
+    assert all(m["outcome_status"] == "VERIFIED_OFFICIAL" and m["opening_at"].startswith("2026-12-02T2") for m in out)
+    assert "series_ticker=KXBTC15M" in seen[0] and "status=settled" in seen[0] and "limit=300" in seen[0]
+
+
+def test_outcome_history_prefers_kalshi_and_falls_back_to_the_server_page():
+    k = {"markets": [{"ticker": "K"}]}
+    assert dual.outcome_history(official=lambda pages: k, fallback=lambda pages: 1 / 0) is k
+
+    def down(pages):
+        raise OSError("unreachable")
+    assert dual.outcome_history(official=down, fallback=lambda pages: {"markets": ["S"]}) == {"markets": ["S"]}
+    assert dual.outcome_history(official=lambda pages: {"markets": []},
+                                fallback=lambda pages: {"markets": ["S"]}) == {"markets": ["S"]}
+
+
+def test_official_history_rows_are_recorded_by_the_scoreboard(tmp_path):
+    import sqlite3
+    import scoreboard7
+    db = sqlite3.connect(tmp_path / "s.db")
+    scoreboard7.ensure_tables(db)
+    rows = dual.official_history(fetch=lambda url: {"markets": [
+        {"ticker": "KXBTC15M-26DEC021600-00", "status": "finalized", "result": "no",
+         "open_time": "2026-12-02T20:45:00Z", "close_time": "2026-12-02T21:00:00Z"}]})["markets"]
+    assert scoreboard7.record_outcomes(db, rows) == 1
+    assert db.execute("SELECT ticker, outcome FROM outcomes7").fetchall() == [("KXBTC15M-26DEC021600-00", "DOWN")]

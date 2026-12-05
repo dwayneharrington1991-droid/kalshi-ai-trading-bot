@@ -187,6 +187,9 @@ class Minute6Runner:
                 err = "telegram answered without ok/message_id"
             except Exception as exc:
                 err = f"{type(exc).__name__}: {getattr(exc, 'reason', '')}"[:200]
+                if type(exc).__name__ == "PolicyBlocked":   # owner policy: the four-line update is not sent
+                    status = "POLICY_SUPPRESSED"
+                    break
             time.sleep(2 * (i + 1))
         self.db.execute("INSERT INTO minute6_deliveries(ticker, at, status, message_id, error) VALUES (?,?,?,?,?)",
                         (m["ticker"], datetime.now(timezone.utc).isoformat(), status, mid, err))

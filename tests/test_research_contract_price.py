@@ -1,3 +1,4 @@
+import gzip
 import sys
 from pathlib import Path
 
@@ -6,6 +7,25 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import research_contract_price as cp  # noqa: E402
+
+
+def test_cross_exchange_loader_rejects_nonfinite_and_protected_observations(tmp_path):
+    books = tmp_path / "books.csv.gz"
+    cross = tmp_path / "cross.csv.gz"
+    with gzip.open(books, "wt") as handle:
+        handle.write("ts,venue,status,mid,imb_010\n"
+                     "2,coinbase,LIVE,100,-.2\n"
+                     "3,coinbase,LIVE,0,inf\n"
+                     "nan,coinbase,LIVE,110,.4\n"
+                     "5,coinbase,LIVE,120,.5\n")
+    with gzip.open(cross, "wt") as handle:
+        handle.write("received_ts,product,price\n"
+                     "2,BTC-USD,100\n3,BTC-USD,nan\n4,BTC-USD,-1\n"
+                     "-inf,BTC-USD,110\n5,BTC-USD,120\n")
+    series = cp.load_pre_cutoff([books], "books", 5)
+    assert series[("coinbase", "mid")].t == [2]
+    assert series[("coinbase", "imb_010")].v == [-.2]
+    assert cp.load_pre_cutoff([cross], "cross", 5)["BTC-USD"].v == [100]
 
 
 def quote(t, bid, ask, size=5, age=0):
@@ -25,7 +45,7 @@ def test_execution_uses_delayed_executable_entry_and_measures_net_path():
     assert result["future_observed"] is True
     assert result["mfe"] > 0 and result["mae"] < result["mfe"]
     assert result["target_hits"]["0.03"] is True
-    assert result["time_to_3c"] == 30
+    assert result["time_to_3c"] == 35
     assert result["net_reason"] == "executable_bid"
     assert result["adaptive_exits"]["0.05"]["net"] == pytest.approx(result["net"])
 
@@ -39,6 +59,25 @@ def test_missed_entry_is_zero_net_and_never_a_profitable_target_hit():
     assert result["net"] == 0
     assert result["net_reason"] == "missed_entry_zero"
     assert not any(result["target_hits"].values())
+
+
+def test_contract_price_labels_require_new_entry_and_exit_quotes_and_executed_target():
+    rows = [quote(30, .40, .43), quote(35, .39, .40, age=2), quote(36, .41, .42),
+            quote(50, .50, .51), quote(55, .50, .51, age=1), quote(56, .44, .45),
+            quote(71, .50, .51, age=1), quote(72, .46, .47)]
+    result = cp.execution_outcome(rows, [r["t"] for r in rows], None, 1, 30, "UP", 30, 5)
+
+    assert result["entry_time"] == 36 and result["entry"] == .42
+    assert result["future_bid"] == .46
+    assert result["target_hits"]["0.03"] is False and result["time_to_3c"] is None
+    assert result["adaptive_exits"]["0.03"]["net"] == pytest.approx(-.02)
+
+
+def test_contract_price_sampler_refuses_to_guess_missing_fees(monkeypatch):
+    market = {"ticker": "TEST", "opens_at": cp.TRAIN_START, "rows": [quote(t, .40, .41) for t in range(100)]}
+    monkeypatch.setattr(cp, "markets", lambda *args: iter([market]))
+    with pytest.raises(ValueError, match="unverified fees"):
+        cp.make_samples([], {}, {})
 
 
 def test_missing_horizon_exit_uses_later_quote_or_conservative_unknown_loss():

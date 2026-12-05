@@ -19,6 +19,7 @@ import gzip
 import json
 import math
 import sys
+from bisect import bisect_right
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -31,6 +32,7 @@ import research_xex as rx  # noqa: E402
 import research_xex_frozen as frozen  # noqa: E402
 import research_master as master  # noqa: E402
 from research_scalp3_tpx import markets  # noqa: E402
+from research_scalp_execution_audit import first_order_quote, fresh_quote_rows, price  # noqa: E402
 
 TRAIN_START = "2026-12-01T00:00:00+00:00"
 CALIBRATION_START = "2026-12-01T16:00:00+00:00"
@@ -70,7 +72,7 @@ def load_pre_cutoff(paths, kind, cutoff):
                     ts = float(row["ts"] if kind == "books" else row["received_ts"])
                 except (KeyError, TypeError, ValueError):
                     continue
-                if ts >= cutoff:
+                if not math.isfinite(ts) or ts >= cutoff:
                     continue
                 if kind == "books":
                     if row.get("status") != "LIVE":
@@ -81,15 +83,21 @@ def load_pre_cutoff(paths, kind, cutoff):
                             value = float(row[key])
                         except (KeyError, TypeError, ValueError):
                             continue
-                        series.setdefault((row["venue"], key), rx.Series()).t.append(ts)
-                        series[(row["venue"], key)].v.append(value)
+                        if not math.isfinite(value) or (key == "mid" and value <= 0):
+                            continue
+                        item = series.setdefault((row["venue"], key), rx.Series())
+                        item.t.append(ts)
+                        item.v.append(value)
                 else:
                     try:
                         price = float(row["price"])
                     except (KeyError, TypeError, ValueError):
                         continue
-                    series.setdefault(row["product"], rx.Series()).t.append(ts)
-                    series[row["product"]].v.append(price)
+                    if not math.isfinite(price) or price <= 0:
+                        continue
+                    item = series.setdefault(row["product"], rx.Series())
+                    item.t.append(ts)
+                    item.v.append(price)
     for item in series.values():
         order = np.argsort(item.t)
         item.t = [item.t[i] for i in order]
@@ -129,46 +137,38 @@ def vector(features):
 
 
 def execution_outcome(rows, times, outcome, multiplier, decision, side, horizon, delay):
-    ask_k, ask_size_k, bid_k, bid_size_k = sc.SIDES[side]
     signal_i = sc.last_at_or_before(times, decision)
-    signal = rows[signal_i]
-    signal_ask = signal.get(ask_k)
-    entry_i = sc.first_fresh_from(
-        rows, times, decision + delay, min(decision + delay + sc.FILL_WINDOW_S, 899.0),
-        lambda r: r.get(ask_k) is not None and r.get(ask_size_k) is not None,
-    )
-    if (signal_ask is None or entry_i is None or rows[entry_i][ask_k] > signal_ask + 1e-9
-            or rows[entry_i][ask_size_k] < 1 or not 0 < rows[entry_i][ask_k] < 1):
+    signal_ask = price(rows[signal_i], side, decision, entry=True) if signal_i >= 0 else None
+    close = 899.0
+    entry_quote = first_order_quote(rows, times, side, decision + delay,
+                                    min(decision + delay + sc.FILL_WINDOW_S, close), entry=True)
+    if signal_ask is None or entry_quote is None or entry_quote[1] > signal_ask + 1e-9:
         return {"filled": False, "entry": None, "future_bid": None, "future_observed": False,
                 "net": 0.0, "net_reason": "missed_entry_zero", "mfe": None, "mae": None,
                 "target_hits": {str(t): False for t in TARGETS}, "time_to_3c": None,
                 "path_observed": False, "unresolved_exit": False,
                 "adaptive_exits": {str(t): {"net": 0.0, "reason": "missed_entry_zero"} for t in TARGETS}}
 
-    entry = rows[entry_i][ask_k]
-    entry_time = times[entry_i]
+    entry_time, entry = entry_quote
     target_time = entry_time + horizon
-    close = min(899.0, 900.0)
 
-    def bid_quote(row):
-        bid, size = row.get(bid_k), row.get(bid_size_k)
-        return bid is not None and size is not None and size >= 1 and 0 < bid < 1
+    def exit_quotes(trigger_time):
+        earliest = trigger_time + delay
+        latest = earliest + sc.FILL_WINDOW_S
+        timely = first_order_quote(rows, times, side, earliest, min(latest, close))
+        late = first_order_quote(rows, times, side, latest + .001, close) if timely is None else None
+        return timely, late
 
-    future_i = sc.first_fresh_from(
-        rows, times, target_time + delay, min(target_time + delay + sc.FILL_WINDOW_S, close), bid_quote,
-    )
-    path_exit_i = future_i if future_i is not None else sc.first_fresh_from(
-        rows, times, target_time + delay + sc.FILL_WINDOW_S + 0.001, close, bid_quote,
-    )
-    path_end = times[path_exit_i] if path_exit_i is not None else target_time
+    timely, late = exit_quotes(target_time)
+    path_exit = timely or late
+    path_end = path_exit[0] if path_exit is not None else target_time
     path = []
     first_hit = {target: None for target in TARGETS}
-    for j in range(entry_i + 1, len(rows)):
+    for j in range(bisect_right(times, entry_time), len(rows)):
         if times[j] > min(path_end, close):
             break
-        row = rows[j]
-        bid, size = row.get(bid_k), row.get(bid_size_k)
-        if not sc.fresh(row) or bid is None or size is None or size < 1 or not 0 < bid < 1:
+        bid = price(rows[j], side, times[j])
+        if bid is None:
             continue
         net = sc.exit_net(bid, entry, multiplier)
         path.append((times[j], net))
@@ -177,25 +177,18 @@ def execution_outcome(rows, times, outcome, multiplier, decision, side, horizon,
                 if first_hit[target] is None and net >= target - 1e-9:
                     first_hit[target] = times[j]
 
-    def exit_after(trigger_time):
-        executable_from = trigger_time + delay
-        exit_i = sc.first_fresh_from(
-            rows, times, executable_from, min(executable_from + sc.FILL_WINDOW_S, close), bid_quote,
-        )
-        if exit_i is not None:
-            return rows[exit_i][bid_k], sc.exit_net(rows[exit_i][bid_k], entry, multiplier), "executable_bid", False
-        late_i = sc.first_fresh_from(
-            rows, times, executable_from + sc.FILL_WINDOW_S + 0.001, close, bid_quote,
-        )
-        if late_i is not None:
-            return rows[late_i][bid_k], sc.exit_net(rows[late_i][bid_k], entry, multiplier), "later_bid", False
+    def settle_exit(on_time, delayed):
+        if on_time is not None:
+            return sc.exit_net(on_time[1], entry, multiplier), "executable_bid", False
+        if delayed is not None:
+            return sc.exit_net(delayed[1], entry, multiplier), "later_bid", False
         settlement = sc.settle_net(outcome, side, entry, multiplier)
         if settlement is None:
-            return None, -entry - sc.fee(entry, 1, multiplier), MAX_MISSING_EXIT_LOSS, True
-        return None, settlement, "settlement_no_bid", False
+            return -entry - sc.fee(entry, 1, multiplier), MAX_MISSING_EXIT_LOSS, True
+        return settlement, "settlement_no_bid", False
 
-    future_bid, net, net_reason, unresolved = exit_after(target_time)
-    future_bid = rows[future_i][bid_k] if future_i is not None else None
+    net, net_reason, unresolved = settle_exit(timely, late)
+    future_bid = timely[1] if timely is not None else None
     if path:
         mfe = max(value for _, value in path)
         mae = min(value for _, value in path)
@@ -203,20 +196,24 @@ def execution_outcome(rows, times, outcome, multiplier, decision, side, horizon,
         mfe = mae = -entry - sc.fee(entry, 1, multiplier)
 
     adaptive_exits = {}
+    hit_times = {}
     for target in TARGETS:
         trigger = first_hit[target]
         if trigger is None:
             adaptive_exits[str(target)] = {"net": net, "reason": f"max_hold_{horizon}s"}
         else:
-            _, adaptive_net, adaptive_reason, _ = exit_after(trigger)
+            exit_quote, late_quote = exit_quotes(trigger)
+            adaptive_net, adaptive_reason, _ = settle_exit(exit_quote, late_quote)
             adaptive_exits[str(target)] = {"net": adaptive_net, "reason": adaptive_reason}
+            if exit_quote is not None and adaptive_net >= target - 1e-9:
+                hit_times[target] = exit_quote[0] - entry_time
 
     return {
         "filled": True, "entry": entry, "entry_time": entry_time,
-        "future_bid": future_bid, "future_observed": future_i is not None,
+        "future_bid": future_bid, "future_observed": timely is not None,
         "net": net, "net_reason": net_reason, "mfe": mfe, "mae": mae,
-        "target_hits": {str(t): first_hit[t] is not None for t in TARGETS},
-        "time_to_3c": first_hit[0.03] - entry_time if first_hit[0.03] is not None else None,
+        "target_hits": {str(t): t in hit_times for t in TARGETS},
+        "time_to_3c": hit_times.get(0.03),
         "path_observed": bool(path), "unresolved_exit": unresolved, "adaptive_exits": adaptive_exits,
     }
 
@@ -228,29 +225,30 @@ def make_samples(paths, books, cross):
         rows = market["rows"]
         if len(rows) < 100:
             continue
-        times = [r["t"] for r in rows]
+        times = [sc.num(r.get("t"), 0, 900) for r in rows]
+        if None in times or any(a >= b for a, b in zip(times, times[1:])):
+            raise ValueError(f"invalid or duplicated timestamps in {market['ticker']}")
         opened = epoch(market["opens_at"])
-        multiplier = market.get("fee_multiplier")
-        multiplier = multiplier if isinstance(multiplier, (int, float)) and math.isfinite(multiplier) else 1.0
+        multiplier = sc.num(market.get("fee_multiplier"), 0, 10)
+        if multiplier is None:
+            raise ValueError(f"unverified fees in {market['ticker']}")
+        feature_rows = fresh_quote_rows(rows)
         for decision in range(30, 871, STEP_S):
             i = sc.last_at_or_before(times, decision)
-            if i < 0 or not sc.fresh(rows[i]):
+            if i < 0:
                 continue
             for side in sc.SIDES:
-                opened = sc.epoch(market["opens_at"])
-                base_features = rx.features(opened + decision, side, rows, times, decision, books, cross)
-                ask_k, ask_size_k, bid_k, bid_size_k = sc.SIDES[side]
                 row = rows[i]
-                ask, size, bid = row.get(ask_k), row.get(ask_size_k), row.get(bid_k)
-                if ask is None or size is None or size < 1 or bid is None or not 0 < ask < 1:
+                if price(row, side, decision) is None or price(row, side, decision, entry=True) is None:
                     continue
+                base_features = rx.features(opened + decision, side, feature_rows, times, decision, books, cross)
                 for delay in DELAYS:
                     for horizon in HORIZONS:
                         if decision + delay + horizon + 4 > 899:
                             continue
                         outcome = execution_outcome(rows, times, market.get("outcome"), multiplier,
                                                     decision, side, horizon, delay)
-                        features = feature_map(market, rows, times, books, cross,
+                        features = feature_map(market, feature_rows, times, books, cross,
                                                decision, side, horizon, delay, base_features)
                         records.append({
                             "ticker": market["ticker"], "opened": opened, "decision": decision,
@@ -266,7 +264,7 @@ def design(records):
     return np.asarray([r["x"] for r in records], dtype=np.float64)
 
 
-def fit_quantile(X, y, quantile, epochs=120, batch_size=512, learning_rate=0.015, seed=13):
+def fit_quantile(X, y, quantile, epochs=120, batch_size=512, learning_rate=0.015, seed=13, *, portable=False):
     """Small minibatch linear quantile regressor; all scaling statistics come from the training slice."""
     mean = X.mean(axis=0)
     scale = X.std(axis=0)
@@ -295,6 +293,9 @@ def fit_quantile(X, y, quantile, epochs=120, batch_size=512, learning_rate=0.015
     def predict(values):
         return np.column_stack(((values - mean) / scale, np.ones(len(values)))) @ weights
 
+    if portable:
+        affine = weights[:-1] / scale
+        return predict, {"weights": affine.tolist(), "offset": float(weights[-1] - affine @ mean)}
     return predict
 
 
@@ -531,6 +532,15 @@ def evaluate(records, train_end=epoch(CALIBRATION_START), calibration_end=epoch(
     return result
 
 
+def _jsonable(x):
+    """JSON needs string keys: tuple keys (e.g. (horizon, delay)) become 'h|d'."""
+    if isinstance(x, dict):
+        return {("|".join(map(str, k)) if isinstance(k, tuple) else k): _jsonable(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [_jsonable(v) for v in x]
+    return x
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kalshi", nargs="+", required=True)
@@ -550,7 +560,7 @@ def main():
     report["target_net_cents"] = [int(target * 100) for target in TARGETS]
     report["protection"] = "No market opening at/after the XEX-TOX prospective start was read."
     with open(args.out, "x", encoding="utf-8") as handle:
-        json.dump(report, handle, indent=1, allow_nan=False)
+        json.dump(_jsonable(report), handle, indent=1, allow_nan=False)
         handle.write("\n")
     print(json.dumps({"status": report["status"], "n_train": report.get("n_train"),
                       "n_calibration": report.get("n_calibration"), "n_test": report.get("n_test"),

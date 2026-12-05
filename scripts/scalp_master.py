@@ -14,6 +14,7 @@ Engines recorded (each a probability-like score toward that contract's bid risin
   kalshi   contract mid (market-implied settlement probability)              — Engine K reference
   flow30   Coinbase/Kraken executed imbalance last 60 s toward the contract (collector)  — Engine I
 """
+import hashlib
 import json
 import math
 import threading
@@ -25,6 +26,45 @@ PATH = Path.home() / "dual-ai-alerts" / "scalp" / "master_shadow.jsonl"
 MAX_BYTES = 200 * 1024 * 1024          # hard cap; stop recording beyond it (≈ 1–2 MB/day expected)
 FLOW_WINDOW_S = 60.0
 MIN_FLOW_COVERAGE_S = FLOW_WINDOW_S * 0.5
+# MASTER v0 (trained 2026-12-05 by scripts/research_master_v0.py on the registered dev cohort; Dec 3-4 protected rows
+# excluded). Two SEPARATE heads: p_settle (contract settles $1) and p_hit5 (+5c after fees within 300 s). Validation
+# (6 markets): settle head does not beat the market price; hit5 head beats the base rate mostly via time left; acting
+# on it lost money. Recorded in SHADOW only for prospective scoring (2026-12-05 07:15Z - 2026-12-07 00:00Z).
+MASTER_V0_PATH = Path(__file__).resolve().parent / "master_v0.json"
+MASTER_V0_SHA = "886337290ca08d11896fe4a27a1792db0f98e362b672ac989b1f1315e3f56862"
+
+
+def load_master_v0(path=MASTER_V0_PATH, sha=MASTER_V0_SHA):
+    try:
+        raw = Path(path).read_bytes().replace(b"\r\n", b"\n")
+    except OSError:
+        return None
+    return json.loads(raw) if hashlib.sha256(raw).hexdigest() == sha else None
+
+
+def _rlogit(p):
+    p = min(max(p, 1e-4), 1 - 1e-4)
+    return math.log(p / (1 - p))
+
+
+def master_v0_score(model, side_row, secs_left):
+    """{head: calibrated p} from one recorded contract side, or None if any input is missing (no imputation)."""
+    if model is None:
+        return None
+    sc, ag, ask = side_row.get("scores") or {}, side_row.get("agreement") or {}, side_row.get("ask")
+    if ask is None or not 0 < ask < 1 or any(sc.get(e) is None for e in ("tox", "chart2", "mom", "flow")):
+        return None
+    feats = {"l_tox": _rlogit(sc["tox"]), "l_chart2": _rlogit(sc["chart2"]), "l_mom": _rlogit(sc["mom"]),
+             "l_flow": _rlogit(sc["flow"]), "mean_logit": ag.get("mean_logit", 0.0),
+             "disagreement": ag.get("disagreement", 0.0), "unanimous": 1.0 if ag.get("unanimous") else 0.0,
+             "secs_left": secs_left / 900, "l_ask": _rlogit(ask), "mom": (side_row.get("mom_cents") or 0) / 100,
+             "flow60": side_row.get("flow60") or 0.0}
+    out = {}
+    for head, h in model["heads"].items():
+        z = h["intercept"] + sum(c * feats[n] for c, n in zip(h["coef"], h["cols"]))
+        z = h["cal"][0] * z + h["cal"][1]
+        out[head] = round(1 / (1 + math.exp(-max(-30.0, min(30.0, z)))), 4)
+    return out
 
 
 def _logit(p):
@@ -59,6 +99,7 @@ class MasterShadow:
     def __init__(self, path=PATH):
         self.path, self.last_slot, self.lock = Path(path), None, threading.Lock()
         self.rows_written = 0
+        self.master_v0 = load_master_v0()
 
     def due(self, ts, market):
         if market is None:
@@ -106,6 +147,8 @@ class MasterShadow:
                                   "flow60": None if flow is None else round(sg * flow, 4),
                                   "scores": {k: (None if v is None else round(v, 4)) for k, v in scores.items()},
                                   "agreement": agreement(scores)}
+            if quote_fresh:
+                out["sides"][side]["master_v0"] = master_v0_score(self.master_v0, out["sides"][side], out["secs_left"])
         line = json.dumps(out, separators=(",", ":"))
         with self.lock:
             try:
@@ -118,5 +161,6 @@ class MasterShadow:
 
     def summary(self):
         return {"status": "RECORDING", "rows_written_since_start": self.rows_written, "grid_s": GRID_S,
+                "master_v0": "SHADOW INFERENCE (not validated)" if self.master_v0 else "MODEL UNAVAILABLE",
                 "label": "SHADOW · master decision layer · records independent engine outputs + disagreement · "
                          "no decisions, no alerts"}

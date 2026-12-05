@@ -21,6 +21,130 @@ Production baseline at start (2026-12-02 05:20Z): Smart Scalp 8770 `8a40887`, or
 | K Last-minute flip | SHADOW flip monitor on 8770 (`23a9267`): final 120 s trailing contract ask/size + Kalshi-implied flip probability (labelled market price). RESEARCH + prospective study FLIP1 (FLIP-G, proxy BRTI) running since 2026-11-30 | 2026-12-02: 174/300 markets; FLIP-G beats constant-rate Brier at all checkpoints but **Kalshi's own trailing-side price is better calibrated at every checkpoint** (significantly at 90 s and 15 s; FLIP1-K, `scripts/research_flip_kalshi_compare.py`); pre-declared economics: few signals, no edge. FLIP WARNING stays shadow. FLIP-K2 (Kalshi trailing mid + FLIP-G + 30 s Coinbase/Kraken flow, train first 60% of 162 FLIP1 markets): validation Brier 0.0606 vs Kalshi mid 0.0601 (CI of difference spans 0) - order flow adds nothing yet; Kalshi price stays the reference. Re-test when FLIP1 completes. |
 | Master decision layer | SHADOW RECORDER INSTALLED 2026-12-02 19:37Z (8770 `cfbf1e5`, CI green; includes Copilot stale-quote fix `a5baf2b`): 30 s rows with tox/chart2/mom/flow scores, Kalshi bid/ask/mid only when fresh, agreement/disagreement -> `scalp/master_shadow.jsonl`. `research_master.py` now includes Copilot's calibrated selective stack (train/calibration/test with purge, Platt, disagreement gate, leave-one-engine-out) | Run ablation after >= 2 days of rows (~2026-12-04 20:00Z); Kalshi price remains the baseline. |
 
+## Takeover 2026-12-05 06:50-07:40Z (RESUME HERE) — Claude owns Codex's assignment (Codex out of credits)
+
+- Branch `fix/opening-selection-learning`. Codex `codex/sledgehammer-scalp-economics` b42b5d5 fully merged.
+  Copilot `copilot/sledgehammer-integration-20261205` 9cc6176 reviewed: install first-report gate, chunk-safe
+  high-water cursor, exporter batch reads integrated in 517e042; report memoization and duplicated visibility test
+  NOT taken (reasons in commit).
+- 0284578 OWNER ENTRY RESTRICTION: scalp BUY hard max 70c on the fresh executable ask (UP/DOWN) in scalp_targets,
+  pred_buy, telegram_policy, and a sender re-check at delivery against `scalp/scalp_entry_quote.json` (fails
+  closed -> ENTRY_PRICE_NOT_SENT). 66-70c needs >= 3c after-fee net at the target; < 20c withheld
+  (VALIDATED_BELOW_20C False). Also fixes the flaky loopback test (drain body before early 403).
+- 13fd626 MASTER v0: `scripts/research_master_v0.py`, artifact `research_artifacts/master/master_v0.json`
+  (sha256 LF 886337290ca08d11896fe4a27a1792db0f98e362b672ac989b1f1315e3f56862), shadow inference in scalp_master.
+  Registered cohorts: dev Dec 2 19-24Z + Dec 5 00-04Z (34 markets), calib Dec 5 04-05:30Z, valid 05:30-07:10Z
+  (6 markets each); Dec 3-4 excluded. PROSPECTIVE (untouched): 2026-12-05 07:15Z - 2026-12-07 00:00Z.
+  Valid: settle head 0.314 log loss vs market ask 0.204; hit5 0.587 vs base 0.668 (market-only 0.594); acting on it
+  -9.5c/trade. Not validated, not promoted.
+- Band study (dev bundle, unconditional entries, 0/3/5/10/15 s delays, +1..+12c objectives): EVERY band negative
+  (-2 to -6c/trade); 66-70c +12c ~0. Live target-scalper ledger (241 scored, Dec 2 23:21Z - Dec 5 06:50Z):
+  71+ = 161 trades -2.65c; 41-50 -7.97c; 51-65 +2.32c (33, noise); 66-70 -6.89c; no 1-40 trades (no table targets).
+- WHY no candidate beats the baseline (dev bundle, 5 s delay): break-even needs the profitable rate 9-15 points
+  above unconditional entry in 21-65c (window-end losers average -25..-36c vs winners +4..+14c), 0-4 points in
+  66-70c. Stops of 10c/20c reshape the distribution but net stays ~ -4..-5c (= spread + fees): contract prices are
+  close to a martingale at 2-5 min, so exits/targets cannot create edge; only predictive information can.
+  Lead-lag entry (10 s Coinbase move, 5 s delay, 20-70c): dev -4.4c, check -2.6c (13) - lead gone by 5 s.
+  Kalshi ask-queue depletion (same ask, size -30..-90% in 10 s; `scripts/research_queue_depletion.py`): dev -4.7..
+  -6.3c, check -4.0c (369, 33 markets); the ask had already stepped up before the 5 s entry in 44%.
+  Conclusion: limitation = absence of exploitable signal in the tested feature families at realistic delay, not
+  calibration or labels; next: features available BEFORE the move (queue depletion on Kalshi itself, Engine C
+  sequences on Dec 5+ data), and entries that do not pay the full spread (a MANUAL resting-bid entry would; owner decision, never automatic).
+- 7e52003 deploy-workflow full suite failed (logs need auth); likeliest cause the loopback RST flake fixed in 0284578.
+- NEXT: CI green on 517e042 -> set S= in /tmp/inst.sh, upload ops/inst_8770.sh, nohup launch; verify_8770.log;
+  check ENTRY_PRICE_NOT_SENT / withheld above_70c in /scalp/api/status target_scalper. Engine C/I training after
+  Dec 5 19:00Z. Storage archive awaits owner approval.
+
+## Continuation 2026-12-05 03:20-04:45Z
+
+- 8770: c429be8 rolled back cleanly (startup starvation); cfdde91 INSTALL_OK 04:04Z, but its first full-history
+  fill still stalled the quote loop (state age up to 107 s, 04:08-04:14Z). Steady state after fill: state age 0-5 s,
+  status API 0.03-0.5 s (was 3.7-13.9 s). b6db5e2 (CI green): 5000-row chunks with pauses, only scored fields
+  cached (8770 had 261 MB swapped), SCALP2-P panel recomputed at most every 10 min; live-ledger snapshot: first fill
+  27.5 s, steady 0.7 s (was 13-32 s), identical to full recompute. Install armed 04:48-04:52Z via
+  ops/inst_8770.sh (enters only between the old build's stalls; no retry after a rollback) + ops/verify_8770.sh.
+- Integrated Copilot 11425df (d42eb3d; kept the target-scalper path, no TESTING relay, no 60 s cooldown) and Codex
+  b42b5d5 (df47b08; research/offline only).
+- Real-data blocker: pinned exporter 3cddb7c refused by its own scan cap on the 55 GB journal. Built the bundle from
+  the private research_scalp extracts instead: handoff/dev_bundle_20261205 (107 markets, manifest sha256
+  2ca21eab6b5c2ce04dfa2648157287536de34579f3c389abd5e2baf3826d978d), Codex verifier passes. Six candidates + adaptive
+  targets run at 3/5/10/15 s: no validated candidate (research_artifacts/hznp/six_candidates_dev_20261205.json).
+- FIRST 6: model v0 weights ~0 (always WAIT) = genuine abstention. Opening 60 s flow sign: dev 59.6% -> later 40%
+  (unstable, rejected). Dec 3-4 forward extracts stay protected (prospective only, per Codex).
+- Storage: / 133 GB, 17 GB free. 8768 journal 59 GB (+~1.5 GB/day, live). OLD 8765 journal
+  kalshi-ai-trading-bot/data/signals_monitor.db = 44 GB, last written 2026-11-19, no process holds it,
+  kalshi-signals.service inactive. Proposal (OWNER APPROVAL for deleting the original): compressed verified archive
+  (zstd, idle I/O, free-space guard), hash-verified round trip, then remove original -> ~+35-40 GB.
+
+## MAX ACCURACY sprint — 2026-12-05 02:15-03:05Z
+
+Root causes found (measured, not guessed; details in commit messages):
+1. 8768 alert "database is locked": sent.sqlite3 is rollback-journal; the opening-window capture cron held a read
+   cursor while doing a full scan of all coinbase trades (venue PK plan), runs overlapped every 15 min (3 at once).
+   Fixed 4f99b25/84c0bf7/dd3b12c (+venue index use, release DB first, prefix id parse, flock in crontab). Lock errors
+   since: 0. My own catch-up run at 02:21Z caused the 7:21 PM MST burst (killed 02:22Z).
+2. Official outcomes stalled since 2026-12-02 21:16Z: 8768 /api/market-history ~56 s > 10 s client timeout.
+   089f5a7: Kalshi public settled list (one request/10 min), server page as fallback. Installed 8768 alerts dd3b12c at
+   02:57Z: INSTALL_OK restarts=0; 221 outcomes backfilled, 0 conflicts.
+3. 8770 FEED DOWN every 3-5 min (82/24 h): slow_worker performance()/tp_metrics re-parsed the full ledger each minute
+   (13-32 s; main loop blocked on GIL 20-60 s, measured via thread wchan vs state age). c429be8 caches parsed rows
+   (identical output, regression test). Recent FINAL 5 WAITs were all `unavailable_at_cutoff` (infrastructure).
+4. Baseline load: A1.Flex 1 OCPU, hypervisor steal ~31%, 8768 prediction loop ~39% (by design, cycle 2.8 s).
+   8768 journal 55 GB growing ~1.5 GB/day, ~17 GB free: disk risk within ~10 days (owner decision needed).
+
+Audit (official Kalshi results, as of 02:31Z): combined opening 53.2% (47 calls/95, 24h), 51.7% (238/663, 7d);
+MINUTE-6 FINAL 97.2% (35/36, 48h), 88.8% (111/125, 7d); FINAL 5 91.0% (61/67, 24h), 83.4% (337/404, 7d);
+FIRST 6 0 directional calls. Target scalper 24h: 94 trades, 59.6% target hit, 70.2% profitable, -2.24c/trade,
+avg win +13.4c, avg loss -39.2c, max DD $2.78; 7d: 222 trades, -3.81c/trade.
+Codex exec audit (dev block, 14 markets): stops cut avg loss to ~-10c but no exit policy is positive.
+
+Next: install 8770 c429be8 after CI (guarded installer, no open position, a few min into a market); forward
+extraction days/2026-12-03-full + 12-04-full running on server (scalp3/fwd_extract.log) -> rerun exit audit on
+forward data; Engine C/I training after ~3 days of levels (Dec 5 evening).
+
+## RULE (re-stated 2026-12-02 20:25Z)
+Model selection / validation only on markets opening before 2026-12-02T03:30Z. Earlier Engine D v2 numbers in this
+file used all of Dec 2 (overlap with XEX-TOX) and are superseded by the re-run with `--val-end`.
+
+## 2026-12-02 20:16Z — 8770 `9449de7` installed (owner's simplified outputs)
+- Telegram: FINAL 5 MIN three lines (measured confidence n>=30 else 'not calibrated'); TESTING BUY/SELL three
+  lines from the shadow scanners (opt-in kinds TESTING_BUY/TESTING_SELL enabled in telegram.json 20:17Z; backup kept).
+  Verified: TESTING BUY 1.1 s, FINAL 5 MIN 0.9 s delivery. Orphan-SELL defect fixed in `7a78499` (install after CI).
+- Dashboard: collapsed SLEDGEHAMMER 1 RESEARCH section (MASTER + A-K, research scoreboard). API 0.18 s.
+- Shadow scanners feeding TESTING BUY are NOT profitable so far (pressure 120 scored, 44% profitable, -$7.17).
+
+## RESUME HERE (checkpoint 2026-12-03 20:35Z)
+Production (Oracle, systemd, independent of any desktop): 8770 `f15ea16` (policy gate, PRED_* kinds, target scalper,
+FINAL 5 MIN owner format); 8768 alert service files from `f15ea16` (legacy opening/minute-6 texts suppressed, FIRST 6
+MIN three-line notice); collector level capture `d1a07de`; kalshi-xvenue; derivatives. telegram.json kinds: account/
+safety + PRED_FINAL5/PRED_BUY/PRED_SELL (FINAL5, RESEARCH_FORECAST, TESTING_* removed => rollback-proof).
+Pinned research-stream disclosure in Telegram (message 3684).
+Hourly server checkpoint: cron :09 -> ~/dual-ai-alerts/ops/checkpoints.jsonl (append-only).
+Overnight (21 h unattended): all services up, 0 restarts; Telegram every hour (BUY/SELL/FINAL5 + FIRST 6 MIN).
+LIVE independent scalps (target scalper): 101 trades, 54% target hit, 61% profitable, -$7.14 (-7.1c/trade) -> NOT
+profitable; consistent with held-out independent-trade test (-12.6c, n=15). Multi-engine gates gave no improvement.
+Server load: 1 core saturated (load ~7, swap ~700 MB) since ~06Z; 8768 engine missed openings 08:00-09:45Z (cause
+inside 8768, not investigated yet; no broad journal scans). Do NOT run test suites on Oracle (use CI).
+DONE 2026-12-03 21:22Z: 8770 `5dd31fa` (one open scalp per market; soak tolerant of the saturated core) and 8768
+alert files `3b169d2` (FIRST 6 MIN claim status). Verified live: BUY/SELL same side, TARGET REACHED x2, FINAL 5 MIN,
+FIRST 6 MIN SENT; 0 restarts. Two earlier attempts were safely rolled back by the soak (no code change applied).
+NEXT RESEARCH: scalp decision layer still unproven — try (1) exit-rule research (earlier time exits / stop on bid
+deterioration) on independent trades, (2) entries conditioned on master recorder agreement once >= 2 days of rows,
+(3) Engine C training on level history (>= 2026-12-05), (4) Engine F with >= 5 days of derivatives.
+
+## 2026-12-02 21:11Z — 8770 `b291267` installed (fix + owner formats), 90 s installer soak + 90 s watch passed
+- 0 restarts, 0 errors, research panel 12 rows, scanners SCANNING (passed through DATA STALE at start-up), API
+  0.02-0.22 s, 3.8% CPU / 123 MB. Telegram: FINAL 5 MIN three lines; TESTING BUY/SELL (SELL only after a
+  delivered BUY). FIRST 6 MIN Telegram format = 8768 production minute-6 message: unchanged, awaiting owner decision.
+
+## 2026-12-02 20:46Z — INCIDENT: 8770 crash after installing `2162fa4`; rolled back to `cfbf1e5` at 20:47:44
+- Cause: research panel concatenated scanner 'open' fields; a DATA STALE view holds a count (int) -> TypeError out
+  of the main loop; systemd restarted 8770 once (~16 s down). Same code in `9449de7` (no crash in its 30 min).
+- No open position; account/alert services unaffected. Rollback verified (build cfbf1e5, 0 restarts, no errors).
+- Fix `09d1cb1` (type-tolerant + safe_build guard + regression tests); installer now soaks 90 s (no restart, health
+  passing) before INSTALL_OK, else automatic rollback (`8455d4a`, Linux-tested). Reinstall after CI.
+- Rule: after every 8770 install, watch NRestarts + API for >= 90 s, not one probe.
+
 ## PRIORITIZED TASK QUEUE (resume here after a restart)
 1. DONE: collector level capture (19:08Z, `d1a07de`); 8770 master recorder (19:37Z, `cfbf1e5`). Engine I trade collector
    (19:45Z, `c36f24c`, `kalshi-xvenue`). Server load unchanged (~3.2). Frozen tests: decision needs strict AND clarified readings (provenance

@@ -41,14 +41,14 @@ def test_flip_monitor_only_in_final_two_minutes_and_uses_executable_ask(tmp_path
 
 
 def test_new_formats_exist_but_cannot_be_delivered():
-    for kind in ("BUY_SIGNAL", "SELL_SIGNAL", "FLIP_WARNING", "FLIP_CANCELLED"):
-        assert kind not in sn.KIND_PRIORITY and kind not in sn.DEFAULT_CONFIG["kinds"]
-    for kind in (sn.TESTING_BUY, sn.TESTING_SELL):                 # owner-approved TESTING kinds: opt-in only
-        assert kind in sn.KIND_PRIORITY and kind not in sn.DEFAULT_CONFIG["kinds"]
+    import telegram_policy as tp
+    for kind in ("BUY_SIGNAL", "SELL_SIGNAL", "FLIP_WARNING", "FLIP_CANCELLED", "TESTING_BUY", "RESEARCH_FORECAST",
+                 "FINAL5", "PAPER_BUY"):
+        assert tp.check(kind, "x")[0] is False                    # refused by the authoritative policy
     previews = sn.synthetic_previews(1796180000.0)
     assert len(previews) == 3 and all(p.startswith("[SYNTHETIC PREVIEW — NOT A SIGNAL]") for p in previews)
-    assert all(len(p.splitlines()) == 4 for p in previews)          # tag line + exactly three lines
-    assert "BUY SIGNAL · TESTING" in previews[0] and "FINAL 5 MIN" in previews[2]
+    for kind, p in zip(("PRED_BUY", "PRED_SELL", "PRED_FINAL5"), previews):
+        assert tp.check(kind, p.split("\n", 1)[1]) == (True, None)
 
 
 def test_reporting_reads_never_block_the_quote_loop(tmp_path):

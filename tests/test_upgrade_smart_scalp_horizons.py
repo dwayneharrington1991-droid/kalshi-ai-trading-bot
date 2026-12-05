@@ -10,7 +10,11 @@ ROOT = Path(__file__).resolve().parents[1]
 SHA, PRIOR = "a" * 40, "b" * 40
 
 
-@pytest.mark.parametrize("case,expected", [("pass", 0), ("bad_postflight", 5), ("stale_horizon", 5), ("live_mode", 1)])
+@pytest.mark.parametrize(
+    "case,expected",
+    [("pass", 0), ("bad_postflight", 5), ("stale_horizon", 5), ("live_mode", 1),
+     ("missing_performance", 7), ("stale_performance", 7)],
+)
 def test_upgrade_only_restarts_scalp_and_restores_previous_code(tmp_path, case, expected):
     root = tmp_path / "ops"
     repo = tmp_path / "repo"
@@ -30,7 +34,7 @@ def test_upgrade_only_restarts_scalp_and_restores_previous_code(tmp_path, case, 
     stub = r'''
 id() { echo opc; }
 systemctl() { [[ "$1 $2" == "is-active --quiet" ]]; }
-sleep() { :; }
+sleep() { SECONDS=$((SECONDS + ${1:-0})); }
 sudo() {
   [[ "$*" == '-n -l /usr/bin/systemctl restart kalshi-smart-scalp kalshi-scalp-telegram kalshi-scalp-account' ]] && return 0
   [[ "$*" == '-n /usr/bin/systemctl restart kalshi-smart-scalp kalshi-scalp-telegram kalshi-scalp-account' ]] || return 91
@@ -50,20 +54,27 @@ curl() {
       local receipt
       receipt=$(date +%s)
       if [[ $CASE == stale_horizon ]]; then receipt=$((receipt-20)); fi
-      printf '{"generated_at":"%s","mode":"PAPER / SHADOW","status":"WAIT","live_trading":"DISABLED","build_commit":"%s","scalp_horizons":{"version":"bid-direction-v1","mode":"PAPER / SHADOW","primary_call":"WAIT","quote_received_at":%s,"contracts":{"UP":{"bid":0.4,"ask":0.42},"DOWN":{"bid":0.58,"ask":0.6}}}}\n' "$(date -u +%FT%TZ)" "$sha" "$receipt";;
+      local report_time
+      report_time=$(date -u +%FT%TZ)
+      if [[ $CASE == missing_performance ]]; then report_time=""; fi
+      if [[ $CASE == stale_performance ]]; then report_time=$(date -u -d '5 minutes ago' +%FT%TZ); fi
+      printf '{"generated_at":"%s","mode":"PAPER / SHADOW","status":"WAIT","live_trading":"DISABLED","build_commit":"%s","performance":{"books":{}},"performance_updated_at":"%s","scalp_horizons":{"version":"bid-direction-v1","mode":"PAPER / SHADOW","primary_call":"WAIT","quote_received_at":%s,"contracts":{"UP":{"bid":0.4,"ask":0.42},"DOWN":{"bid":0.58,"ask":0.6}}}}\n' "$(date -u +%FT%TZ)" "$sha" "$report_time" "$receipt";;
     *) return 87;;
   esac
 }
 '''
     script = tmp_path / "test-upgrade.sh"
     script.write_text(stub + launch)
-    env = dict(os.environ, OPS=str(root), SOURCE=str(ROOT), CASE=case, NEW_SHA=SHA, PYTHONDONTWRITEBYTECODE="1")
+    env = dict(os.environ, OPS=str(root), SOURCE=str(ROOT), CASE=case, NEW_SHA=SHA, PYTHONDONTWRITEBYTECODE="1",
+               SOAK_CHECKS="2")
     result = subprocess.run(["bash", str(script), SHA], env=env, capture_output=True, text=True, timeout=15)
     assert result.returncode == expected, result.stdout + result.stderr
     assert journal.read_bytes() == b"historical evidence"
     assert (code / "INSTALLED_COMMIT").read_text().strip() == (SHA if case == "pass" else PRIOR)
     assert ("INSTALL_OK" in result.stdout) == (case == "pass")
-    if case in ("bad_postflight", "stale_horizon"):
+    if case in ("bad_postflight", "stale_horizon", "missing_performance", "stale_performance"):
         assert "ROLLED_BACK" in result.stderr and (code / "previous").is_file()
+    if case in ("missing_performance", "stale_performance"):
+        assert "first historical performance report not ready" in result.stderr
     if case == "live_mode":
         assert not (root / "restarts").exists()

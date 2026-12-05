@@ -10,6 +10,7 @@ Output stays private on the server: ~/dual-ai-alerts/private/opening_windows/YYY
 """
 import gzip
 import json
+import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -20,13 +21,24 @@ WINDOW_S = 180
 WARMUP_S = 2  # the first grid timestamp may use a receipt up to two seconds earlier
 LOOKBACK_S = 1800
 SCHEMA = "opening-window-capture-v2"
+_MID = re.compile(r"\"market_id\": \"([A-Za-z0-9_.-]+)\"")
 
 
-def captured(out_dir=OUT):
+def captured(out_dir=OUT, now=None):
+    """Market ids already written. With `now`, only the day files a 30-minute lookback can touch (today, yesterday):
+    re-reading every day file each run grew without bound (2026-12-05 CPU audit)."""
     done = set()
-    for p in sorted(out_dir.glob("*.jsonl.gz")) if out_dir.exists() else []:
+    files = sorted(out_dir.glob("*.jsonl.gz")) if out_dir.exists() else []
+    if now is not None:
+        keep = {f"{now - timedelta(days=k):%Y%m%d}.jsonl.gz" for k in (0, 1)}
+        files = [p for p in files if p.name in keep]
+    for p in files:
         with gzip.open(p, "rt") as fh:
-            done.update(json.loads(line)["market_id"] for line in fh if line.strip())
+            for line in fh:
+                if not line.strip():
+                    continue
+                m = _MID.search(line, 0, 400)         # rows start {"schema": ..., "market_id": ...}: skip the ticks
+                done.add(m.group(1) if m else json.loads(line)["market_id"])
     return done
 
 
@@ -36,7 +48,7 @@ def window_row(flow, ticker, opens, closes, now):
               "received_at": datetime.fromtimestamp(rts, timezone.utc).isoformat(), "side": side, "size": size}
              for tid, raw, ets, rts, side, size, price in flow.execute(
                  "SELECT trade_id, event_at_raw, event_ts, received_ts, side, size, price FROM trades "
-                 "WHERE venue='coinbase' AND received_ts>=? AND received_ts<? ORDER BY received_ts, trade_id",
+                 "WHERE +venue='coinbase' AND received_ts>=? AND received_ts<? ORDER BY received_ts, trade_id",  # +venue: use trades_received (the PK-on-venue plan scanned every coinbase trade; runs overlapped)
                  (o - WINDOW_S - WARMUP_S, o))]
     cov = [{"event": e, "at": datetime.fromtimestamp(t, timezone.utc).isoformat()}
            for e, t in flow.execute("SELECT event, at FROM trade_coverage WHERE venue='coinbase' AND at<=? ORDER BY at", (o,))]
@@ -57,12 +69,18 @@ def window_row(flow, ticker, opens, closes, now):
 
 def run(alerts, flowdb, now=None, out_dir=OUT):
     now = now or datetime.now(timezone.utc)
-    a = sqlite3.connect(f"file:{alerts}?mode=ro", uri=True)
+    # sent.sqlite3 is a rollback-journal DB written by the live alert service: read the openings and CLOSE before the
+    # slow trade queries (an open cursor held a SHARED lock -> "database is locked" in the alert service, 2026-12-05)
+    a = sqlite3.connect(f"file:{alerts}?mode=ro", uri=True, timeout=5)
+    try:
+        openings = a.execute(
+            "SELECT ticker, opens_at, closes_at FROM openings WHERE kind='READY' AND opens_at>=? AND opens_at<=?",
+            ((now - timedelta(seconds=LOOKBACK_S)).isoformat(), (now - timedelta(seconds=5)).isoformat())).fetchall()
+    finally:
+        a.close()
     f = sqlite3.connect(f"file:{flowdb}?mode=ro", uri=True, timeout=5)
-    done = captured(out_dir)
-    rows = [window_row(f, t, o, c, now) for t, o, c in a.execute(
-        "SELECT ticker, opens_at, closes_at FROM openings WHERE kind='READY' AND opens_at>=? AND opens_at<=?",
-        ((now - timedelta(seconds=LOOKBACK_S)).isoformat(), (now - timedelta(seconds=5)).isoformat())) if t not in done]
+    done = captured(out_dir, now)
+    rows = [window_row(f, t, o, c, now) for t, o, c in openings if t not in done]
     if rows:
         out_dir.mkdir(parents=True, exist_ok=True)
         with gzip.open(out_dir / f"{now:%Y%m%d}.jsonl.gz", "at") as fh:

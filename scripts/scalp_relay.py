@@ -1,74 +1,53 @@
-"""TESTING BUY / SELL relay: turns shadow-scanner opportunities into the owner's three-line BUY / SELL SIGNAL
-notices (heading TESTING; no engine names, no statistics). Research only: it queues text, never orders.
+"""BUY / SELL relay (owner's three-line format; experimental research stream with a pinned disclosure).
 
-Rules (owner's Telegram policy):
-  * at most one open TESTING position per contract side at a time (across all scanners: no duplicates);
-  * at most PER_MARKET TESTING BUY notices per 15-minute market;
-  * a SELL is sent only for a BUY that was actually relayed, at the executable exit bid, with an honest reason;
-  * no price target is invented: the BUY says 'SELL TARGET unavailable' unless a model provides one.
-Delivery is opt-in through telegram.json kinds (TESTING_BUY, TESTING_SELL); both are lowest priority, so they are
-dropped first under rate limits and never delay account, risk, opening or FINAL 5 MIN notices.
+Rules:
+  * a BUY is sent ONLY with a model-produced executable SELL target; without a credible target nothing is sent;
+  * duplicate protection: at most one open notified position per contract side (no arbitrary per-market cap);
+  * a SELL is sent only for a BUY that was actually delivered (SENT), at the executable exit bid, with the reason
+    TARGET REACHED, FORECAST DETERIORATED or WINDOW ENDED;
+  * scanning continues for the whole market on both sides; after a SELL the side is free for the next opportunity.
 """
 import scalp_notify as notify
 
-PER_MARKET = 3
+PER_MARKET = None
 
 
 class TestingRelay:
-    def __init__(self, queue, per_market=PER_MARKET, outbox=None, scanners=()):
-        self.queue, self.per_market, self.outbox = queue, per_market, outbox
-        self.open = {}            # (ticker, side) -> {(book, signal id): relayed}
-        self.count = {}           # ticker -> BUY notices queued, restored from the durable outbox
-        self.restore(outbox, scanners)
+    def __init__(self, queue, per_market=PER_MARKET, delivered=None, target=None):
+        # delivered(dedup_key) -> True only if that notice actually reached Telegram (SENT); a SELL is never sent
+        # for a BUY the owner did not receive (disabled, expired, rate-limited or still queued)
+        self.queue, self.per_market, self.delivered = queue, per_market, delivered
+        self.target = target       # target(details) -> executable bid target or None (no credible target -> no BUY)
+        self.open = {}            # (ticker, side) -> (book, signal id)
+        self.count = {}           # ticker -> BUY notices relayed
 
     def hook(self, book):
         return lambda kind, d: self.on_event(book, kind, d)
 
-    def restore(self, outbox, scanners):
-        if outbox is not None:
-            for ticker, count in outbox.db.execute(
-                    "SELECT ticker, COUNT(*) FROM notices WHERE kind=? AND dedup_key LIKE 'TB|%' "
-                    "AND ticker IS NOT NULL GROUP BY ticker", (notify.TESTING_BUY,)):
-                self.count[ticker] = count
-            delivered = {key for (key,) in outbox.db.execute(
-                "SELECT dedup_key FROM notices WHERE kind=? AND status='SENT' AND dedup_key LIKE 'TB|%'",
-                (notify.TESTING_BUY,))}
-        else:
-            delivered = set()
-
-        for scanner in scanners:
-            for position in scanner.open:
-                ticker, side, signal_id = position["ticker"], position["side"], position["id"]
-                key = (ticker, side)
-                dedup = f"TB|{scanner.BOOK}|{signal_id}"
-                self.open.setdefault(key, {})[(scanner.BOOK, signal_id)] = dedup in delivered
-
     def on_event(self, book, kind, d):
         key = (d["ticker"], d["side"])
         if kind == "BUY":
-            if self.open.get(key) or self.count.get(d["ticker"], 0) >= self.per_market:
+            if key in self.open or (self.per_market is not None and self.count.get(d["ticker"], 0) >= self.per_market):
                 return False
-            ok = self.queue(d["ts"], notify.TESTING_BUY, f"TB|{book}|{d['id']}",
-                            notify.testing_buy(d["side"], d["ts"], d["ask"], d.get("target")), ticker=d["ticker"])
+            tgt = d.get("target")
+            if tgt is None and self.target is not None:
+                try:
+                    tgt = self.target(d)
+                except Exception:  # noqa: BLE001 - no credible target -> no BUY
+                    tgt = None
+            text = notify.pred_buy(d["side"], d["ts"], d["ask"], tgt)
+            if text is None:
+                return False
+            ok = self.queue(d["ts"], notify.PRED_BUY, f"TB|{book}|{d['id']}", text, ticker=d["ticker"])
             if ok:
-                self.open.setdefault(key, {})[(book, d["id"])] = True
+                self.open[key] = (book, d["id"])
                 self.count[d["ticker"]] = self.count.get(d["ticker"], 0) + 1
             return ok
-        token = (book, d["id"])
-        if kind == "SELL" and token in self.open.get(key, {}):
-            relayed = self.open[key].pop(token)
-            if not self.open[key]:
-                del self.open[key]
-            if relayed and self.outbox is not None:
-                dedup = f"TB|{book}|{d['id']}"
-                row = self.outbox.db.execute(
-                    "SELECT 1 FROM notices WHERE kind=? AND dedup_key=? AND status='SENT'",
-                    (notify.TESTING_BUY, dedup),
-                ).fetchone()
-                relayed = row is not None
-            if not relayed:
+        if kind == "SELL" and self.open.get(key) == (book, d["id"]):
+            del self.open[key]
+            if self.delivered is not None and not self.delivered(f"TB|{book}|{d['id']}"):
                 return False
-            reason = d.get("reason") or "5-MIN WINDOW ENDED"
-            return self.queue(d["ts"], notify.TESTING_SELL, f"TS|{book}|{d['id']}",
-                              notify.testing_sell(d["side"], d["ts"], d.get("bid"), reason), ticker=d["ticker"])
+            reason = d.get("reason") or "WINDOW ENDED"
+            return self.queue(d["ts"], notify.PRED_SELL, f"TS|{book}|{d['id']}",
+                              notify.pred_sell(d["side"], d["ts"], d.get("bid"), reason), ticker=d["ticker"])
         return False

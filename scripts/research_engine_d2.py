@@ -28,6 +28,7 @@ import research_xex as rx  # noqa: E402
 from research_scalp3_tpx import markets  # noqa: E402
 
 BAR, BTC_CTX, HOR = 5.0, 512, 60
+VAL_END = "2026-12-02T03:30:00+00:00"
 HS = (120, 180, 240, 300)
 
 
@@ -77,7 +78,7 @@ def keys_and_contexts(a, books):
 
 def select(keys, split, n_train):
     tr = [i for i, k in enumerate(keys) if k[1] < split]
-    va = [i for i, k in enumerate(keys) if k[1] >= split]
+    va = [i for i, k in enumerate(keys) if split <= k[1] < VAL_END]      # protected windows never forecast
     random.Random(1).shuffle(tr)
     return sorted(tr[:n_train]) + va
 
@@ -132,7 +133,7 @@ def evaluate_all(a, books, cross):
                 f[key] = v if key.endswith("_wid") else sg * v
             sub.append(dict(s, f=f))
         tr = [s for s in sub if s["opens"] < a.split]
-        va = [s for s in sub if s["opens"] >= a.split]
+        va = [s for s in sub if a.split <= s["opens"] < a.val_end]      # protected windows excluded
         res = {"seconds_compute": float(z["seconds"]), "train": len(tr), "val": len(va)}
         for h in HS:
             r = {}
@@ -178,6 +179,7 @@ def main():
     ap.add_argument("--cross", nargs="+", required=True)
     ap.add_argument("--split", default="2026-12-02T00:00:00+00:00")
     ap.add_argument("--train-sample", type=int, default=1500)
+    ap.add_argument("--val-end", default="2026-12-02T03:30:00+00:00")
     ap.add_argument("--cache", required=True)
     ap.add_argument("--model")
     ap.add_argument("--evaluate", action="store_true")

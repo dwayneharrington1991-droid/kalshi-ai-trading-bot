@@ -17,6 +17,7 @@ NO TRADE (data fine, no rule fires), BUY UP NOW / BUY DOWN NOW (paper signal), W
 """
 import http.client
 import hashlib
+import copy
 import json
 import math
 import os
@@ -40,6 +41,7 @@ from scalp_opportunity import ToxScanner, ChartScanner  # noqa: E402
 from scalp_chart2 import CoinbaseHistory  # noqa: E402
 from scalp_master import MasterShadow  # noqa: E402
 from scalp_relay import TestingRelay  # noqa: E402
+from scalp_targets import TargetScalper  # noqa: E402
 import sledgehammer_panel  # noqa: E402
 import scalp_notify as notify  # noqa: E402
 from scalp_account import market_close_ts  # noqa: E402
@@ -306,6 +308,8 @@ class Engine:
         self.cb_history = None               # per-second Coinbase rows for CHART2 (created in main())
         self.master = None                   # SHADOW master decision recorder (created in main())
         self.master_last = None
+        self.targets = None                  # live BUY/SELL with model-produced targets (created in main())
+        self.targets_summary, self.targets_summary_at = {}, 0.0
         self.horizon_view = None
         self.horizon_scores = None
         self.horizon_scored_at = None
@@ -1060,7 +1064,7 @@ class Engine:
         p_dir = None if forecast == "WAIT" else (p if forecast == "UP" else 1 - p)   # probability of the call
         if unavailable:
             if t <= FINAL5_AT_S + FINAL5_NOTIFY_LATE_S:
-                self.notify(ts, "FINAL5", f"FINAL5|{m['ticker']}",
+                self.notify(ts, notify.PRED_FINAL5, f"PRED_FINAL5|{m['ticker']}",
                             notify.final5_call(m["ticker"], "WAIT", None, ts, None, unavailable=True))
             return
         self.preview(ts, text := preview.final5_alert(m["ticker"], forecast, p_dir,
@@ -1069,7 +1073,7 @@ class Engine:
                                               {"label": "retrospective holdout only (FRONTIER1 minute 10); "
                                                         "probability is unvalidated"}, None,
                                               remaining_s=m["closes"] - ts))
-        self.notify(ts, "FINAL5", f"FINAL5|{m['ticker']}",
+        self.notify(ts, notify.PRED_FINAL5, f"PRED_FINAL5|{m['ticker']}",
                     notify.final5_call(m["ticker"], forecast, p_dir, ts, self.final5_history(p_dir, m["ticker"])))
 
     def final5_history(self, p_call, exclude_ticker=None):
@@ -1419,18 +1423,83 @@ def price_band(p):
     return "other"
 
 
-def tp_metrics(ledger):
-    """SCALP2-P accuracy on labelled (filled, fully resolved) predictions; all other predictions counted."""
+def _ledger_cache(ledger, name):
+    """Per-ledger-object cache of parsed append-only event rows (events are never updated or deleted)."""
+    caches = getattr(ledger, "_parsed_cache", None)
+    if caches is None:
+        caches = {}
+        try:
+            ledger._parsed_cache = caches
+        except AttributeError:                      # objects without attribute support: no caching
+            return {"last_id": 0}
+    return caches.setdefault(name, {"last_id": 0})
+
+
+TP_METRICS_EVERY_S = 600.0   # SCALP2-P research scoring (dashboard panel): recomputed at most every 10 minutes
+CACHE_CHUNK = 5000           # rows per read while filling a cache (bounded GIL hold and memory peak)
+CACHE_CHUNK_PAUSE_S = 0.2    # pause between chunks so the quote loop keeps running during the first fill
+_PERF_KEYS = ("version", "spike", "reason", "target_net", "entry", "position_id", "concurrent_at_entry", "hold_s",
+              "worst", "books", "decided_t", "fill_delay")
+
+
+def _new_rows(ledger, cache, sql_kinds, columns):
+    """Append-only rows with id > cache['last_id'], read in bounded chunks (the first fill reads all history).
+    High-water cursor (Copilot 18e48f2 idea, adapted to chunks): MAX(id) is read FIRST from a committed snapshot and
+    every chunk is bounded by it, so the cursor can then skip past other kinds' rows without ever skipping an
+    unread row of these kinds (ids <= high water are all committed; later rows have larger ids)."""
+    out = []
     with ledger.lock:
-        all_preds = {i: (ticker, side, json.loads(d or "{}")) for i, ticker, side, d in ledger.db.execute(
-            "SELECT id,ticker,side,detail FROM events WHERE kind='TARGET_PREDICTION'")}
-        rows = ledger.db.execute(
-            "SELECT ticker,side,detail FROM events WHERE kind='TARGET_PREDICTION_OUTCOME' ORDER BY id").fetchall()
+        high = ledger.db.execute("SELECT COALESCE(MAX(id), 0) FROM events").fetchone()[0]
+    while True:
+        with ledger.lock:
+            chunk = ledger.db.execute(
+                f"SELECT {columns} FROM events WHERE id>? AND id<=? AND kind IN ({sql_kinds}) ORDER BY id LIMIT ?",
+                (cache["last_id"], high, CACHE_CHUNK)).fetchall()
+        out.extend(chunk)
+        if chunk:
+            cache["last_id"] = chunk[-1][0]
+        if len(chunk) < CACHE_CHUNK:
+            cache["last_id"] = max(cache["last_id"], high)
+            return out
+        time.sleep(CACHE_CHUNK_PAUSE_S)
+
+
+def _pick(d, keys):
+    return {k: d[k] for k in keys if k in d}
+
+
+def _horizons(v):
+    return {h: v[h] for h in TP_HORIZONS if h in v} if isinstance(v, dict) else None
+
+
+def tp_metrics(ledger):
+    """SCALP2-P accuracy on labelled (filled, fully resolved) predictions; all other predictions counted.
+
+    Rows are parsed once and cached on the ledger object: re-parsing every row each minute took ~22 s of a ~32 s
+    performance() call on the one-core server and stalled the quote loop (FEED DOWN notices, 2026-12-05)."""
+    cache = _ledger_cache(ledger, "tp")
+    if "preds" not in cache:
+        cache["preds"], cache["outcome_rows"] = {}, []
+    new = _new_rows(ledger, cache, "'TARGET_PREDICTION','TARGET_PREDICTION_OUTCOME'", "id,kind,ticker,side,detail")
+    for k, (i, kind, ticker, side, d) in enumerate(new):
+        if k % 2000 == 1999:
+            time.sleep(0.005)                       # first fill parses the whole history: let the quote loop run
+        d = json.loads(d or "{}")
+        if kind == "TARGET_PREDICTION":            # only the fields scored below are kept (memory/swap)
+            cache["preds"][i] = (ticker, side, {"label_version": d.get("label_version"), "p": _horizons(d.get("p")),
+                                                 "train_base_rate": _horizons(d.get("train_base_rate"))})
+        else:
+            o = _pick(d, ("prediction_id", "label_version", "status", "filled"))
+            o["hits"] = _horizons(d.get("hits"))
+            cache["outcome_rows"].append((ticker, side, o))
+    cache["dirty"] = cache.get("dirty", False) or bool(new)
+    if "result" in cache and (not cache["dirty"] or now_ts() - cache.get("computed", 0) < TP_METRICS_EVERY_S):
+        return copy.deepcopy(cache["result"])      # research panel: unchanged or recomputed at most every 10 min
+    all_preds, rows = cache["preds"], cache["outcome_rows"]
     version = TP_LABEL_VERSION if any(p.get("label_version") == TP_LABEL_VERSION for _, _, p in all_preds.values()) else None
     preds = {i: r for i, r in all_preds.items() if r[2].get("label_version") == version}
     outcomes, duplicates = {}, 0
-    for ticker, side, detail in rows:
-        o = json.loads(detail or "{}")
+    for ticker, side, o in rows:
         pid = o.get("prediction_id")
         if type(pid) is not int or pid not in preds or preds[pid][:2] != (ticker, side) or o.get("label_version") != version:
             continue
@@ -1487,6 +1556,8 @@ def tp_metrics(ledger):
                               "mean_predicted": sum(p_ for p_, _, _ in pairs) / n, "brier": brier,
                               "brier_train_base_rate": brier_base, "auc": auc,
                               "calibration_deciles": calibration, "meets_study_minimum": n >= 2000}
+    res["computed_at"] = iso(now_ts())
+    cache["result"], cache["computed"], cache["dirty"] = copy.deepcopy(res), now_ts(), False
     return res
 
 
@@ -1552,23 +1623,35 @@ def flip_monitor(engine, now):
 
 
 def performance(ledger):
+    # append-only event rows are fetched and JSON-parsed once (cached on the ledger object), then re-scored in
+    # (ts, id) order each call: identical output, without re-reading the whole history every minute
+    cache = _ledger_cache(ledger, "perf")
+    if "rows" not in cache:
+        cache["rows"], cache["excluded"], cache["fills"] = [], set(), {}
+    new = _new_rows(ledger, cache, "'PAPER_SIGNAL','PAPER_FILL','PAPER_MISSED','PAPER_EXIT','PAPER_SETTLED',"
+                    "'MANUAL_SELL_CONFIRMED','SIGNAL_OUTCOME','DATA_DEFECT'", "id, ts, kind, book, net, detail, ticker, side")
     with ledger.lock:
-        rows = ledger.db.execute("SELECT kind, book, net, detail, ticker FROM events WHERE kind IN "
-                                 "('PAPER_SIGNAL','PAPER_FILL','PAPER_MISSED','PAPER_EXIT','PAPER_SETTLED',"
-                                 "'MANUAL_SELL_CONFIRMED','SIGNAL_OUTCOME') ORDER BY ts,id").fetchall()
-        excluded = set()
-        for tk, detail in ledger.db.execute("SELECT ticker, detail FROM events WHERE kind='DATA_DEFECT'"):
-            excluded |= {(b, tk) for b in json.loads(detail or "{}").get("books", [])}
         f5 = ledger.db.execute("SELECT ticker, ts, forecast, outcome, p_up_kalshi, p_up_fair, up_bid, up_ask, "
                                "detail FROM final5").fetchall()
         conflicts = {ticker for (ticker,) in ledger.db.execute("SELECT ticker FROM final5_outcome_conflicts")}
-        fills = {i: (side, json.loads(d or "{}")) for i, side, d in
-                 ledger.db.execute("SELECT id, side, detail FROM events WHERE kind='PAPER_FILL'")}
+    for k, (i, ts_, kind, book, net, detail, ticker, side) in enumerate(new):
+        if k % 2000 == 1999:
+            time.sleep(0.005)                       # first fill parses the whole history: let the quote loop run
+        d = _pick(json.loads(detail or "{}"), _PERF_KEYS)     # only the fields scored below (memory/swap)
+        if kind == "DATA_DEFECT":
+            cache["excluded"] |= {(b, ticker) for b in d.get("books", [])}
+        else:
+            if kind == "PAPER_FILL":
+                cache["fills"][i] = (side, d)
+            cache["rows"].append((ts_, i, kind, book, net, d, ticker))
+    if new:
+        cache["rows"].sort(key=lambda r: (r[0], r[1]))
+    excluded, fills = cache["excluded"], cache["fills"]
     out = {}
     ov = {"cum": 0.0, "peak": 0.0, "dd": 0.0}       # chronological drawdown over the current-version rule books
-    rows = [r for r in rows if (r[1], r[4]) not in excluded]
-    for kind, book, net, detail, _ in rows:
-        ver = json.loads(detail or "{}").get("version", LEGACY_VERSION) if book != "manual" else STRATEGY_VERSION
+    rows = [r for r in cache["rows"] if (r[3], r[6]) not in excluded]
+    for _ts, _id, kind, book, net, parsed, _ in rows:
+        ver = parsed.get("version", LEGACY_VERSION) if book != "manual" else STRATEGY_VERSION
         book = book if ver == STRATEGY_VERSION else f"{book} [old {ver}]"
         b = out.setdefault(book, {"signals": 0, "spike_scored": 0, "spikes": 0, "filled": 0, "missed": 0,
                                   "closed": 0, "wins": 0, "net": 0.0,
@@ -1576,7 +1659,7 @@ def performance(ledger):
                                   "target_hit_sample": 0, "target_hits": 0,
                                   "peak": 0.0, "max_dd": 0.0, "cum": 0.0})
         if kind == "SIGNAL_OUTCOME":
-            sp = json.loads(detail or "{}").get("spike")
+            sp = parsed.get("spike")
             if sp is None:
                 b["spike_unscored"] = b.get("spike_unscored", 0) + 1
             else:
@@ -1589,7 +1672,7 @@ def performance(ledger):
         elif kind == "PAPER_MISSED":
             b["missed"] += 1
         elif net is not None:
-            d = json.loads(detail or "{}")
+            d = parsed
             reason = d.get("reason") or kind
             b.setdefault("exit_reasons", {})[reason] = b.setdefault("exit_reasons", {}).get(reason, 0) + 1
             target = sc.num(d.get("target_net"), 0)
@@ -1693,11 +1776,14 @@ class ReadOnlyLedger:
         self.lock = threading.Lock()
 
 
-def slow_worker(engine, ledger, horizons_path, period=60.0, poll=5.0):
+PERF_FIRST_DELAY_S = 240.0   # the first (full-history) report waits until the service is warm (installer soak)
+
+
+def slow_worker(engine, ledger, horizons_path, period=60.0, poll=5.0, first_delay=PERF_FIRST_DELAY_S):
     """Minute-scale reporting work (official outcomes, leftover settlement, performance, opening alerts, the
     once-per-market horizon scoreboard) OFF the quote loop: on this one-core server it used to stop Kalshi polling for
     11-14 s every minute (58 stale gaps per hour, measured 2026-12-02)."""
-    ro, next_perf = None, 0.0
+    ro, next_perf = None, now_ts() + first_delay
     while True:
         ts = now_ts()
         if ts >= next_perf:
@@ -1710,9 +1796,9 @@ def slow_worker(engine, ledger, horizons_path, period=60.0, poll=5.0):
                     engine.settle_leftovers(ts, outcomes)
                 perf = performance(ro)
                 alerts = opening_alerts()
+                completed_at = iso(now_ts())       # installer first-report readiness gate (Copilot 18e48f2)
                 with engine.lock:
-                    engine.state["performance"] = perf
-                    engine.state["opening_alerts"] = alerts
+                    engine.state.update(performance=perf, performance_updated_at=completed_at, opening_alerts=alerts)
             except Exception as exc:  # noqa: BLE001
                 ro = None
                 engine.errors = (engine.errors + [f"{iso(ts)} perf {type(exc).__name__}: {exc}"])[-5:]
@@ -1821,6 +1907,19 @@ def final5_metrics(rows, *, conflicts=(), official=None):
     return result
 
 
+def write_entry_quote(ts, market, row, fresh, path=None):
+    """Latest executable asks for the sender's BUY re-validation immediately before Telegram delivery (70% max)."""
+    q = {"ticker": market["ticker"] if market else None, "written_at": ts, "fresh": bool(fresh and row is not None)}
+    qt = row.get("quote_t") if row is not None else None
+    q["quote_received_at"] = market["opens"] + qt if market and isinstance(qt, (int, float)) else None   # exchange time
+    for side, (ak, asz, _, _) in sc.SIDES.items():
+        q[side] = {"ask": row.get(ak), "size": row.get(asz)} if row is not None else {}
+    path = Path(path or notify.ENTRY_QUOTE_FILE)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(q))
+    os.replace(tmp, path)
+
+
 def official_outcomes(db, now):
     """Load completed, unconflicted settlements from the local official-result mirror."""
     def seconds(value):
@@ -1833,14 +1932,15 @@ def official_outcomes(db, now):
     conflicts = set()
     fields = {name for _, name, *_ in db.execute("PRAGMA table_info(official_outcome_conflicts)")}
     if "seen_at" in fields:
-        for ticker, stamp in db.execute("SELECT ticker,seen_at FROM official_outcome_conflicts"):
+        for ticker, stamp in db.execute("SELECT ticker,seen_at FROM official_outcome_conflicts").fetchall():
             observed = seconds(stamp)
             if observed is None or observed <= now:
                 conflicts.add(ticker)
     elif "ticker" in fields:
-        conflicts.update(t for (t,) in db.execute("SELECT ticker FROM official_outcome_conflicts"))
+        conflicts.update(t for (t,) in db.execute("SELECT ticker FROM official_outcome_conflicts").fetchall())
     outcomes = {}
-    for ticker, opened, outcome, seen in db.execute("SELECT ticker,opens_at,outcome,seen_at FROM outcomes7"):
+    # fetchall first: sent.sqlite3 is the alert service's rollback-journal DB and an open cursor blocks its writes
+    for ticker, opened, outcome, seen in db.execute("SELECT ticker,opens_at,outcome,seen_at FROM outcomes7").fetchall():
         close, start, observed = market_close_ts(ticker), seconds(opened), seconds(seen)
         if (ticker in conflicts or close is None or start is None or observed is None or outcome not in ("UP", "DOWN")
                 or abs(start + 900 - close) >= .001 or not close <= observed <= now):
@@ -1915,8 +2015,20 @@ def serve(engine, ledger):
             else:
                 self.send(404, b'{"error":"not found"}')
 
+        def _drain(self):
+            # consume a small unread request body before an early refusal: closing a socket with unread data makes
+            # the kernel send RST, and the client sees a connection reset instead of the 403/404/415 (flaky CI)
+            try:
+                n = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                return
+            if 0 < n <= 4096:
+                self.rfile.read(n)
+
         def do_POST(self):
             path = urlsplit(self.path).path
+            if path not in ("/api/manual/buy", "/api/manual/sell", "/scalp/api/manual/buy", "/scalp/api/manual/sell")                     or not manual_origin_allowed(self.headers.get("Origin", ""), self.headers.get("Host", ""), proxy_origin)                     or self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+                self._drain()
             if path not in ("/api/manual/buy", "/api/manual/sell", "/scalp/api/manual/buy", "/scalp/api/manual/sell"):
                 return self.send(404, b'{"error":"not found"}')
             if not manual_origin_allowed(self.headers.get("Origin", ""), self.headers.get("Host", ""), proxy_origin):
@@ -1969,9 +2081,20 @@ def main():
     next_disc, next_slow, ref_cache = 0.0, 0.0, (None, None)
     engine.cb_history = CoinbaseHistory()
     engine.master = MasterShadow()
-    relay = TestingRelay(engine.notify, outbox=engine.outbox, scanners=(engine.tox, engine.chart))
-    engine.tox.on_event = relay.hook(engine.tox.BOOK)
-    engine.chart.on_event = relay.hook(engine.chart.BOOK)
+    def _delivered(key):
+        try:
+            r = engine.outbox.db.execute("SELECT status FROM notices WHERE dedup_key=?", (key,)).fetchone()
+            return bool(r) and r[0] == "SENT"
+        except Exception:  # noqa: BLE001 - unknown delivery -> do not send a SELL
+            return False
+    # BUY/SELL notices now come ONLY from the target scalper (frozen target-table-v1); the XEX scanners keep running
+    # in shadow (ledger, master recorder, research panel) but no longer feed Telegram.
+    engine.targets = TargetScalper(ledger, notify=engine.notify,
+                                   delivered=_delivered if engine.outbox is not None else None)
+    try:
+        engine.targets.restore()
+    except sqlite3.Error:
+        pass
     threading.Thread(target=slow_worker, args=(engine, ledger, HOME / "horizons.sqlite3"), name="slow-work",
                      daemon=True).start()
     while True:
@@ -2040,6 +2163,19 @@ def main():
                     engine.tox_summary = dict(engine.tox_summary, **engine.tox.view_cache)
             except Exception as exc:  # noqa: BLE001 - the shadow scanner never disturbs the paper service
                 engine.errors = (engine.errors + [f"{iso(ts)} opportunity scanner {type(exc).__name__}"])[-5:]
+            try:                                   # live BUY/SELL scalps (isolated: never stops the service)
+                if engine.targets is not None:
+                    mkt_t = engine.market
+                    fresh_t = bool(mkt_t and engine.rows and engine.usable_quote(ts - mkt_t["opens"]))
+                    engine.targets.step(ts, mkt_t, engine.rows[-1] if engine.rows else None, fresh_t)
+                    write_entry_quote(ts, mkt_t, engine.rows[-1] if engine.rows else None, fresh_t)
+                    if ts - engine.targets_summary_at >= 30 or not engine.targets_summary:
+                        engine.targets_summary, engine.targets_summary_at = engine.targets.summary(), ts
+                    else:
+                        engine.targets_summary = dict(engine.targets_summary, **engine.targets.last,
+                                                      withheld=dict(engine.targets.withheld))
+            except Exception as exc:  # noqa: BLE001
+                engine.errors = (engine.errors + [f"{iso(ts)} target scalper {type(exc).__name__}"])[-5:]
             try:
                 if engine.master is not None and engine.master.due(ts, engine.market):
                     engine.master_last = engine.master.record(ts, engine.market, engine.rows[-1] if engine.rows else None, fresh,
@@ -2070,8 +2206,9 @@ def main():
                 "opportunity_scanner": engine.tox_summary,
                 "opportunity_scanner_chart2": engine.chart_summary,
                 "master_shadow": engine.master.summary() if engine.master is not None else None,
+                "target_scalper": engine.targets_summary,
                 "flip_monitor": flip_monitor(engine, ts),
-                "sledgehammer": sledgehammer_panel.build(iso(ts), engine.tox_summary, engine.chart_summary,
+                "sledgehammer": sledgehammer_panel.safe_build(iso(ts), engine.tox_summary, engine.chart_summary,
                                                          engine.master_last, intel, flip_monitor(engine, ts),
                                                          engine.live_final5 if active_market else None,
                                                          bool(active_market)),

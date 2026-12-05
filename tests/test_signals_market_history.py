@@ -145,6 +145,24 @@ def test_opening_coverage_bounds_recent_rows_and_counts_missing_openings(tmp_pat
     ]
 
 
+def test_market_history_summary_refreshes_after_market_rollover(tmp_path):
+    journal = Journal(tmp_path / "market-history-rollover.db")
+    with journal.connect() as db:
+        _insert_market(db, "KXBTC15M-ROLLOVER-OLD", NOW - timedelta(minutes=5))
+
+    before = journal.market_history_page(limit=1, now=NOW)
+    assert before["summary"]["observed_markets"] == 1
+    assert before["markets"][0]["ticker"] == "KXBTC15M-ROLLOVER-OLD"
+
+    with journal.connect() as db:
+        _insert_market(db, "KXBTC15M-ROLLOVER-NEW", NOW + timedelta(minutes=10))
+
+    after = journal.market_history_page(limit=1, now=NOW)
+    assert after["summary"]["observed_markets"] == 2
+    assert after["markets"][0]["ticker"] == "KXBTC15M-ROLLOVER-NEW"
+    assert after["markets"][0]["status"] == "OPEN"
+
+
 def test_market_history_http_route_is_bounded_and_validates_cursor(tmp_path):
     monitor = Monitor(None, Journal(tmp_path / "market-history-http.db"))
     server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(monitor))

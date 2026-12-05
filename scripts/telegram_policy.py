@@ -31,6 +31,9 @@ FORMATS = {
                             r"(TARGET REACHED|FORECAST DETERIORATED|WINDOW ENDED)$"),
 }
 DIRECTION = {"UP": "🟢 UP", "DOWN": "🔴 DOWN", "WAIT": "🟡 WAIT"}
+# Owner, 2026-12-05: HARD MAXIMUM scalp BUY price 70% (UP and DOWN), no exceptions for confidence or momentum.
+# Applies only to new scalp entries (PRED_BUY); SELL, exits, safety warnings and FIRST6/MINUTE-6/FINAL5 are untouched.
+SCALP_MAX_BUY = 0.70
 
 
 def pct(p):
@@ -49,6 +52,9 @@ def check(kind, text):
             side = "UP" if lines[1].startswith("🟢 BUY UP") else "DOWN"
             if not lines[2].startswith(f"SELL {side} @ "):
                 return False, "the SELL target must be for the same contract side as the BUY"
+            buy = float(lines[1].split(" @ ")[1].rstrip("%")) / 100
+            if buy > SCALP_MAX_BUY + 1e-9:
+                return False, f"BUY price above the owner's {SCALP_MAX_BUY:.0%} hard maximum"
         if kind in ("PRED_FIRST6", "PRED_FINAL5"):
             lines = text.split("\n")
             if lines[1] == DIRECTION["WAIT"] and lines[2] != "Confidence: none":

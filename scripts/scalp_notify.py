@@ -320,7 +320,7 @@ def hm(t):
 
 def pred_buy(side, at_ts, ask, target):
     """BUY SIGNAL — only with a model-produced executable SELL target (no target -> no BUY)."""
-    if target is None:
+    if target is None or ask is None or ask > telegram_policy.SCALP_MAX_BUY + 1e-9:   # owner's 70% hard maximum
         return None
     pc = telegram_policy.pct
     mark = "🟢 BUY UP" if side == "UP" else "🔴 BUY DOWN"
@@ -555,8 +555,41 @@ def load_credentials(path=CRED_FILE):
     return cfg if cfg.get("TELEGRAM_BOT_TOKEN") and cfg.get("TELEGRAM_CHAT_ID") else None
 
 
-def sender_pass(ob, cfg, cred, now, send=telegram_send, *, clock=None):
-    """One delivery pass over QUEUED notices (highest priority first). Returns list of (id, status)."""
+ENTRY_QUOTE_FILE = HOME / "scalp_entry_quote.json"   # written every engine second by smart_scalp_service
+ENTRY_QUOTE_MAX_AGE_S = 3.0
+
+
+def buy_side(text):
+    lines = (text or "").splitlines()
+    line = lines[1] if len(lines) > 1 else ""
+    return "UP" if line.startswith("🟢 BUY UP") else "DOWN" if line.startswith("🔴 BUY DOWN") else None
+
+
+def entry_quote_check(ticker, side, now, path=None):
+    """(True, None) only if the engine's latest FRESH executable ask for this contract side is <= the 70% hard
+    maximum with size >= 1, for the same market. Anything unknown -> (False, reason): the BUY is withheld."""
+    try:
+        q = json.loads(Path(path or ENTRY_QUOTE_FILE).read_text())
+    except (OSError, ValueError):
+        return False, "no current executable quote at delivery"
+    if not isinstance(q, dict) or q.get("ticker") != ticker or side not in ("UP", "DOWN"):
+        return False, "executable quote is for a different market"
+    written = q.get("written_at")
+    if not isinstance(written, (int, float)) or not -1.0 <= now - written <= ENTRY_QUOTE_MAX_AGE_S or not q.get("fresh"):
+        return False, "executable quote not fresh at delivery"
+    s = q.get(side) or {}
+    ask, size = s.get("ask"), s.get("size")
+    if not isinstance(ask, (int, float)) or not 0 < ask < 1 or not isinstance(size, (int, float)) or size < 1:
+        return False, "no executable ask with size at delivery"
+    if ask > telegram_policy.SCALP_MAX_BUY + 1e-9:
+        return False, f"executable ask {ask:.2f} above the {telegram_policy.SCALP_MAX_BUY:.0%} hard maximum at delivery"
+    return True, None
+
+
+def sender_pass(ob, cfg, cred, now, send=telegram_send, *, clock=None, entry_check=None):
+    """One delivery pass over QUEUED notices (highest priority first). Returns list of (id, status).
+    entry_check(ticker, side, now) -> (ok, reason): re-validates a PRED_BUY's fresh executable ask immediately before
+    delivery (owner's 70% hard maximum); run_sender always passes entry_quote_check."""
     done = []
     rows = ob.db.execute("SELECT id, created_at, kind, priority, ticker, expires_at, market_opens, text FROM notices "
                          "WHERE status='QUEUED' ORDER BY priority DESC, id LIMIT 50").fetchall()
@@ -597,6 +630,16 @@ def sender_pass(ob, cfg, cred, now, send=telegram_send, *, clock=None):
                 ob.db.execute("UPDATE notices SET status=?, error=? WHERE id=? AND status='SENDING'",
                               (status, reason or "opening-alert quiet window began after claim", id_))
                 done.append((id_, status))
+                continue
+        if kind == PRED_BUY and entry_check is not None:
+            try:
+                ok_px, why_px = entry_check(ticker, buy_side(text), clock() if clock is not None else now)
+            except Exception:  # noqa: BLE001 - unknown price at delivery -> withhold the BUY
+                ok_px, why_px = False, "entry price check failed"
+            if not ok_px:
+                ob.db.execute("UPDATE notices SET status='ENTRY_PRICE_NOT_SENT', error=? WHERE id=? AND status='SENDING'",
+                              (why_px, id_))
+                done.append((id_, "ENTRY_PRICE_NOT_SENT"))
                 continue
         try:
             if kind == RESEARCH_FORECAST and send is telegram_send:
@@ -659,7 +702,7 @@ def run_sender(poll_s=0.5):
         cfg = load_config()
         try:
             watchdog(ob, now, HOME / "scalp_latest.json", state)
-            for id_, st in sender_pass(ob, cfg, cred, now, clock=now_ts):
+            for id_, st in sender_pass(ob, cfg, cred, now, clock=now_ts, entry_check=entry_quote_check):
                 if st == "FAILED":
                     last_error = ob.db.execute("SELECT error FROM notices WHERE id=?", (id_,)).fetchone()[0]
         except sqlite3.Error as exc:

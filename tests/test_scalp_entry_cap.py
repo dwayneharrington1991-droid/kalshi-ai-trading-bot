@@ -1,0 +1,105 @@
+"""Owner's scalp entry-price restriction (2026-12-05): hard maximum 70c on the fresh executable ask (UP and DOWN),
+66-70c only with real after-fee upside, < 20c only with validated evidence (none yet), re-validated at delivery.
+SELL / exits / FIRST6 / FINAL5 are never restricted."""
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "scripts"))
+import scalp_notify as sn  # noqa: E402
+import scalp_targets as st  # noqa: E402
+import smart_scalp_service as ss  # noqa: E402
+import telegram_policy as tp  # noqa: E402
+
+OPEN = 1_800_000_000.0
+MKT = {"ticker": "KXBTC15M-T", "opens": OPEN, "closes": OPEN + 900}
+# every 5c band has a +20c (or +2c for the 65 band) target so only the price rules decide
+MODEL = {"left_bands": [[315, 900]], "table": {f"{b:02d}|0": {"offset_c": 6 if b == 65 else 20} for b in range(0, 100, 5)}}
+
+
+def row(ua, da, size=10):
+    return {"ua": ua, "uas": size, "ub": ua - .02, "ubs": size, "da": da, "das": size, "db": da - .02, "dbs": size}
+
+
+def make(tmp_path):
+    sent = []
+    s = st.TargetScalper(ss.Ledger(tmp_path / "l.sqlite3"),
+                         notify=lambda ts, kind, key, text, **kw: sent.append((kind, text)) or True, model=MODEL)
+    return s, sent
+
+
+def test_policy_and_formatter_refuse_any_buy_above_70():
+    assert sn.pred_buy("UP", OPEN, 0.71, 0.90) is None and sn.pred_buy("DOWN", OPEN, 0.95, 0.99) is None
+    ok = sn.pred_buy("DOWN", OPEN, 0.70, 0.85)
+    assert ok and tp.check("PRED_BUY", ok) == (True, None)
+    forged = ok.replace("@ 70%", "@ 71%", 1)
+    assert tp.check("PRED_BUY", forged)[0] is False and "70%" in tp.check("PRED_BUY", forged)[1]
+    assert tp.check("PRED_BUY", ok.replace("@ 70%", "@ 70.5%", 1))[0] is False
+    # SELL and directional predictions are untouched
+    assert tp.check("PRED_SELL", sn.pred_sell("UP", OPEN, 0.97, "TARGET REACHED"))[0]
+    assert tp.check("PRED_FINAL5", "FINAL 5 MIN — 2:10 PM\n🔴 DOWN\nConfidence: 92%")[0]
+
+
+def test_scalper_never_buys_above_70_on_either_side_regardless_of_target(tmp_path):
+    s, sent = make(tmp_path)
+    s.step(OPEN + 400, MKT, row(ua=.85, da=.75), True)
+    assert sent == [] and s.withheld["above_70c_hard_max"] == 2
+
+
+def test_below_20_withheld_without_validated_evidence_and_66_70_need_upside(tmp_path):
+    s, sent = make(tmp_path)
+    s.step(OPEN + 400, MKT, row(ua=.85, da=.15), True)              # DOWN 15c: no validated low-price model
+    assert sent == [] and s.withheld["below_20c_unvalidated"] == 1
+    s.step(OPEN + 401, MKT, row(ua=.66, da=.80), True)              # UP 66c: +6c target -> net 2c < 3c
+    assert sent == [] and s.withheld["66_70c_insufficient_upside"] == 1
+    s.step(OPEN + 402, MKT, row(ua=.70, da=.80), True)              # UP 70c with +20c target -> allowed
+    assert [k for k, _ in sent] == ["PRED_BUY"] and "🟢 BUY UP @ 70%" in sent[0][1]
+
+
+def test_preferred_range_buy_records_its_price_band(tmp_path):
+    s, sent = make(tmp_path)
+    s.step(OPEN + 400, MKT, row(ua=.80, da=.40), True)
+    assert "🔴 BUY DOWN @ 40%" in sent[0][1]
+    d = s.ledger.db.execute("SELECT detail FROM events WHERE kind=?", (st.KIND_SIGNAL,)).fetchone()[0]
+    assert json.loads(d)["price_band"] == "21-40"
+    assert [st.price_band(x) for x in (.20, .21, .50, .65, .66, .70, .71)] == \
+        ["1-20", "21-40", "41-50", "51-65", "66-70", "66-70", "71+"]
+
+
+def _queue_buy(ob, ask, now):
+    text = sn.pred_buy("UP", now, ask, 0.85)
+    ob.queue(now, sn.PRED_BUY, f"TGT|BUY|{ask}", text, ticker=MKT["ticker"], market_opens=OPEN)
+
+
+def _cfg():
+    return dict(sn.DEFAULT_CONFIG, enabled=True, kinds=[sn.PRED_BUY], quiet_windows=[])
+
+
+def test_sender_revalidates_fresh_executable_ask_immediately_before_delivery(tmp_path):
+    qf = tmp_path / "q.json"
+    now = OPEN + 400
+    check = lambda tk, side, t: sn.entry_quote_check(tk, side, t, path=qf)   # noqa: E731
+    out = []
+    send = lambda cred, text, **kw: out.append(text) or "1"             # noqa: E731
+    ob = sn.Outbox(tmp_path / "n.sqlite3")
+    # price moved to 72c after the BUY was queued at 64c -> withheld
+    ss.write_entry_quote(now, MKT, row(ua=.72, da=.30), True, path=qf)
+    _queue_buy(ob, 0.64, now)
+    assert sn.sender_pass(ob, _cfg(), {"x": 1}, now + .3, send=send, clock=lambda: now + .3,
+                          entry_check=check)[0][1] == "ENTRY_PRICE_NOT_SENT" and out == []
+    # stale quote file -> withheld; fresh 66c -> sent
+    ss.write_entry_quote(now - 10, MKT, row(ua=.60, da=.30), True, path=qf)
+    _queue_buy(ob, 0.60, now)
+    assert sn.sender_pass(ob, _cfg(), {"x": 1}, now, send=send, clock=lambda: now,
+                          entry_check=check)[0][1] == "ENTRY_PRICE_NOT_SENT"
+    ss.write_entry_quote(now, MKT, row(ua=.66, da=.30), True, path=qf)
+    _queue_buy(ob, 0.65, now)
+    assert sn.sender_pass(ob, _cfg(), {"x": 1}, now, send=send, clock=lambda: now,
+                          entry_check=check)[0][1] == "SENT" and len(out) == 1
+
+
+def test_entry_quote_check_fails_closed():
+    now = OPEN
+    assert sn.entry_quote_check(MKT["ticker"], "UP", now, path=Path("/nonexistent/q.json"))[0] is False
+    assert sn.entry_quote_check(MKT["ticker"], None, now)[0] is False

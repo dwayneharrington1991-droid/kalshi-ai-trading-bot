@@ -31,6 +31,32 @@ TABLE_SHA = "7f4fc157bb1b0a97fd8a13ffd245e45b6703dd4fdb1935e51708808b5d844359"
 BOOK, KIND_SIGNAL, KIND_EXIT = "TARGET_SCALP_SHADOW", "SHADOW_TGT_SIGNAL", "SHADOW_TGT_EXIT"
 MIN_LEFT, WINDOW_S, CLOSE_GUARD_S, MIN_NET = 315.0, 300.0, 10.0, 0.01
 COOLDOWN_S = 0.0                   # replaced by one-open-scalp-per-market duplicate protection (2026-12-02)
+# Owner entry-price restriction (2026-12-05), on the fresh EXECUTABLE ask of either contract (never the midpoint):
+#   * > 70c: never (no exception for confidence or momentum);
+#   * 66-70c: only with a positive after-fee expectancy band and real upside (MIN_UPSIDE_HIGH net at the target);
+#   * 20-65c: preferred range;
+#   * < 20c: only with independently VALIDATED predictive evidence; no validated low-price model exists yet, so
+#     VALIDATED_BELOW_20C is False and these are withheld (reason below_20c_unvalidated).
+MAX_ENTRY_ASK, PREFERRED_MAX_ASK, MIN_ENTRY_ASK = 0.70, 0.65, 0.20
+MIN_UPSIDE_HIGH = 0.03
+VALIDATED_BELOW_20C = False
+
+
+def price_band(ask):
+    c = round(ask * 100, 1)
+    return ("1-20" if c <= 20 else "21-40" if c <= 40 else "41-50" if c <= 50 else "51-65" if c <= 65
+            else "66-70" if c <= 70 else "71+")
+
+
+def entry_price_reason(ask, target):
+    """None if the owner's entry-price rules allow this BUY; otherwise the withheld reason."""
+    if ask > MAX_ENTRY_ASK + 1e-9:
+        return "above_70c_hard_max"
+    if ask < MIN_ENTRY_ASK - 1e-9 and not VALIDATED_BELOW_20C:
+        return "below_20c_unvalidated"
+    if ask > PREFERRED_MAX_ASK + 1e-9 and (target is None or sc.exit_net(target, ask, 1.0) < MIN_UPSIDE_HIGH):
+        return "66_70c_insufficient_upside"
+    return None
 
 
 def load_table(path=TABLE_PATH, sha=TABLE_SHA):
@@ -139,13 +165,20 @@ class TargetScalper:
             if ask is None or row[asz] is None or row[asz] < 1:
                 self._why("no_liquidity")
                 continue
+            if ask > MAX_ENTRY_ASK + 1e-9:                      # hard maximum before any model is consulted
+                self._why("above_70c_hard_max")
+                continue
             tgt = target_for(self.model, ask, left)
             if tgt is None:
                 self._why("no_target")
                 continue
+            why = entry_price_reason(ask, tgt)
+            if why is not None:
+                self._why(why)
+                continue
             exit_by = min(ts + WINDOW_S, market["closes"] - CLOSE_GUARD_S)
             sid = self.ledger.add(ts, KIND_SIGNAL, BOOK, market["ticker"], side, 1, ask, target=tgt, exit_by=exit_by,
-                                  table_sha=TABLE_SHA, label="experimental; executable ask at signal")
+                                  table_sha=TABLE_SHA, price_band=price_band(ask), label="experimental; executable ask at signal")
             self.open[side] = {"id": sid, "ts": ts, "ticker": market["ticker"], "side": side, "entry": ask,
                                "target": tgt, "exit_by": exit_by}
             self._queue(ts, sn.PRED_BUY, f"TGT|BUY|{sid}", sn.pred_buy(side, ts, ask, tgt), market["ticker"])

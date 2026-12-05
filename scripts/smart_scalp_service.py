@@ -1901,6 +1901,17 @@ def final5_metrics(rows, *, conflicts=(), official=None):
     return result
 
 
+def write_entry_quote(ts, market, row, fresh, path=None):
+    """Latest executable asks for the sender's BUY re-validation immediately before Telegram delivery (70% max)."""
+    q = {"ticker": market["ticker"] if market else None, "written_at": ts, "fresh": bool(fresh and row is not None)}
+    for side, (ak, asz, _, _) in sc.SIDES.items():
+        q[side] = {"ask": row.get(ak), "size": row.get(asz)} if row is not None else {}
+    path = Path(path or notify.ENTRY_QUOTE_FILE)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(q))
+    os.replace(tmp, path)
+
+
 def official_outcomes(db, now):
     """Load completed, unconflicted settlements from the local official-result mirror."""
     def seconds(value):
@@ -1996,8 +2007,20 @@ def serve(engine, ledger):
             else:
                 self.send(404, b'{"error":"not found"}')
 
+        def _drain(self):
+            # consume a small unread request body before an early refusal: closing a socket with unread data makes
+            # the kernel send RST, and the client sees a connection reset instead of the 403/404/415 (flaky CI)
+            try:
+                n = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                return
+            if 0 < n <= 4096:
+                self.rfile.read(n)
+
         def do_POST(self):
             path = urlsplit(self.path).path
+            if path not in ("/api/manual/buy", "/api/manual/sell", "/scalp/api/manual/buy", "/scalp/api/manual/sell")                     or not manual_origin_allowed(self.headers.get("Origin", ""), self.headers.get("Host", ""), proxy_origin)                     or self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+                self._drain()
             if path not in ("/api/manual/buy", "/api/manual/sell", "/scalp/api/manual/buy", "/scalp/api/manual/sell"):
                 return self.send(404, b'{"error":"not found"}')
             if not manual_origin_allowed(self.headers.get("Origin", ""), self.headers.get("Host", ""), proxy_origin):
@@ -2137,6 +2160,7 @@ def main():
                     mkt_t = engine.market
                     fresh_t = bool(mkt_t and engine.rows and engine.usable_quote(ts - mkt_t["opens"]))
                     engine.targets.step(ts, mkt_t, engine.rows[-1] if engine.rows else None, fresh_t)
+                    write_entry_quote(ts, mkt_t, engine.rows[-1] if engine.rows else None, fresh_t)
                     if ts - engine.targets_summary_at >= 30 or not engine.targets_summary:
                         engine.targets_summary, engine.targets_summary_at = engine.targets.summary(), ts
                     else:

@@ -25,7 +25,8 @@ def _score(summary, target):
     s = summary or {}
     scored, wins = s.get("scored") or 0, s.get("wins") or 0
     return {"target": target, "correct": wins, "incorrect": scored - wins,
-            "pending": max(0, (s.get("signals") or 0) - (s.get("closed") or 0)), "evaluated": scored,
+            "pending": max(0, (s.get("signals") or 0) - (s.get("closed") or 0)),
+            "unscored": s.get("unscored") or 0, "evaluated": scored,
             "accuracy": round(wins / scored, 3) if scored else None,
             "simulated_net": s.get("net_total"), "coverage": None}
 

@@ -33,6 +33,61 @@ def test_relay_dedupes_sides_caps_markets_and_only_sells_what_it_bought():
     assert [k for k, _ in sent] == ["TESTING_BUY", "TESTING_SELL", "TESTING_BUY"]
 
 
+def test_relay_restores_open_positions_and_market_cap_after_restart(tmp_path):
+    outbox = sn.Outbox(tmp_path / "notify.sqlite3")
+    assert outbox.queue(100, sn.TESTING_BUY, "TB|TOX|1", "buy", ticker="M1")
+    outbox.db.execute("UPDATE notices SET status='SENT' WHERE dedup_key='TB|TOX|1'")
+    scanner = type("Scanner", (), {
+        "BOOK": "TOX",
+        "open": [{"ticker": "M1", "side": "UP", "id": 1}],
+    })()
+    queued = []
+
+    def queue(ts, kind, key, text, **kwargs):
+        queued.append((kind, key))
+        return outbox.queue(ts, kind, key, text, **kwargs)
+
+    relay = scalp_relay.TestingRelay(queue, per_market=2, outbox=outbox, scanners=(scanner,))
+    tox = relay.hook("TOX")
+    assert not tox("BUY", {"ts": 101, "ticker": "M1", "side": "UP", "id": 2, "ask": .4})
+    assert tox("SELL", {"ts": 102, "ticker": "M1", "side": "UP", "id": 1, "bid": .45})
+    assert tox("BUY", {"ts": 103, "ticker": "M1", "side": "DOWN", "id": 3, "ask": .5})
+    assert not tox("BUY", {"ts": 104, "ticker": "M1", "side": "UP", "id": 4, "ask": .4})
+    assert [kind for kind, _ in queued] == [sn.TESTING_SELL, sn.TESTING_BUY]
+
+
+def test_relay_does_not_send_orphan_sell_when_buy_was_not_delivered(tmp_path):
+    outbox = sn.Outbox(tmp_path / "notify.sqlite3")
+    relay = scalp_relay.TestingRelay(
+        lambda ts, kind, key, text, **kwargs: outbox.queue(ts, kind, key, text, **kwargs),
+        outbox=outbox,
+    )
+    tox = relay.hook("TOX")
+    assert tox("BUY", {"ts": 100, "ticker": "M1", "side": "UP", "id": 1, "ask": .4})
+    assert not tox("SELL", {"ts": 405, "ticker": "M1", "side": "UP", "id": 1, "bid": .45})
+    assert outbox.db.execute("SELECT kind FROM notices ORDER BY id").fetchall() == [(sn.TESTING_BUY,)]
+
+
+def test_testing_notice_policy_rejects_missing_or_expired_market_clock():
+    n = {"kind": sn.TESTING_BUY, "priority": sn.P_HOLD, "ticker": "M1",
+         "created_at": 1001, "expires_at": 1100, "market_opens": None}
+    assert sn.decide(n, 1002, sn.DEFAULT_CONFIG | {"enabled": True, "kinds": [sn.TESTING_BUY]}, 0, {})[0] == "STALE_NOT_SENT"
+    n["market_opens"] = 900
+    assert sn.decide(n, 1002, sn.DEFAULT_CONFIG | {"enabled": True, "kinds": [sn.TESTING_BUY]}, 0, {})[0] == "SEND"
+    assert sn.decide(n, 1000, sn.DEFAULT_CONFIG | {"enabled": True, "kinds": [sn.TESTING_BUY]}, 0, {})[0] == "STALE_NOT_SENT"
+
+
+def test_engine_drops_testing_sell_for_previous_market(tmp_path):
+    import smart_scalp_service as ss
+
+    e = ss.Engine(ss.Ledger(tmp_path / "scalp.sqlite3"))
+    e.outbox = sn.Outbox(tmp_path / "notify.sqlite3")
+    e.new_market({"ticker": "CURRENT", "opens": 1000, "closes": 1900, "strike": 100_000}, 1000)
+    assert not e.notify(1050, sn.TESTING_SELL, "TS|TOX|1", "old market",
+                        ticker="PREVIOUS")
+    assert e.outbox.db.execute("SELECT COUNT(*) FROM notices").fetchone()[0] == 0
+
+
 def test_panel_is_honest_and_scores_targets_separately():
     tox = {"status": "SCANNING", "p_bid_rise": {"UP": .6, "DOWN": .4}, "call_above": .56, "signals": 10, "closed": 8,
            "scored": 8, "wins": 3, "net_total": -0.4, "open": []}
@@ -46,3 +101,11 @@ def test_panel_is_honest_and_scores_targets_separately():
     assert e["H"]["target"] != e["B"]["target"]                                   # settlement vs contract price
     b = p["scoreboard"]["B"]
     assert (b["correct"], b["incorrect"], b["pending"], b["accuracy"]) == (3, 5, 2, 0.375)
+    assert b["unscored"] == 0
+
+
+def test_panel_keeps_unrecoverable_exits_visible_as_unscored():
+    tox = {"signals": 5, "closed": 4, "scored": 3, "unscored": 1, "wins": 2, "net_total": -.1}
+    board = sp.build("t", tox, {}, None, {}, {}, None, True)["scoreboard"]["B"]
+    assert board["correct"] == 2 and board["incorrect"] == 1
+    assert board["pending"] == 1 and board["unscored"] == 1

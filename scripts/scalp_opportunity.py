@@ -102,7 +102,13 @@ class ToxScanner:
 
     # --- shared machinery
     def new_market(self, ticker):
-        self.ticker, self.last_signal = ticker, {}
+        with self.ledger.lock:
+            signals = self.ledger.db.execute(
+                "SELECT side, MAX(ts) FROM events WHERE book=? AND kind=? AND ticker=? GROUP BY side",
+                (self.BOOK, self.KIND_SIGNAL, ticker)).fetchall()
+        self.ticker = ticker
+        self.last_signal = {side: ts for side, ts in signals
+                            if side in SIDES and type(ts) in (int, float) and math.isfinite(ts)}
 
     def restore(self):
         """Reopen shadow entries that a restart interrupted (signal without exit), from the ledger."""
@@ -123,7 +129,9 @@ class ToxScanner:
             net = round(sc.exit_net(bid, pos["entry"], 1.0), 4)
             reason = "horizon exit at executable bid"
         else:
-            bid, net, reason = None, None, "no fresh executable bid at the horizon (unscored)"
+            bid = None
+            net = round(-pos["entry"] - sc.fee(pos["entry"], 1, 1.0), 4)
+            reason = "no fresh executable bid at the horizon (conservative full-loss score)"
         self.ledger.add(ts, self.KIND_EXIT, self.BOOK, pos["ticker"], pos["side"], 1, bid, net=net,
                         signal_id=pos["id"], reason=reason)
         self.recent = (self.recent + [{"side": pos["side"], "entry": pos["entry"], "exit": bid, "net": net,
@@ -174,10 +182,25 @@ class ToxScanner:
         with self.ledger.lock:
             n_sig = self.ledger.db.execute("SELECT COUNT(*) FROM events WHERE book=? AND kind=?",
                                            (self.BOOK, self.KIND_SIGNAL)).fetchone()[0]
-            rows = self.ledger.db.execute("SELECT net FROM events WHERE book=? AND kind=?",
+            rows = self.ledger.db.execute("SELECT net, detail FROM events WHERE book=? AND kind=?",
                                           (self.BOOK, self.KIND_EXIT)).fetchall()
-        nets = [r[0] for r in rows if r[0] is not None]
-        return dict(self.view_cache, signals=n_sig, closed=len(rows), scored=len(nets),
+            entries = dict(self.ledger.db.execute(
+                "SELECT id, price FROM events WHERE book=? AND kind=?", (self.BOOK, self.KIND_SIGNAL)
+            ).fetchall())
+        nets, unscored = [], 0
+        for net, detail in rows:
+            if net is not None:
+                nets.append(net)
+                continue
+            try:
+                entry = entries.get(json.loads(detail or "{}").get("signal_id"))
+            except (TypeError, ValueError):
+                entry = None
+            if entry is None:
+                unscored += 1
+            else:
+                nets.append(round(-entry - sc.fee(entry, 1, 1.0), 4))
+        return dict(self.view_cache, signals=n_sig, closed=len(rows), scored=len(nets), unscored=unscored,
                     net_total=round(sum(nets), 2) if nets else 0.0,
                     net_per_scored=round(sum(nets) / len(nets), 4) if nets else None,
                     wins=sum(1 for v in nets if v > 0), label=self.LABEL)

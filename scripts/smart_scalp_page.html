@@ -166,8 +166,8 @@ function renderSH1(x){
   if(l)l.textContent=x.label||'';
   t.innerHTML='<tr><th>Engine</th><th>Status</th><th>Prediction</th><th>Target</th><th>Horizon</th><th>Confidence</th><th>Detail</th></tr>'+
     x.engines.map(r=>`<tr><td>${E(r.engine)} · ${E(r.name)}</td><td>${E(r.status)}</td><td><b>${E(r.prediction)}</b></td><td>${E(r.target)}</td><td>${E(r.horizon)}</td><td>${E(r.confidence)}</td><td>${E(r.detail)}</td></tr>`).join('');
-  b.innerHTML='<tr><th>Engine</th><th>Target</th><th>Correct</th><th>Incorrect</th><th>Pending</th><th>Accuracy</th><th>Evaluated</th><th>Sim. net</th></tr>'+
-    Object.entries(x.scoreboard||{}).map(([k,r])=>`<tr><td>${E(k)}</td><td>${E(r.target)}</td><td>${E(r.correct)}</td><td>${E(r.incorrect)}</td><td>${E(r.pending)}</td><td>${r.accuracy==null?'—':E(Math.round(r.accuracy*100)+'%')}</td><td>${E(r.evaluated)}</td><td>${r.simulated_net==null?'—':E('$'+r.simulated_net)}</td></tr>`).join('');
+  b.innerHTML='<tr><th>Engine</th><th>Target</th><th>Correct</th><th>Incorrect</th><th>Pending</th><th>Unscored</th><th>Accuracy</th><th>Evaluated</th><th>Sim. net</th></tr>'+
+    Object.entries(x.scoreboard||{}).map(([k,r])=>`<tr><td>${E(k)}</td><td>${E(r.target)}</td><td>${E(r.correct)}</td><td>${E(r.incorrect)}</td><td>${E(r.pending)}</td><td>${E(r.unscored||0)}</td><td>${r.accuracy==null?'—':E(Math.round(r.accuracy*100)+'%')}</td><td>${E(r.evaluated)}</td><td>${r.simulated_net==null?'—':E('$'+r.simulated_net)}</td></tr>`).join('');
 }
 function renderScan(o,elId,logId){
   const el=$(elId||'scan');

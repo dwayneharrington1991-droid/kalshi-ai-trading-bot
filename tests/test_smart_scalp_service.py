@@ -1,6 +1,7 @@
 """SMART SCALP paper service: causal paper fills, several positions per market, HOLD through small dips,
 hard limits, manual positions use YOUR price/qty, final-5 logged once, nothing is ever sent or ordered."""
 import json
+import sqlite3
 import sys
 import urllib.error
 import urllib.request
@@ -536,6 +537,23 @@ def test_restart_restores_session_cooldown_and_final5(tmp_path):
     assert e2.session[("S2_MOMENTUM_LAG", "KXBTC15M-TEST")] == pytest.approx(-0.30)
     assert e2.last_entry[("S2_MOMENTUM_LAG", "KXBTC15M-TEST")] == 400.0
     assert "KXBTC15M-TEST" in e2.final5_done
+
+
+def test_final5_prediction_is_immutable_and_official_outcome_can_be_set_once(tmp_path):
+    e = engine(tmp_path)
+    e.ledger.db.execute(
+        "INSERT INTO final5(ticker,ts,p_up_kalshi,forecast,detail) VALUES(?,?,?,?,?)",
+        ("KXBTC15M-TEST", OPEN + 600, .7, "UP", '{"t":600}'),
+    )
+    e.ledger.db.commit()
+
+    with pytest.raises(sqlite3.IntegrityError, match="prediction is immutable"):
+        e.ledger.db.execute("UPDATE final5 SET forecast='DOWN' WHERE ticker='KXBTC15M-TEST'")
+    e.ledger.db.execute("UPDATE final5 SET outcome='UP' WHERE ticker='KXBTC15M-TEST'")
+    with pytest.raises(sqlite3.IntegrityError, match="outcome can only be recorded once"):
+        e.ledger.db.execute("UPDATE final5 SET outcome='DOWN' WHERE ticker='KXBTC15M-TEST'")
+    with pytest.raises(sqlite3.IntegrityError, match="predictions are immutable"):
+        e.ledger.db.execute("DELETE FROM final5 WHERE ticker='KXBTC15M-TEST'")
 
 
 def test_s2_does_not_need_fair_value_like_the_replay(tmp_path):

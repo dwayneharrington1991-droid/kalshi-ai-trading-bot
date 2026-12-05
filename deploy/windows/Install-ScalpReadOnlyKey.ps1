@@ -33,10 +33,13 @@ fi
 stage=$(mktemp -d "$config/.kalshi-scalp-key.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 cat > "$stage/key.pem"
+chmod 600 "$stage/key.pem"
 printf 'KALSHI_READONLY_KEY_ID=%s\nKALSHI_READONLY_KEY_FILE=%s\n' '__KEY_ID__' "$stage/key.pem" > "$stage/verify.env"
+chmod 600 "$stage/verify.env"
 KALSHI_READONLY_ENV="$stage/verify.env" "$HOME/kalshi-ai-trading-bot/.venv/bin/python" -P \
     "$HOME/dual-ai-alerts/scalp_code/scripts/scalp_account.py" --check
 printf 'KALSHI_READONLY_KEY_ID=%s\nKALSHI_READONLY_KEY_FILE=%s\n' '__KEY_ID__' "$pem_path" > "$stage/publish.env"
+chmod 600 "$stage/publish.env"
 ln -- "$stage/key.pem" "$pem_path"
 ln -- "$stage/publish.env" "$env_path"
 echo "OK: verified read-only settings published."

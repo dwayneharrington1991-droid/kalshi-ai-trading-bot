@@ -24,6 +24,7 @@ import json
 from pathlib import Path
 
 import research_scalp as sc
+import telegram_policy
 
 HERE = Path(__file__).resolve().parent
 TABLE_PATH = HERE / "target_table_v1.json"
@@ -37,9 +38,11 @@ COOLDOWN_S = 0.0                   # replaced by one-open-scalp-per-market dupli
 #   * 20-65c: preferred range;
 #   * < 20c: only with independently VALIDATED predictive evidence; no validated low-price model exists yet, so
 #     VALIDATED_BELOW_20C is False and these are withheld (reason below_20c_unvalidated).
-MAX_ENTRY_ASK, PREFERRED_MAX_ASK, MIN_ENTRY_ASK = 0.70, 0.65, 0.20
-MIN_UPSIDE_HIGH = 0.03
-VALIDATED_BELOW_20C = False
+MAX_ENTRY_ASK = telegram_policy.SCALP_MAX_BUY
+PREFERRED_MAX_ASK = telegram_policy.SCALP_PREFERRED_MAX_BUY
+MIN_ENTRY_ASK = telegram_policy.SCALP_MIN_BUY
+MIN_UPSIDE_HIGH = telegram_policy.SCALP_HIGH_PRICE_MIN_NET
+VALIDATED_BELOW_20C = telegram_policy.SCALP_VALIDATED_BELOW_MIN
 
 
 def price_band(ask):

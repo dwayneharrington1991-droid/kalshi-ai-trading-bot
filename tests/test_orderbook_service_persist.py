@@ -90,3 +90,13 @@ def test_level_snapshots_are_compact_bounded_and_isolated(tmp_path):
     bad.execute("DROP TABLE book_levels")
     rows = [r] * 3
     assert svc.persist_levels(bad, rows, 3.0, {}) is False and len(rows) == 3   # failure is contained
+
+
+def test_loop_watchdog_exits_only_when_the_writer_heartbeat_stalls():
+    # 2026-12-01 23:20Z: the collector stayed active 3 h 16 min writing nothing; the watchdog must restart it
+    exits = []
+    beat = [1000.0]
+    obs.loop_watchdog(beat=beat, limit=120.0, clock=lambda: 1100.0, sleep=lambda s: None, exit_=exits.append, once=True)
+    assert exits == []
+    obs.loop_watchdog(beat=beat, limit=120.0, clock=lambda: 1121.0, sleep=lambda s: None, exit_=exits.append, once=True)
+    assert exits == [4]

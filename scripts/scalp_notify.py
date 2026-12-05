@@ -610,14 +610,20 @@ def entry_quote_check(ticker, side, now, path=None, text=None):
         return False, "no executable ask with size at delivery"
     if ask > telegram_policy.SCALP_MAX_BUY + 1e-9:
         return False, f"executable ask {ask:.2f} above the {telegram_policy.SCALP_MAX_BUY:.0%} hard maximum at delivery"
+    if ask < telegram_policy.SCALP_MIN_BUY - 1e-9 and not telegram_policy.SCALP_VALIDATED_BELOW_MIN:
+        return False, "executable ask below 20c without validated evidence at delivery"
+    if ask > telegram_policy.SCALP_PREFERRED_MAX_BUY + 1e-9 and not telegram_policy.SCALP_VALIDATED_HIGH_BAND:
+        return False, "executable ask in 66-70c without validated after-fee expectancy at delivery"
     if text is not None:
         buy, sell = _advertised(text)
         if buy is None:
             return False, "advertised entry unreadable at delivery"
         if ask > buy + ENTRY_MOVE_TOLERANCE + 1e-9:
             return False, f"executable ask {ask:.2f} above the advertised entry {buy:.2f} at delivery"
-        if not 0 < sell < 1 or sell - ask - _taker_fee(sell) - _taker_fee(ask) < ENTRY_MIN_TARGET_NET - 1e-9:
-            return False, "advertised SELL target no longer clears fees at delivery"
+        min_target_net = (telegram_policy.SCALP_HIGH_PRICE_MIN_NET
+                          if ask > telegram_policy.SCALP_PREFERRED_MAX_BUY + 1e-9 else ENTRY_MIN_TARGET_NET)
+        if not 0 < sell < 1 or sell - ask - _taker_fee(sell) - _taker_fee(ask) < min_target_net - 1e-9:
+            return False, "advertised SELL target no longer clears required net upside after fees at delivery"
     return True, None
 
 

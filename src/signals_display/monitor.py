@@ -3680,7 +3680,9 @@ class Journal:
             if summary_only:
                 return (
                     completed,
-                    opening_verified,
+                    # exact parity with the full record: opening_status is "RECORDED" when verified OR when the
+                    # stored status already says RECORDED
+                    opening_verified or row["opening_status"] == "RECORDED",
                     outcome_verified,
                     paired,
                     correct is True,

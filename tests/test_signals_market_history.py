@@ -163,6 +163,32 @@ def test_market_history_summary_refreshes_after_market_rollover(tmp_path):
     assert after["markets"][0]["status"] == "OPEN"
 
 
+def test_market_history_summary_counts_stored_recorded_status(tmp_path):
+    journal = Journal(tmp_path / "market-history-recorded-status.db")
+    with journal.connect() as db:
+        db.execute(
+            "INSERT INTO btc_engine_contracts(mode,ticker,closes_at,revisions,latest_at) "
+            "VALUES ('PUBLIC MARKET DATA','KXBTC15M-RECORDED-STATUS',?,0,NULL)",
+            (NOW.isoformat(),),
+        )
+        db.execute(
+            "INSERT INTO btc_engine_opening "
+            "(mode,ticker,generated_at,cutoff,closes_at,up,status,payload) "
+            "VALUES ('PUBLIC MARKET DATA','KXBTC15M-RECORDED-STATUS',?,?,?,?,'RECORDED','{}')",
+            (
+                NOW.isoformat(),
+                (NOW - timedelta(minutes=15)).isoformat(),
+                NOW.isoformat(),
+                None,
+            ),
+        )
+
+    result = journal.market_history_page(limit=1, now=NOW)
+
+    assert result["markets"][0]["opening_status"] == "RECORDED"
+    assert result["summary"]["opening_forecasts"] == 1
+
+
 def test_market_history_http_route_is_bounded_and_validates_cursor(tmp_path):
     monitor = Monitor(None, Journal(tmp_path / "market-history-http.db"))
     server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(monitor))

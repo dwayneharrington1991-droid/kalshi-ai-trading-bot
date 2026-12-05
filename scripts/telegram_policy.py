@@ -34,6 +34,13 @@ DIRECTION = {"UP": "🟢 UP", "DOWN": "🔴 DOWN", "WAIT": "🟡 WAIT"}
 # Owner, 2026-12-05: HARD MAXIMUM scalp BUY price 70% (UP and DOWN), no exceptions for confidence or momentum.
 # Applies only to new scalp entries (PRED_BUY); SELL, exits, safety warnings and FIRST6/MINUTE-6/FINAL5 are untouched.
 SCALP_MAX_BUY = 0.70
+SCALP_MIN_BUY = 0.20
+SCALP_PREFERRED_MAX_BUY = 0.65
+SCALP_HIGH_PRICE_MIN_NET = 0.03
+SCALP_VALIDATED_BELOW_MIN = False
+# 66-70c BUYs are DELIVERED only when a candidate has independently validated positive after-fee expectancy in that
+# band (prospective, market-clustered). A theoretical target net (>= 3c) is necessary but NOT sufficient. None exists.
+SCALP_VALIDATED_HIGH_BAND = False
 
 
 def pct(p):
@@ -55,6 +62,10 @@ def check(kind, text):
             buy = float(lines[1].split(" @ ")[1].rstrip("%")) / 100
             if buy > SCALP_MAX_BUY + 1e-9:
                 return False, f"BUY price above the owner's {SCALP_MAX_BUY:.0%} hard maximum"
+            if buy > SCALP_PREFERRED_MAX_BUY + 1e-9 and not SCALP_VALIDATED_HIGH_BAND:
+                return False, "66-70% BUY needs independently validated positive after-fee expectancy"
+            if buy < SCALP_MIN_BUY - 1e-9 and not SCALP_VALIDATED_BELOW_MIN:
+                return False, "BUY below 20% needs independently validated predictive evidence"
         if kind in ("PRED_FIRST6", "PRED_FINAL5"):
             lines = text.split("\n")
             if lines[1] == DIRECTION["WAIT"] and lines[2] != "Confidence: none":

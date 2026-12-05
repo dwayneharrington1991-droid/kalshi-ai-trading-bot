@@ -15,6 +15,7 @@ import os
 import sqlite3
 import struct
 import sys
+import threading
 import time
 from datetime import datetime
 from decimal import Decimal
@@ -184,6 +185,24 @@ DB_TIMEOUT_S = 30.0           # wait this long for a lock before giving up on th
 PENDING_MAX = 1200            # unwritten book rows kept while the database is unavailable (~10 min, 2 venues)
 TRADES_PENDING_MAX = 200000   # unwritten trades kept (bounded; never invented, oldest dropped first)
 WRITE_FAIL_EXIT_S = 120.0     # writes failing this long -> exit so systemd restarts a clean process
+# 2026-12-01 23:20Z - 2026-12-02 02:36Z: the process stayed "active" for 3 h 16 min but wrote NO rows for either venue
+# (no exception, so nothing restarted it) -> 17 of 19 later research decisions had no covered receipts. A separate
+# thread now exits the process when the writer loop stops ticking, even if the event loop itself is blocked.
+LOOP_STALL_EXIT_S = 120.0
+_heartbeat = [time.time()]
+
+
+def loop_watchdog(beat=_heartbeat, limit=LOOP_STALL_EXIT_S, clock=time.time, sleep=time.sleep, exit_=os._exit, once=False):
+    """Exit (systemd restarts a clean process) when the writer heartbeat is older than limit seconds."""
+    while True:
+        sleep(10.0)
+        if clock() - beat[0] > limit:
+            print(f"{datetime.now().isoformat(timespec='seconds')} writer loop stalled {clock() - beat[0]:.0f} s; "
+                  "exiting for a clean restart", flush=True)
+            exit_(4)
+            return
+        if once:
+            return
 
 
 def take_trades(st, pending):
@@ -317,6 +336,7 @@ async def writer(st):
     while True:
         await asyncio.sleep(1.0 - (time.time() % 1.0))
         now = time.time()
+        _heartbeat[0] = now
         out, rows = {"generated_at": now, "venues": {}}, []
         for key in ("coinbase", "kraken"):
             view, walls = ob.depth_view(st.books[key], now, st.prev_walls[key], st.flows[key])
@@ -366,6 +386,8 @@ async def writer(st):
 
 async def main():
     st = State()
+    _heartbeat[0] = time.time()
+    threading.Thread(target=loop_watchdog, name="writer-watchdog", daemon=True).start()
     await asyncio.gather(kraken(st), coinbase(st), writer(st))
 
 

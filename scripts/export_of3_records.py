@@ -67,7 +67,7 @@ class Evidence:
                  "btc": size}
                 for tid, ev, rc, side, size, px in self.db.execute(
                     "SELECT trade_id, event_ts, received_ts, side, size, price FROM trades "
-                    "WHERE venue=? AND received_ts<=? AND received_ts>? ORDER BY received_ts",
+                    "WHERE +venue=? AND received_ts<=? AND received_ts>? ORDER BY received_ts",  # +venue: range on trades_received
                     (venue, cutoff, cutoff - 330))]
 
     def families(self, target, opens, cutoff):

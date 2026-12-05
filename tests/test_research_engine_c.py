@@ -71,3 +71,48 @@ def test_engine_c_refuses_known_master_v0_and_december_forward_windows():
             ec.cohort_range(start, end)
     lo, hi = ec.cohort_range("2026-12-01T00:00:00Z", "2026-12-01T01:00:00Z")
     assert hi - lo == 3600
+
+
+@pytest.mark.parametrize("name", ["causal_attn", "gated_gru"])
+def test_compact_encoders_are_causal_and_restore_exact_outputs(name):
+    torch = pytest.importorskip("torch")
+    model_type = ec.build_models(20)[name]
+    model = model_type().eval()
+    restored = model_type().eval()
+    restored.load_state_dict(model.state_dict())
+    original = torch.randn(2, 20, ec.N_LEVELS, 5)
+    changed = original.clone()
+    changed[:, 10:] += 100
+    with torch.inference_mode():
+        torch.testing.assert_close(model.encode(original)[:, :10], model.encode(changed)[:, :10])
+        torch.testing.assert_close(model(original), restored(original), rtol=0, atol=0)
+    assert sum(p.numel() for p in model.parameters()) < 5_000
+
+
+def test_executable_loader_rejects_future_and_conflicting_labels(tmp_path):
+    import hashlib
+    import json
+    import research_engine_c_executable as executable
+    from research_sledgehammer_cohort import Registry
+
+    plan = Registry("registered", {"fit": (0, 900)}, -1.)
+    metadata = json.dumps({"schema": "engine-c-executable.v1", "registry_sha256": plan.digest,
+                           "phase": "fit", "window": 20})
+    n = 30
+    path = tmp_path / "examples.npz"
+    values = dict(metadata=metadata, sequence=np.zeros((n, 20, 10, 5)), ticker=np.arange(n).astype(str),
+                  t=np.arange(n), side=np.full(n, "UP"), bid=np.full(n, .4),
+                  future_bid=np.full(n, .5), bid_rise=np.full(n, True))
+
+    def load():
+        np.savez(path, **values)
+        return executable.load(path, hashlib.sha256(path.read_bytes()).hexdigest(), plan, "fit")
+
+    assert len(load()[4]) == n
+    values["bid_rise"][0] = False
+    with pytest.raises(ValueError, match="labels"):
+        load()
+    values["bid_rise"][0] = True
+    values["t"][-1] = 900
+    with pytest.raises(ValueError, match="point-in-time"):
+        load()

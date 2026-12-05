@@ -264,7 +264,7 @@ def design(records):
     return np.asarray([r["x"] for r in records], dtype=np.float64)
 
 
-def fit_quantile(X, y, quantile, epochs=120, batch_size=512, learning_rate=0.015, seed=13):
+def fit_quantile(X, y, quantile, epochs=120, batch_size=512, learning_rate=0.015, seed=13, *, portable=False):
     """Small minibatch linear quantile regressor; all scaling statistics come from the training slice."""
     mean = X.mean(axis=0)
     scale = X.std(axis=0)
@@ -293,6 +293,9 @@ def fit_quantile(X, y, quantile, epochs=120, batch_size=512, learning_rate=0.015
     def predict(values):
         return np.column_stack(((values - mean) / scale, np.ones(len(values)))) @ weights
 
+    if portable:
+        affine = weights[:-1] / scale
+        return predict, {"weights": affine.tolist(), "offset": float(weights[-1] - affine @ mean)}
     return predict
 
 

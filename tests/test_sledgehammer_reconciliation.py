@@ -36,7 +36,8 @@ def test_master_forecast_uses_fresh_asof_quote_and_conditional_time(monkeypatch)
                                        for h in verify.hazard.HORIZONS})
     assert result["status"] == "RESEARCH_ONLY"
     assert result["targets"][0]["exit_bid"] == .48
-    assert result["targets"][0]["horizons"][120] == {"target_probability": .4, "seconds_given_target_hit": 30.}
+    assert result["targets"][0]["horizons"][120] == {"target_probability": .4, "seconds_given_target_hit": 30.,
+                                                    "median_hit_bin_seconds": [0, 30]}
     assert result["future_bid_quantiles"][120][.5] == .45
     assert master.forecast_snapshot(market, times, 37, "UP", 5, {}, {}, {3: predict})["status"] == "UNAVAILABLE"
     json.dumps(result, allow_nan=False)

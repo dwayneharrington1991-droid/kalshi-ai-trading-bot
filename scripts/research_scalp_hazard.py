@@ -166,11 +166,19 @@ def target_curve(row, horizons=HORIZONS):
             or np.any((curve < 0) | (curve > 1 + 1e-12)) or np.any(np.diff(curve) < 0)):
         raise ValueError("invalid cumulative target probabilities")
     mass = np.diff(curve, prepend=0.)
-    return {int(h): {
-        "target_probability": min(1., float(curve[h // STEP - 1])),
-        "seconds_given_target_hit": (float(mass[:h // STEP] @ (GRID[:h // STEP] - STEP / 2)
-                                           / curve[h // STEP - 1]) if curve[h // STEP - 1] else None),
-    } for h in horizons}
+    result = {}
+    for h in horizons:
+        bins = h // STEP
+        probability = curve[bins - 1]
+        mean = median_bin = None
+        if probability:
+            mean = float(mass[:bins] @ (GRID[:bins] - STEP / 2) / probability)
+            midpoint_end = int(GRID[np.searchsorted(curve[:bins], probability / 2)])
+            median_bin = [midpoint_end - STEP, midpoint_end]
+        result[int(h)] = {"target_probability": min(1., float(probability)),
+                          "seconds_given_target_hit": mean,
+                          "median_hit_bin_seconds": median_bin}
+    return result
 
 
 def target_outcome(row, horizon):
@@ -179,7 +187,7 @@ def target_outcome(row, horizon):
     return 0 if row["seconds"] >= horizon else None
 
 
-def fit_hazard(train, calibration, feature, kind):
+def fit_hazard(train, calibration, feature, kind, *, portable=False):
     if any(len({r["ticker"] for r in group}) < MIN_MARKETS for group in (train, calibration)):
         return None
     x, y = risk_set(train, feature)
@@ -211,7 +219,15 @@ def fit_hazard(train, calibration, feature, kind):
         bins = np.column_stack((np.repeat(design, len(GRID), axis=0), np.tile(GRID / DEADLINE, len(records))))
         return cumulative(softening(prediction(bins), temperature).reshape(len(records), len(GRID), 3))
 
-    return forecast, {"temperature": temperature, "train_risk_bins": len(y), "calibration_risk_bins": len(cy)}
+    metadata = {"temperature": temperature, "train_risk_bins": len(y), "calibration_risk_bins": len(cy)}
+    if portable:
+        if kind != "logistic" or model.classes_.tolist() != [NO_EVENT, TARGET_HIT, COMPETING_EXIT]:
+            raise ValueError("only fixed-class logistic hazards are portable")
+        scaler, logistic = [step for _, step in model.steps]
+        weights = logistic.coef_ / scaler.scale_
+        offset = logistic.intercept_ - weights @ scaler.mean_
+        metadata["affine"] = {"weights": weights.tolist(), "offset": offset.tolist()}
+    return forecast, metadata
 
 
 def benchmark(train, calibration, test, feature, kind):

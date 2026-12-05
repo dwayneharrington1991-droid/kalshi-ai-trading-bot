@@ -161,6 +161,24 @@ def evaluate(splits, feature):
             "matched_fixed_table_later": summarize([(t, base) for t, _, base in paired], matched_count)}
 
 
+def load_groups(paths, delay, books, cross, table):
+    c = hz.contract
+    cut = [c.epoch(v) for v in (c.TRAIN_START, c.CALIBRATION_START, c.TEST_START, c.TEST_END)]
+    groups, seen = [[], [], []], set()
+    for m in markets(paths, c.TRAIN_START, c.TEST_END):
+        start = opening_time(m)
+        split = next((i for i, (lo, hi) in enumerate(zip(cut, cut[1:])) if lo <= start and start + 900 < hi), None)
+        if split is None:
+            continue
+        if start in seen or m["ticker"] in seen:
+            raise ValueError("duplicate or overlapping market export")
+        seen.update((start, m["ticker"]))
+        groups[split].extend(sample_market(m, delay, books, cross, table))
+    for group in groups:
+        group.sort(key=lambda item: (item[0]["opened"], item[0]["decision"]))
+    return groups
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--kalshi", nargs="+", required=True)
@@ -170,25 +188,17 @@ def main():
     ap.add_argument("--table", type=Path, default=Path(__file__).resolve().parents[1] /
                     "research_artifacts/hznp/target_table_v1.json")
     args = ap.parse_args()
-    c = hz.contract
-    cut = [c.epoch(v) for v in (c.TRAIN_START, c.CALIBRATION_START, c.TEST_START, c.TEST_END)]
     table = load_table(args.table)
     if table is None:
         ap.error("frozen target-table digest is unavailable or mismatched")
-    books = c.load_pre_cutoff(args.books, "books", cut[-1]) if args.books else {}
-    cross = c.load_pre_cutoff(args.cross, "cross", cut[-1]) if args.cross else {}
-    groups, seen = [[], [], []], set()
-    for m in markets(args.kalshi, c.TRAIN_START, c.TEST_END):
-        start = opening_time(m)
-        split = next((i for i, (lo, hi) in enumerate(zip(cut, cut[1:])) if lo <= start and start + 900 < hi), None)
-        if split is None:
-            continue
-        if start in seen or m["ticker"] in seen:
-            ap.error("duplicate or overlapping market export")
-        seen.update((start, m["ticker"]))
-        groups[split].extend(sample_market(m, args.delay, books, cross, table))
-    for group in groups:
-        group.sort(key=lambda item: (item[0]["opened"], item[0]["decision"]))
+    c = hz.contract
+    cutoff = c.epoch(c.TEST_END)
+    books = c.load_pre_cutoff(args.books, "books", cutoff)
+    cross = c.load_pre_cutoff(args.cross, "cross", cutoff)
+    try:
+        groups = load_groups(args.kalshi, args.delay, books, cross, table)
+    except ValueError as exc:
+        ap.error(str(exc))
     print(json.dumps({"delay": args.delay, "scopes": [len(g) for g in groups],
                       "kalshi": evaluate(groups, "base"),
                       "multi_engine": evaluate(groups, "full") if books or cross else {"status": "FEATURES_UNAVAILABLE"}},

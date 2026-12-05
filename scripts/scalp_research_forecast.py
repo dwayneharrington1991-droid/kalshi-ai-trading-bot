@@ -18,7 +18,8 @@ def prepare_market(market):
     return dict(market, rows=fresh_quote_rows(market["rows"])), times
 
 
-def forecast_snapshot(market, times, decision, side, delay, books, cross, target_models, bid_models=None):
+def forecast_snapshot(market, times, decision, side, delay, books, cross, target_models, bid_models=None,
+                      *, required_features=()):
     """Score cached receipt-time data with already fitted model callables.
 
     Pass the market and times returned by prepare_market. Target models are
@@ -49,6 +50,12 @@ def forecast_snapshot(market, times, decision, side, delay, books, cross, target
         return result
     context = hazard.decision_input(market, rows, times, decision, index, side, bid, ask,
                                     books, cross, delay, opened)
+    if required_features:
+        flags = context["full"][len(context["base"]) + len(contract.INPUTS):] if context["full"] is not None else None
+        missing = [name for name in required_features if flags is None or flags[contract.INPUTS.index(name)]]
+        if missing:
+            result["missing_features"] = missing
+            return result
     # Target models fit a complete 300s forecast window with a competing stop.
     fee = sc.num(market.get("fee_multiplier"), 0, 10)
     if hazard.DEADLINE in horizons and fee is not None:

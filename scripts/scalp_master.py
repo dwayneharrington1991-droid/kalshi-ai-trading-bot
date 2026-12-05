@@ -23,6 +23,8 @@ from pathlib import Path
 GRID_S = 30.0
 PATH = Path.home() / "dual-ai-alerts" / "scalp" / "master_shadow.jsonl"
 MAX_BYTES = 200 * 1024 * 1024          # hard cap; stop recording beyond it (≈ 1–2 MB/day expected)
+FLOW_WINDOW_S = 60.0
+MIN_FLOW_COVERAGE_S = FLOW_WINDOW_S * 0.5
 
 
 def _logit(p):
@@ -30,9 +32,13 @@ def _logit(p):
     return math.log(p / (1 - p))
 
 
+def _probability(value):
+    return value if type(value) in (int, float) and math.isfinite(value) and 0 <= value <= 1 else None
+
+
 def agreement(scores):
     """scores: {engine: p in (0,1)} (None skipped). Votes = sign(p - 0.5); disagreement = std of logits."""
-    ps = {k: v for k, v in scores.items() if isinstance(v, (int, float))}
+    ps = {k: value for k, v in scores.items() if (value := _probability(v)) is not None}
     if not ps:
         return {"n": 0}
     votes = [1 if v > 0.5 else -1 if v < 0.5 else 0 for v in ps.values()]
@@ -78,8 +84,13 @@ class MasterShadow:
         flows = []
         for v in ("coinbase", "kraken"):
             x = ((venues.get(v) or {}).get("executed") or {}).get("60s") or {}
-            if (venues.get(v) or {}).get("status") == "LIVE" and isinstance(x.get("one_sided"), (int, float)):
-                flows.append(x["one_sided"])
+            one_sided, covered = x.get("one_sided"), x.get("covered_s")
+            if ((venues.get(v) or {}).get("status") == "LIVE"
+                    and type(one_sided) in (int, float) and math.isfinite(one_sided)
+                    and -1 <= one_sided <= 1
+                    and type(covered) in (int, float) and math.isfinite(covered)
+                    and MIN_FLOW_COVERAGE_S <= covered <= FLOW_WINDOW_S):
+                flows.append(one_sided)
         flow = sum(flows) / len(flows) if flows else None
         out = {"ts": round(ts, 3), "ticker": market["ticker"], "t": round(ts - market["opens"], 1),
                "secs_left": round(market["closes"] - ts, 1), "quote_fresh": quote_fresh, "sides": {}}
@@ -87,8 +98,9 @@ class MasterShadow:
             bid, ask = ((row or {}).get(bid_k), (row or {}).get(ask_k)) if quote_fresh else (None, None)
             kal = (bid + ask) / 2 if bid is not None and ask is not None else None
             m = (mom or {}).get(side) if quote_fresh else None
-            scores = {"tox": tox.get(side) if tox_ok else None, "chart2": ch.get(side) if ch_ok else None,
-                      "mom": mom_score(m),
+            scores = {"tox": _probability(tox.get(side)) if tox_ok else None,
+                      "chart2": _probability(ch.get(side)) if ch_ok else None,
+                      "mom": _probability(mom_score(m)),
                       "flow": None if flow is None else 0.5 + 0.5 * max(-1.0, min(1.0, sg * flow))}
             out["sides"][side] = {"bid": bid, "ask": ask, "kalshi_mid": kal, "mom_cents": m,
                                   "flow60": None if flow is None else round(sg * flow, 4),

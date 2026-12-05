@@ -254,7 +254,15 @@ class Ledger:
             " forecast TEXT, up_bid REAL, up_ask REAL, distance REAL, outcome TEXT, detail TEXT);"
             "CREATE TABLE IF NOT EXISTS final5_outcome_conflicts(ticker TEXT PRIMARY KEY);"
             "CREATE TRIGGER IF NOT EXISTS events_append_only BEFORE UPDATE ON events BEGIN"
-            " SELECT RAISE(ABORT, 'append-only'); END;")
+            " SELECT RAISE(ABORT, 'append-only'); END;"
+            "CREATE TRIGGER IF NOT EXISTS final5_prediction_immutable BEFORE UPDATE OF ticker,ts,p_up_kalshi,"
+            "p_up_fair,forecast,up_bid,up_ask,distance,detail ON final5 BEGIN"
+            " SELECT RAISE(ABORT, 'final5 prediction is immutable'); END;"
+            "CREATE TRIGGER IF NOT EXISTS final5_outcome_once BEFORE UPDATE OF outcome ON final5 "
+            "WHEN OLD.outcome IS NOT NULL OR NEW.outcome IS NULL OR NEW.outcome NOT IN ('UP','DOWN') BEGIN"
+            " SELECT RAISE(ABORT, 'final5 outcome can only be recorded once'); END;"
+            "CREATE TRIGGER IF NOT EXISTS final5_no_delete BEFORE DELETE ON final5 BEGIN"
+            " SELECT RAISE(ABORT, 'final5 predictions are immutable'); END;")
         self.lock = threading.Lock()
 
     def add(self, ts, kind, book, ticker=None, side=None, qty=None, price=None, fee=None, net=None, **detail):
@@ -343,6 +351,11 @@ class Engine:
             return False
         try:
             ticker = kw.pop("ticker", self.market["ticker"] if self.market else None)
+            if kind in (notify.TESTING_BUY, notify.TESTING_SELL):
+                if self.market is None or ticker != self.market["ticker"]:
+                    self.errors = (self.errors + [f"{iso(ts)} stale TESTING signal dropped for {ticker}"])[-5:]
+                    return False
+                kw.setdefault("expires_at", self.market["closes"])
             if kind in notify.POSITION_ADVICE and self.rows and self.market and ticker == self.market["ticker"]:
                 kw.setdefault("expires_at", self.market["opens"] + self.rows[-1]["quote_t"] + sc.MAX_QUOTE_AGE_S)
             return self.outbox.queue(ts, kind, key, text, ticker=ticker,
@@ -1430,9 +1443,11 @@ def tp_metrics(ledger):
     if "preds" not in cache:
         cache["preds"], cache["outcome_rows"] = {}, []
     with ledger.lock:
+        high_water = ledger.db.execute("SELECT COALESCE(MAX(id), 0) FROM events").fetchone()[0]
         new = ledger.db.execute(
             "SELECT id,kind,ticker,side,detail FROM events WHERE id>? AND kind IN "
-            "('TARGET_PREDICTION','TARGET_PREDICTION_OUTCOME') ORDER BY id", (cache["last_id"],)).fetchall()
+            "('TARGET_PREDICTION','TARGET_PREDICTION_OUTCOME') AND id<=? ORDER BY id",
+            (cache["last_id"], high_water)).fetchall()
     for k, (i, kind, ticker, side, d) in enumerate(new):
         if k % 2000 == 1999:
             time.sleep(0.005)                       # first fill parses the whole history: let the quote loop run
@@ -1441,6 +1456,7 @@ def tp_metrics(ledger):
         else:
             cache["outcome_rows"].append((ticker, side, json.loads(d or "{}")))
         cache["last_id"] = max(cache["last_id"], i)
+    cache["last_id"] = max(cache["last_id"], high_water)
     all_preds, rows = cache["preds"], cache["outcome_rows"]
     version = TP_LABEL_VERSION if any(p.get("label_version") == TP_LABEL_VERSION for _, _, p in all_preds.values()) else None
     preds = {i: r for i, r in all_preds.items() if r[2].get("label_version") == version}
@@ -1573,10 +1589,12 @@ def performance(ledger):
     if "rows" not in cache:
         cache["rows"], cache["excluded"], cache["fills"] = [], set(), {}
     with ledger.lock:
+        high_water = ledger.db.execute("SELECT COALESCE(MAX(id), 0) FROM events").fetchone()[0]
         new = ledger.db.execute(
             "SELECT id, ts, kind, book, net, detail, ticker, side FROM events WHERE id>? AND kind IN "
             "('PAPER_SIGNAL','PAPER_FILL','PAPER_MISSED','PAPER_EXIT','PAPER_SETTLED','MANUAL_SELL_CONFIRMED',"
-            "'SIGNAL_OUTCOME','DATA_DEFECT') ORDER BY id", (cache["last_id"],)).fetchall()
+            "'SIGNAL_OUTCOME','DATA_DEFECT') AND id<=? ORDER BY id",
+            (cache["last_id"], high_water)).fetchall()
         f5 = ledger.db.execute("SELECT ticker, ts, forecast, outcome, p_up_kalshi, p_up_fair, up_bid, up_ask, "
                                "detail FROM final5").fetchall()
         conflicts = {ticker for (ticker,) in ledger.db.execute("SELECT ticker FROM final5_outcome_conflicts")}
@@ -1591,6 +1609,7 @@ def performance(ledger):
                 cache["fills"][i] = (side, d)
             cache["rows"].append((ts_, i, kind, book, net, d, ticker))
         cache["last_id"] = max(cache["last_id"], i)
+    cache["last_id"] = max(cache["last_id"], high_water)
     if new:
         cache["rows"].sort(key=lambda r: (r[0], r[1]))
     excluded, fills = cache["excluded"], cache["fills"]
@@ -1743,9 +1762,13 @@ def slow_worker(engine, ledger, horizons_path, period=60.0, poll=5.0, first_dela
                     engine.settle_leftovers(ts, outcomes)
                 perf = performance(ro)
                 alerts = opening_alerts()
+                completed_at = iso(now_ts())
                 with engine.lock:
-                    engine.state["performance"] = perf
-                    engine.state["opening_alerts"] = alerts
+                    engine.state.update(
+                        performance=perf,
+                        performance_updated_at=completed_at,
+                        opening_alerts=alerts,
+                    )
             except Exception as exc:  # noqa: BLE001
                 ro = None
                 engine.errors = (engine.errors + [f"{iso(ts)} perf {type(exc).__name__}: {exc}"])[-5:]

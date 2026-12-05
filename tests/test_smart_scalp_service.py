@@ -1,6 +1,7 @@
 """SMART SCALP paper service: causal paper fills, several positions per market, HOLD through small dips,
 hard limits, manual positions use YOUR price/qty, final-5 logged once, nothing is ever sent or ordered."""
 import json
+import sqlite3
 import sys
 import urllib.error
 import urllib.request
@@ -538,6 +539,23 @@ def test_restart_restores_session_cooldown_and_final5(tmp_path):
     assert "KXBTC15M-TEST" in e2.final5_done
 
 
+def test_final5_prediction_is_immutable_and_official_outcome_can_be_set_once(tmp_path):
+    e = engine(tmp_path)
+    e.ledger.db.execute(
+        "INSERT INTO final5(ticker,ts,p_up_kalshi,forecast,detail) VALUES(?,?,?,?,?)",
+        ("KXBTC15M-TEST", OPEN + 600, .7, "UP", '{"t":600}'),
+    )
+    e.ledger.db.commit()
+
+    with pytest.raises(sqlite3.IntegrityError, match="prediction is immutable"):
+        e.ledger.db.execute("UPDATE final5 SET forecast='DOWN' WHERE ticker='KXBTC15M-TEST'")
+    e.ledger.db.execute("UPDATE final5 SET outcome='UP' WHERE ticker='KXBTC15M-TEST'")
+    with pytest.raises(sqlite3.IntegrityError, match="outcome can only be recorded once"):
+        e.ledger.db.execute("UPDATE final5 SET outcome='DOWN' WHERE ticker='KXBTC15M-TEST'")
+    with pytest.raises(sqlite3.IntegrityError, match="predictions are immutable"):
+        e.ledger.db.execute("DELETE FROM final5 WHERE ticker='KXBTC15M-TEST'")
+
+
 def test_s2_does_not_need_fair_value_like_the_replay(tmp_path):
     e = ss.Engine(ss.Ledger(tmp_path / "l.sqlite3"))
     e.new_market({"ticker": "KXBTC15M-MID", "opens": OPEN - 300, "closes": OPEN + 600, "strike": 100000.0}, OPEN)
@@ -892,3 +910,54 @@ def test_incremental_performance_equals_a_fresh_full_recomputation(tmp_path):
     assert again == fresh and again != first
     assert again["books"]["S1_DV_EDGE"]["closed"] == 2 and again["excluded_for_data_defects"] == ["S1_DV_EDGE C"]
     assert warm._parsed_cache["perf"]["last_id"] >= fid
+
+
+def test_incremental_metric_cursors_skip_unrelated_event_tails(tmp_path):
+    ledger = ss.Ledger(tmp_path / "scalp.sqlite3")
+    version = ss.TP_LABEL_VERSION
+    ledger.add(OPEN, "TARGET_PREDICTION", "SCALP2P", "A", "UP", label_version=version, p={"30": 0.6})
+    ledger.add(OPEN, "PAPER_EXIT", "S1_DV_EDGE", "A", net=0.02, version=ss.STRATEGY_VERSION)
+    ss.tp_metrics(ledger)
+    ss.performance(ledger)
+
+    for offset in range(100):
+        ledger.add(OPEN + offset, "HEARTBEAT", "system")
+    ss.tp_metrics(ledger)
+    ss.performance(ledger)
+    high_water = ledger.db.execute("SELECT MAX(id) FROM events").fetchone()[0]
+    assert ledger._parsed_cache["tp"]["last_id"] == high_water
+    assert ledger._parsed_cache["perf"]["last_id"] == high_water
+
+    second_prediction = ledger.add(
+        OPEN + 101, "TARGET_PREDICTION", "SCALP2P", "B", "DOWN", label_version=version, p={"30": 0.4}
+    )
+    ledger.add(
+        OPEN + 102, "PAPER_EXIT", "S1_DV_EDGE", "B", net=-0.03, version=ss.STRATEGY_VERSION
+    )
+    assert ss.tp_metrics(ledger)["predictions"] == 2
+    result = ss.performance(ledger)["books"]["S1_DV_EDGE"]
+    assert result["closed"] == 2 and result["net"] == pytest.approx(-0.01)
+    assert second_prediction > high_water
+
+
+def test_slow_worker_publishes_performance_report_completion_time(tmp_path, monkeypatch):
+    class StopAfterReport(Exception):
+        pass
+
+    e = engine(tmp_path)
+    e.market = None
+    e.horizons = None
+    monkeypatch.setattr(ss, "now_ts", lambda: OPEN + 300)
+    monkeypatch.setattr(ss, "ReadOnlyLedger", lambda _: object())
+    monkeypatch.setattr(ss, "score_final5", lambda _: {})
+    monkeypatch.setattr(ss, "performance", lambda _: {"books": {}})
+    monkeypatch.setattr(ss, "opening_alerts", lambda: {})
+
+    def stop_after_report(_):
+        raise StopAfterReport
+
+    monkeypatch.setattr(ss.time, "sleep", stop_after_report)
+    with pytest.raises(StopAfterReport):
+        ss.slow_worker(e, e.ledger, tmp_path / "horizons.sqlite3", first_delay=0)
+    assert e.state["performance"] == {"books": {}}
+    assert e.state["performance_updated_at"] == ss.iso(OPEN + 300)

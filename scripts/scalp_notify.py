@@ -468,6 +468,11 @@ def decide(n, now, cfg, sent_recent, sent_low_by_market):
         return "KIND_DISABLED_NOT_SENT", "different scalp delivery mode"
     if not live and n["kind"] not in cfg.get("kinds", ()):
         return "KIND_DISABLED_NOT_SENT", f"{n['kind']} disabled"
+    if n["kind"] in (TESTING_BUY, TESTING_SELL) and (
+        not n["ticker"] or n["market_opens"] is None
+        or not n["market_opens"] <= n["created_at"] <= now < n["market_opens"] + 900
+    ):
+        return "STALE_NOT_SENT", "TESTING signal has no valid active-market clock"
     if (
         n["kind"] in ACTIVE_MARKET_KINDS
         and n["market_opens"] is not None

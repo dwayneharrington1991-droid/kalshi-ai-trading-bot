@@ -64,6 +64,7 @@ def test_panel_is_honest_and_scores_targets_separately():
     assert e["H"]["target"] != e["B"]["target"]                                   # settlement vs contract price
     b = p["scoreboard"]["B"]
     assert (b["correct"], b["incorrect"], b["pending"], b["accuracy"]) == (3, 5, 2, 0.375)
+    assert b["unscored"] == 0
 
 
 def test_panel_survives_stale_scanner_views_and_never_raises():
@@ -79,3 +80,10 @@ def test_service_uses_the_guarded_panel():
     import smart_scalp_service as ss
     src = inspect.getsource(ss.main)
     assert "sledgehammer_panel.safe_build(" in src and "sledgehammer_panel.build(" not in src
+
+
+def test_panel_keeps_unrecoverable_exits_visible_as_unscored():
+    tox = {"signals": 5, "closed": 4, "scored": 3, "unscored": 1, "wins": 2, "net_total": -.1}
+    board = sp.build("t", tox, {}, None, {}, {}, None, True)["scoreboard"]["B"]
+    assert board["correct"] == 2 and board["incorrect"] == 1
+    assert board["pending"] == 1 and board["unscored"] == 1

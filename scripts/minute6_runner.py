@@ -23,6 +23,7 @@ import scoreboard7
 CANDLES_URL = "https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60"
 FEE_RATE, SLIPPAGE = 0.07, 0.01
 HISTORY_REFRESH_S = 600
+SCOREBOARD7_REFRESH_S = 60.0
 
 
 def fetch_candles():                   # public Coinbase endpoint: ~2.5 min behind, so only a fallback
@@ -100,6 +101,7 @@ class Minute6Runner:
         self.out_path, self.send, self.cfg, self.candles, self.history, self.log = out_path, send, cfg, candles, history, log
         self.cache = (0.0, None)
         self.board = (0.0, None)
+        self.board7 = (0.0, None)
         self.engine_seen = {}                  # ticker -> (published_at, p_up) latest at or before ENGINE_CUTOFF_S
 
     def _candles(self, now_mono):
@@ -219,14 +221,23 @@ class Minute6Runner:
     def _has_openings(self):
         return self.db.execute("SELECT 1 FROM sqlite_master WHERE name='openings'").fetchone() is not None
 
-    def scoreboard7(self, now):
+    def scoreboard7(self, now, now_mono=None):
         """Seven-day test of all four predictions (scripts/scoreboard7.py); NOT STARTED until the window file exists."""
         path = Path(self.out_path).with_name("score_window.json")
         if not path.exists():
             return {"status": "NOT STARTED"}
+        now_mono = time.monotonic() if now_mono is None else now_mono
+        cached_at, cached = self.board7
+        if cached is not None and 0 <= now_mono - cached_at < SCOREBOARD7_REFRESH_S:
+            window = cached["window"]
+            start, end = scoreboard7._ts(window["start"]), scoreboard7._ts(window["end"])
+            elapsed = min(max((now - start).total_seconds() / 3600, 0), window["hours"])
+            return {**cached, "window": {**window, "elapsed_hours": round(elapsed, 2), "complete": now >= end}}
         try:
             scoreboard7.ensure_tables(self.db)
-            return {"status": "RUNNING", **scoreboard7.compute(self.db, json.loads(path.read_text()), now)}
+            result = {"status": "RUNNING", **scoreboard7.compute(self.db, json.loads(path.read_text()), now)}
+            self.board7 = (now_mono, result)
+            return result
         except Exception as exc:
             return {"status": "UNAVAILABLE", "reason": type(exc).__name__}
 
@@ -306,7 +317,7 @@ class Minute6Runner:
                     else "NO READING (service was not running at minute 6; nothing substituted)"
                 out["line"] = four_lines.PENDING if pending else four_lines.UNAVAILABLE
         out["scoreboard"] = self.scoreboard(now_mono)
-        out["scoreboard7"] = self.scoreboard7(now)
+        out["scoreboard7"] = self.scoreboard7(now, now_mono)
         tmp = self.out_path + ".tmp"
         with open(tmp, "w") as f:
             json.dump(out, f, default=str)

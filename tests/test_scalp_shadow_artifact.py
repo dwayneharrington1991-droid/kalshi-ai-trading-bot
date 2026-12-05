@@ -72,3 +72,16 @@ def test_trainer_refuses_unverified_bundle(tmp_path):
     (tmp_path / "manifest.json").write_text("{}")
     with pytest.raises(ValueError, match="private handoff"):
         fit_bundle(tmp_path, "1" * 64, 5, "base", [], False)
+
+
+def test_portable_anchored_model_scores_from_kalshi_quotes_without_external_feeds():
+    models = {q: shadow.bid_predictor({"kind": "anchored_change", "fallback": 0., "buckets": {"2|0": offset}})
+              for q, offset in ((.1, -.10), (.5, .01), (.9, .12))}
+    start = shadow.contract.TEST_END
+    market, times = prepare_market({"ticker": "TEST", "opens_at": start, "fee_multiplier": 1,
+                                    "rows": [{"t": 30, "quote_age": 0, "ub": .40, "ua": .41, "ubs": 1, "uas": 1}]})
+    artifact = shadow.ShadowArtifact("a" * 64, "b" * 64, 5, ("decision_bid", "decision_ask"), {}, {120: models})
+    score = artifact.score(market, times, "UP", shadow.COHORT_END_EPOCH + 31, {}, {})
+    assert score["status"] == "RESEARCH_ONLY"
+    assert score["future_bid_quantiles"][120] == pytest.approx({.1: .30, .5: .41, .9: .52})
+    assert score["targets"] == []

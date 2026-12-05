@@ -80,6 +80,21 @@ def test_contract_price_sampler_refuses_to_guess_missing_fees(monkeypatch):
         cp.make_samples([], {}, {})
 
 
+def test_anchored_bid_quantiles_fit_only_development_changes():
+    def row(tk, bid, future):
+        x = [0.] * (2 * len(cp.INPUTS))
+        x[cp.INPUTS.index("decision_bid")] = bid
+        x[cp.INPUTS.index("decision_ask")] = bid + .01
+        return {"x": x, "future_bid": future, "ticker": tk}
+
+    train = [row("A", .40, .38), row("B", .40, .43), row("C", .40, .50)]
+    test = [row("D", .55, .01)]
+    forecast = cp.anchored_bid_forecast(train, test, stratified=True)
+    assert forecast[0, 1] == pytest.approx(.58)
+    altered = [dict(test[0], future_bid=.99)]
+    assert cp.anchored_bid_forecast(train, altered, stratified=True) == pytest.approx(forecast)
+
+
 def test_missing_horizon_exit_uses_later_quote_or_conservative_unknown_loss():
     rows = [quote(30, .40, .43), quote(35, .41, .42), quote(80, .44, .46)]
     times = [r["t"] for r in rows]

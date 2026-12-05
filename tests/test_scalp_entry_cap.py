@@ -29,7 +29,8 @@ def make(tmp_path):
     return s, sent
 
 
-def test_policy_and_formatter_refuse_any_buy_above_70():
+def test_policy_and_formatter_refuse_any_buy_above_70(monkeypatch):
+    monkeypatch.setattr(tp, "SCALP_VALIDATED_HIGH_BAND", True)   # isolate the 70c cap from the 66-70c evidence gate
     assert sn.pred_buy("UP", OPEN, 0.71, 0.90) is None and sn.pred_buy("DOWN", OPEN, 0.95, 0.99) is None
     ok = sn.pred_buy("DOWN", OPEN, 0.70, 0.85)
     assert ok and tp.check("PRED_BUY", ok) == (True, None)
@@ -76,7 +77,8 @@ def _cfg():
     return dict(sn.DEFAULT_CONFIG, enabled=True, kinds=[sn.PRED_BUY], quiet_windows=[])
 
 
-def test_sender_revalidates_fresh_executable_ask_immediately_before_delivery(tmp_path):
+def test_sender_revalidates_fresh_executable_ask_immediately_before_delivery(tmp_path, monkeypatch):
+    monkeypatch.setattr(tp, "SCALP_VALIDATED_HIGH_BAND", True)
     qf = tmp_path / "q.json"
     now = OPEN + 400
     check = lambda tk, side, t, **kw: sn.entry_quote_check(tk, side, t, path=qf, **kw)   # noqa: E731
@@ -128,7 +130,8 @@ def test_buy_withheld_when_entry_moved_above_advert_or_target_no_longer_clears_f
     # SELL / FINAL5 / FIRST6 are never price-checked: only PRED_BUY reaches entry_check
 
 
-def test_delivery_reapplies_high_price_minimum_upside_after_one_cent_move(tmp_path):
+def test_delivery_reapplies_high_price_minimum_upside_after_one_cent_move(tmp_path, monkeypatch):
+    monkeypatch.setattr(tp, "SCALP_VALIDATED_HIGH_BAND", True)
     qf, now = tmp_path / "q.json", OPEN + 400
     # 65c was allowed when advertised; a fresh 66c ask is within display tolerance,
     # but a 72c target now nets only 2c after fees, below the 66-70c 3c requirement.
@@ -144,3 +147,16 @@ def test_delivery_rejects_price_move_into_unvalidated_sub_20c_band(tmp_path):
     ok, reason = sn.entry_quote_check(
         MKT["ticker"], "UP", now, path=qf, text=sn.pred_buy("UP", now, .20, .40))
     assert ok is False and "below 20c" in reason
+
+
+def test_66_70c_buys_are_not_delivered_without_validated_expectancy(tmp_path):
+    # owner 2026-12-05: a theoretical target net is not enough; no candidate has validated 66-70c expectancy
+    assert tp.SCALP_VALIDATED_HIGH_BAND is False and tp.SCALP_VALIDATED_BELOW_MIN is False
+    text = sn.pred_buy("UP", OPEN, .68, .95)                         # 27c gross target: theoretically profitable
+    assert tp.check("PRED_BUY", text)[0] is False
+    assert tp.check("PRED_BUY", sn.pred_buy("UP", OPEN, .65, .90)) == (True, None)
+    assert tp.check("PRED_BUY", sn.pred_buy("UP", OPEN, .19, .40))[0] is False
+    qf, now = tmp_path / "q.json", OPEN + 400
+    ss.write_entry_quote(now, MKT, row(ua=.66, da=.40, quote_t=399.0), True, path=qf)
+    ok, why = sn.entry_quote_check(MKT["ticker"], "UP", now, path=qf, text=sn.pred_buy("UP", now, .65, .90))
+    assert ok is False and "validated" in why

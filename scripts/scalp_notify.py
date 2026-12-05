@@ -612,6 +612,8 @@ def entry_quote_check(ticker, side, now, path=None, text=None):
         return False, f"executable ask {ask:.2f} above the {telegram_policy.SCALP_MAX_BUY:.0%} hard maximum at delivery"
     if ask < telegram_policy.SCALP_MIN_BUY - 1e-9 and not telegram_policy.SCALP_VALIDATED_BELOW_MIN:
         return False, "executable ask below 20c without validated evidence at delivery"
+    if ask > telegram_policy.SCALP_PREFERRED_MAX_BUY + 1e-9 and not telegram_policy.SCALP_VALIDATED_HIGH_BAND:
+        return False, "executable ask in 66-70c without validated after-fee expectancy at delivery"
     if text is not None:
         buy, sell = _advertised(text)
         if buy is None:

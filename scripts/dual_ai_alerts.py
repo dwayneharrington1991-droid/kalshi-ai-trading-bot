@@ -291,6 +291,53 @@ def market_history(pages=3, fetch=None):
     return {"markets": markets}
 
 
+KALSHI_SETTLED = ("https://api.elections.kalshi.com/trade-api/v2/markets?series_ticker=KXBTC15M&status=settled"
+                  "&limit={limit}")
+
+
+def _kalshi_fetch(url):
+    from urllib.request import Request
+    with urlopen(Request(url, headers={"User-Agent": "kalshi-readonly-outcomes/1", "Accept": "application/json"}),
+                 timeout=10) as r:
+        return json.loads(r.read())
+
+
+def official_history(pages=1, fetch=None):
+    """Official KXBTC15M results straight from Kalshi's public read-only market list (one request).
+
+    Same shape as /api/market-history so scoreboard7.record_outcomes can store it. Since 2026-12-02 the 8768
+    /api/market-history page takes ~56 s on the saturated core (client timeout 10 s), so no settlement had been
+    recorded (minute-6, combined scoreboard and the 8770 FINAL 5 MIN score all read these tables). A result counts
+    only when Kalshi reports the market settled/finalized with result yes/no and a 15-minute open..close span;
+    yes = UP (BTC above the target price at close). Disagreement with any other source is kept as a conflict by
+    record_outcomes and excluded from scoring."""
+    d = (fetch or _kalshi_fetch)(KALSHI_SETTLED.format(limit=min(1000, 100 * max(1, int(pages)))))
+    out = []
+    for m in d.get("markets") or []:
+        try:
+            opened, closed = _ts(m["open_time"]), _ts(m["close_time"])
+            ok = (m.get("status") in ("settled", "finalized") and m.get("result") in ("yes", "no")
+                  and str(m.get("ticker", "")).startswith("KXBTC15M-") and closed - opened == timedelta(minutes=15))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if ok:
+            out.append({"ticker": m["ticker"], "opening_at": opened.isoformat(), "closing_at": closed.isoformat(),
+                        "final_outcome": "UP" if m["result"] == "yes" else "DOWN",
+                        "outcome_status": "VERIFIED_OFFICIAL", "source": "kalshi-public-markets"})
+    return {"markets": out}
+
+
+def outcome_history(pages=1, official=None, fallback=None):
+    """Official results from Kalshi first; the 8768 page only if Kalshi is unreachable."""
+    try:
+        got = (official or official_history)(pages=pages)
+        if got.get("markets"):
+            return got
+    except Exception:  # noqa: BLE001 - fall back, never fatal
+        pass
+    return (fallback or market_history)(pages=pages)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--release", required=True)
@@ -314,7 +361,7 @@ def main(argv=None):
         from minute6_runner import Minute6Runner, server_candles
         runner = Minute6Runner(a.db, str(Path(a.db).with_name("minute6_latest.json")), send, cfg,
                                candles=lambda: server_candles(fetch_json),
-                               history=market_history, log=lambda s: print(s, flush=True))
+                               history=outcome_history, log=lambda s: print(s, flush=True))
     except Exception as exc:
         print(json.dumps({"minute6": "disabled", "error": type(exc).__name__}), flush=True)
     end =datetime.max.replace(tzinfo=timezone.utc) if a.hours <= 0 else datetime.now(timezone.utc) + timedelta(hours=a.hours)

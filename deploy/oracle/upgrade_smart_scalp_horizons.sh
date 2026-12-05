@@ -98,6 +98,7 @@ git -C "$repo" show "$sha:research_artifacts/scalp2/logistic_target_hit.json" > 
 git -C "$repo" show "$sha:research_artifacts/hznp/xex_tox_model.json" > "$stage/scripts/xex_tox_model.json"
 git -C "$repo" show "$sha:research_artifacts/hznp/xex_chart2_model.json" > "$stage/scripts/xex_chart2_model.json"
 git -C "$repo" show "$sha:research_artifacts/hznp/target_table_v1.json" > "$stage/scripts/target_table_v1.json"
+git -C "$repo" show "$sha:research_artifacts/master/master_v0.json" > "$stage/scripts/master_v0.json"
 printf '%s\n' "$sha" > "$stage/INSTALLED_COMMIT"
 "$py" -P -c 'import sys; sys.path.insert(0,sys.argv[1]); import smart_scalp_service, scalp_account, scalp_notify' "$stage/scripts"
 backup=$root/scalp_code.prev-${stage##*.}

@@ -21,7 +21,38 @@ Production baseline at start (2026-12-02 05:20Z): Smart Scalp 8770 `8a40887`, or
 | K Last-minute flip | SHADOW flip monitor on 8770 (`23a9267`): final 120 s trailing contract ask/size + Kalshi-implied flip probability (labelled market price). RESEARCH + prospective study FLIP1 (FLIP-G, proxy BRTI) running since 2026-11-30 | 2026-12-02: 174/300 markets; FLIP-G beats constant-rate Brier at all checkpoints but **Kalshi's own trailing-side price is better calibrated at every checkpoint** (significantly at 90 s and 15 s; FLIP1-K, `scripts/research_flip_kalshi_compare.py`); pre-declared economics: few signals, no edge. FLIP WARNING stays shadow. FLIP-K2 (Kalshi trailing mid + FLIP-G + 30 s Coinbase/Kraken flow, train first 60% of 162 FLIP1 markets): validation Brier 0.0606 vs Kalshi mid 0.0601 (CI of difference spans 0) - order flow adds nothing yet; Kalshi price stays the reference. Re-test when FLIP1 completes. |
 | Master decision layer | SHADOW RECORDER INSTALLED 2026-12-02 19:37Z (8770 `cfbf1e5`, CI green; includes Copilot stale-quote fix `a5baf2b`): 30 s rows with tox/chart2/mom/flow scores, Kalshi bid/ask/mid only when fresh, agreement/disagreement -> `scalp/master_shadow.jsonl`. `research_master.py` now includes Copilot's calibrated selective stack (train/calibration/test with purge, Platt, disagreement gate, leave-one-engine-out) | Run ablation after >= 2 days of rows (~2026-12-04 20:00Z); Kalshi price remains the baseline. |
 
-## 2026-12-05 22:30Z — integration of Codex PR #9 + Copilot f5a0906; BIDSHADOW-1 registered (RESUME HERE — newest)
+## 2026-12-06 00:30Z — data bottleneck root cause, collector watchdog, delivery evidence gate (RESUME HERE — newest)
+
+**Cross-exchange coverage (Codex: 17/19 later decisions without receipts) — ROOT CAUSE CONFIRMED.** Bundle books.csv:
+both venues have ONE simultaneous hole 2026-12-01 23:19:45 -> 2026-12-02 02:36:32Z (11,807 s) plus 156 s at 02:49Z;
+fit/calibration hours are ~98% covered. Oracle journal: kalshi-orderbook crash-looped on `sqlite3.OperationalError:
+database is locked` at `db.commit()` (restart counter 58 at 23:19Z); the process started 23:20:11 stayed ACTIVE but
+wrote nothing for 3 h 16 min until a manual restart at 02:36:29. Not export, symbol mapping, clock or feature-window
+logic. The lock path is fixed since 56b06c4 (installed 2026-12-02 19:08Z; 0 lock crashes, 0 restarts since). Added a
+writer-heartbeat watchdog thread (exit after 120 s without a tick) - `505f5cc`, collector install pending CI.
+**Ongoing defect:** per-second row coverage 2026-12-02 12Z -> now varies 49-100% by 3-hour block (24 h: Coinbase
+83.9%, Kraken 84.0%; every row LIVE; gaps > 30 s: 2 / 0). Low blocks coincide with Oracle CPU starvation (e.g. Dec 5
+00-03Z 49% while the old 8770 build was GIL-starved, back to 97.6% after b6db5e2). The writer (nice 10) skips seconds;
+raw trades are still captured (trades table + trade_coverage START/END), so a trades-derived per-second executed-flow
+export with explicit WS-coverage intervals can recover executed pressure WITHOUT forward-fill (zero only inside a
+covered interval). Monitoring: `scripts/data_quality_report.py` (read-only, ~18 s for 24 h on Oracle).
+
+**Delivery evidence gate:** Copilot d3c6ae9 cherry-picked (delivery re-check of < 20c and 66-70c +3c net) and
+tightened: `telegram_policy.SCALP_VALIDATED_HIGH_BAND = False` -> 66-70c BUYs are never delivered without validated
+after-fee expectancy (policy + sender); shadow still records them. BUY delivery remains PAUSED regardless.
+
+**Merged:** Codex d5a9389 (cohort registry intake, bid intervals, exit confirmation, Engine C examples, flow coverage
+audit - research only). Copilot 4425885 (8768 market-history streamed summary + bounded coverage) with an exact-parity
+fix for stored RECORDED opening status; NOT installed on 8768 (8768 runs 363a4af; its upgrade path needs a separate
+review - model b50b9dc30f6d664c / 0.55 / port preserved).
+
+**BIDSHADOW-1 scoring rule (clarification, no code/artifact change):** pending labels are memory-only, so a service
+restart drops in-flight outcomes (restart timing is independent of future bids: smaller sample, not biased) and a
+restart inside the same 30 s slot can write a second prediction. Score: dedupe on (ticker, side, int(d // 30)) keeping
+the FIRST prediction; predictions without an outcome record are `lost_restart` and excluded from MAE, reported as a
+count. A durable recorder belongs to a separately versioned BIDSHADOW-2.
+
+## 2026-12-05 22:30Z — integration of Codex PR #9 + Copilot f5a0906; BIDSHADOW-1 registered
 
 - Merged Codex `c39c3bf` (research tooling + anchored bid artifact trainer; no live-service change).
 - Copilot `f5a0906`: sklearn import deferral taken; its MASTER_V0_PATH change would have BROKEN Oracle (the installer

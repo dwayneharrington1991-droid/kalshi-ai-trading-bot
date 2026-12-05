@@ -49,7 +49,8 @@ def first_order_quote(rows, times, side, earliest, latest, *, entry=False):
     return None
 
 
-def execute_exit(rows, times, side, filled, paid, target, deadline, multiplier, delay, policy):
+def execute_exit(rows, times, side, filled, paid, target, deadline, multiplier, delay, policy,
+                 *, confirm_deterioration=None):
     reason, trigger = "WINDOW_ENDED", deadline
     best, worst = None, None
     underwater_since, last_receipt = None, filled
@@ -85,7 +86,7 @@ def execute_exit(rows, times, side, filled, paid, target, deadline, multiplier, 
                 underwater_since = None
             elif underwater_since is None:
                 underwater_since = receipt
-            elif receipt - underwater_since >= 5:
+            elif receipt - underwater_since >= 5 and (confirm_deterioration is None or confirm_deterioration(i)):
                 reason, trigger = "DETERIORATION", t
                 break
     arrival = trigger + delay

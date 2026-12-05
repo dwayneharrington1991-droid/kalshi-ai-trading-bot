@@ -24,6 +24,7 @@ from verify_sledgehammer_development import audit
 
 HORIZONS = (30, 60, 120, 180, 300)
 DELAYS = hazard.DELAYS
+DECISION_SLOTS = (90, 450)
 THRESHOLDS = (.70, .85, .97)
 EXIT_POLICIES = ("target_table", "target_with_deterioration")
 BANDS = ("20-40", "41-50", "51-65", "66-70")
@@ -46,15 +47,21 @@ class FlowHistory:
             raise ValueError("duplicate public flow receipt timestamp")
 
     def pressure(self, start, end):
+        return self.inspect_pressure(start, end)[0]
+
+    def inspect_pressure(self, start, end):
         first, last = bisect_right(self.times, start), bisect_right(self.times, end)
         section = self.rows[first:last]
-        if (not section or section[0][0] - start > 1.5 or end - section[-1][0] > 1.5
-                or any(b[0] - a[0] > 1.5 for a, b in zip(section, section[1:]))):
-            return None
+        if not section:
+            return None, "no_covered_receipts"
+        if section[0][0] - start > 1.5 or end - section[-1][0] > 1.5:
+            return None, "boundary_gap"
+        if any(b[0] - a[0] > 1.5 for a, b in zip(section, section[1:])):
+            return None, "internal_gap"
         buy, sell = (sum(r[i] for r in section) for i in (2, 3))
         if buy + sell <= 0:
-            return None
-        return (buy - sell) / (buy + sell), section[-1][1]
+            return None, "zero_executed_volume"
+        return ((buy - sell) / (buy + sell), section[-1][1]), "observed"
 
 
 def load_verified_flow(path):
@@ -150,7 +157,7 @@ def opportunities(market, delay, flow=None, *, only_band=None):
     opened = contract.epoch(market["opens_at"])
     # Reserve the complete longest horizon and exit reaction across both sides.
     # No future fill, winner or price change can pick the contract at a decision.
-    for decision in (90, 450):
+    for decision in DECISION_SLOTS:
         quotes = [(side, q) for side in sc.SIDES if (q := asof_quote(rows, times, side, decision)) is not None
                   and (band := entry_band(q[1])) is not None and only_band in (None, band)]
         if not quotes:
@@ -166,7 +173,7 @@ def opportunities(market, delay, flow=None, *, only_band=None):
                    band=entry_band(ask), features=features), rows, times, multiplier, entry
 
 
-def replay(sample, rows, times, multiplier, entry, horizon, objective, delay, policy):
+def replay(sample, rows, times, multiplier, entry, horizon, objective, delay, policy, *, confirm_deterioration=None):
     ask = sample["ask"]
     target = fixed_bid(ask, multiplier, objective)
     if target is None or (sample["band"] == "66-70" and objective < 3):
@@ -177,7 +184,7 @@ def replay(sample, rows, times, multiplier, entry, horizon, objective, delay, po
     if entry[1] > ask + 1e-9:
         return dict(sample, net=0., lower=0., entry="MISSED", hit=False, time_hit=None)
     outcome = execute_exit(rows, times, sample["side"], *entry, target, sample["decision"] + horizon,
-                           multiplier, delay, policy)
+                           multiplier, delay, policy, confirm_deterioration=confirm_deterioration)
     net = outcome["net"]
     hit = None if net is None else outcome["reason"] == "TARGET" and outcome["target_executed"]
     return dict(sample, net=net, lower=-outcome["entry_cost"] if net is None else net, entry="FILLED",

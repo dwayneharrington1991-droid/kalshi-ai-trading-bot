@@ -45,7 +45,7 @@ prove_unused() {
     cmd=$(tr '\0' ' ' 2>/dev/null <"$p/cmdline") || continue
     [[ $cmd == *"$NAME"* ]] && { refs=$((refs + 1)); say "named by pid ${p#/proc/}: $(cut -c1-120 <<<"$cmd")"; }
   done
-  (( refs == 0 )) || die "a process still names the journal"
+  (( refs == 0 )) || die "the journal is still open: a process names the journal"
   # 3. nothing listens on the retired port
   [[ -z $(ss -Hltn "sport = :$PORT" 2>/dev/null) ]] || die "port $PORT has a listener"
   say "unused: 0 open handles (sudo=${#SUDO[@]}), 0 processes naming it, port $PORT free"

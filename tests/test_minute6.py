@@ -262,6 +262,33 @@ def test_market_history_is_fetched_sparingly(tmp_path):
     assert calls == [3, 1]
 
 
+def test_scoreboard7_reuses_recent_computation_and_refreshes_on_interval(tmp_path, monkeypatch):
+    import scoreboard7
+
+    window_path = tmp_path / "score_window.json"
+    window_path.write_text(json.dumps({
+        "start": OPEN.isoformat(),
+        "end": (OPEN + timedelta(hours=168)).isoformat(),
+        "hours": 168,
+    }))
+    runner = Minute6Runner(str(tmp_path / "a.db"), str(tmp_path / "m6.json"), Sender(), {},
+                           candles=_candles, log=lambda x: None)
+    original_compute = scoreboard7.compute
+    calls = []
+
+    def counted_compute(db, window, now=None):
+        calls.append(now)
+        return original_compute(db, window, now)
+
+    monkeypatch.setattr(scoreboard7, "compute", counted_compute)
+    first = runner.scoreboard7(OPEN, now_mono=10)
+    cached = runner.scoreboard7(OPEN + timedelta(seconds=30), now_mono=69.9)
+    assert len(calls) == 1
+    assert cached["window"]["elapsed_hours"] > first["window"]["elapsed_hours"]
+    runner.scoreboard7(OPEN + timedelta(seconds=60), now_mono=70)
+    assert len(calls) == 2
+
+
 def test_engine_component_uses_only_values_published_by_opens_plus_367s(tmp_path, monkeypatch):
     monkeypatch.setattr("minute6_runner.time.sleep", lambda s: None)
     r = Minute6Runner(str(tmp_path / "a.db"), str(tmp_path / "m6.json"), Sender(), {},

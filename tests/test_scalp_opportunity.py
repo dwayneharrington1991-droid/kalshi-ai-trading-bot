@@ -73,6 +73,58 @@ def test_stale_data_blocks_signals_and_restart_reopens_pending_entries(tmp_path)
     assert summary["signals"] == 1 and "not validated" in summary["label"]
 
 
+def test_restart_preserves_per_side_cooldown_for_current_market(tmp_path):
+    s = scanner(tmp_path)
+    s.new_market(MKT["ticker"])
+    s.step(OPEN + 100, MKT, row(.40), True, intel(.9))
+    assert len(kinds(s, "SHADOW_TOX_SIGNAL")) == 1
+
+    restarted = scanner(tmp_path)
+    restarted.restore()
+    queries = []
+    restarted.ledger.db.set_trace_callback(queries.append)
+    restarted.new_market(MKT["ticker"])
+    assert queries == []
+    restarted.ledger.db.set_trace_callback(None)
+    restarted.step(OPEN + 120, MKT, row(.40), True, intel(.9))
+    assert len(kinds(restarted, "SHADOW_TOX_SIGNAL")) == 1
+
+    restarted.step(OPEN + 160, MKT, row(.40), True, intel(.9))
+    assert len(kinds(restarted, "SHADOW_TOX_SIGNAL")) == 2
+
+
+def test_missing_horizon_bid_is_counted_as_conservative_loss_not_excluded(tmp_path):
+    s = scanner(tmp_path)
+    s.new_market(MKT["ticker"])
+    s.step(OPEN + 100, MKT, row(.40), True, intel(.9))
+    missing = {**row(.40), "ub": None, "ua": None, "ubs": None, "uas": None,
+               "db": None, "da": None, "dbs": None, "das": None}
+    s.step(OPEN + 100 + so.DELAY_S + so.HORIZON_S, MKT, missing, True, intel(.9))
+
+    exit_row = s.ledger.db.execute(
+        "SELECT price, net, detail FROM events WHERE kind='SHADOW_TOX_EXIT'"
+    ).fetchone()
+    summary = s.summary()
+    expected_loss = round(-.42 - ss.sc.fee(.42, 1, 1.0), 4)
+    assert exit_row[0] is None and exit_row[1] == expected_loss
+    assert "conservative full-loss score" in exit_row[2]
+    assert summary["signals"] == summary["closed"] == summary["scored"] == 1
+    assert summary["wins"] == 0 and summary["net_total"] == round(expected_loss, 2)
+
+
+def test_legacy_unscored_exit_is_conservatively_recovered_without_rewriting_ledger(tmp_path):
+    s = scanner(tmp_path)
+    entry_id = s.ledger.add(OPEN + 100, s.KIND_SIGNAL, s.BOOK, MKT["ticker"], "UP", 1, .42)
+    exit_id = s.ledger.add(OPEN + 405, s.KIND_EXIT, s.BOOK, MKT["ticker"], "UP", 1, None,
+                          signal_id=entry_id, reason="no fresh executable bid at the horizon (unscored)")
+
+    summary = s.summary()
+    persisted = s.ledger.db.execute("SELECT net FROM events WHERE id=?", (exit_id,)).fetchone()[0]
+    assert persisted is None
+    assert summary["scored"] == 1 and summary["unscored"] == 0 and summary["wins"] == 0
+    assert summary["net_total"] == round(-.42 - ss.sc.fee(.42, 1, 1.0), 2)
+
+
 def _books(n=600, t0=1000.0):
     import math as _m
     import scalp_chart2 as c2

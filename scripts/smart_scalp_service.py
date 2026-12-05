@@ -254,7 +254,15 @@ class Ledger:
             " forecast TEXT, up_bid REAL, up_ask REAL, distance REAL, outcome TEXT, detail TEXT);"
             "CREATE TABLE IF NOT EXISTS final5_outcome_conflicts(ticker TEXT PRIMARY KEY);"
             "CREATE TRIGGER IF NOT EXISTS events_append_only BEFORE UPDATE ON events BEGIN"
-            " SELECT RAISE(ABORT, 'append-only'); END;")
+            " SELECT RAISE(ABORT, 'append-only'); END;"
+            "CREATE TRIGGER IF NOT EXISTS final5_prediction_immutable BEFORE UPDATE OF ticker,ts,p_up_kalshi,"
+            "p_up_fair,forecast,up_bid,up_ask,distance,detail ON final5 BEGIN"
+            " SELECT RAISE(ABORT, 'final5 prediction is immutable'); END;"
+            "CREATE TRIGGER IF NOT EXISTS final5_outcome_once BEFORE UPDATE OF outcome ON final5 "
+            "WHEN OLD.outcome IS NOT NULL OR NEW.outcome IS NULL OR NEW.outcome NOT IN ('UP','DOWN') BEGIN"
+            " SELECT RAISE(ABORT, 'final5 outcome can only be recorded once'); END;"
+            "CREATE TRIGGER IF NOT EXISTS final5_no_delete BEFORE DELETE ON final5 BEGIN"
+            " SELECT RAISE(ABORT, 'final5 predictions are immutable'); END;")
         self.lock = threading.Lock()
 
     def add(self, ts, kind, book, ticker=None, side=None, qty=None, price=None, fee=None, net=None, **detail):
@@ -343,6 +351,11 @@ class Engine:
             return False
         try:
             ticker = kw.pop("ticker", self.market["ticker"] if self.market else None)
+            if kind in (notify.TESTING_BUY, notify.TESTING_SELL):
+                if self.market is None or ticker != self.market["ticker"]:
+                    self.errors = (self.errors + [f"{iso(ts)} stale TESTING signal dropped for {ticker}"])[-5:]
+                    return False
+                kw.setdefault("expires_at", self.market["closes"])
             if kind in notify.POSITION_ADVICE and self.rows and self.market and ticker == self.market["ticker"]:
                 kw.setdefault("expires_at", self.market["opens"] + self.rows[-1]["quote_t"] + sc.MAX_QUOTE_AGE_S)
             return self.outbox.queue(ts, kind, key, text, ticker=ticker,

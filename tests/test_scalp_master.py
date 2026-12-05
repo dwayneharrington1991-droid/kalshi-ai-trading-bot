@@ -10,8 +10,8 @@ import research_master as rm  # noqa: E402
 OPEN = 1_800_000_000.0
 MKT = {"ticker": "KXBTC15M-T", "opens": OPEN, "closes": OPEN + 900}
 ROW = {"ub": .40, "ua": .42, "db": .57, "da": .59}
-INTEL = {"venues": {"coinbase": {"status": "LIVE", "executed": {"60s": {"one_sided": .6}}},
-                    "kraken": {"status": "LIVE", "executed": {"60s": {"one_sided": .2}}}}}
+INTEL = {"venues": {"coinbase": {"status": "LIVE", "executed": {"60s": {"one_sided": .6, "covered_s": 60}}},
+                    "kraken": {"status": "LIVE", "executed": {"60s": {"one_sided": .2, "covered_s": 60}}}}}
 
 
 def test_agreement_measures():
@@ -20,6 +20,7 @@ def test_agreement_measures():
     b = sm.agreement({"x": .7, "y": .3})
     assert not b["unanimous"] and abs(b["mean_logit"]) < 1e-9
     assert sm.agreement({})["n"] == 0
+    assert sm.agreement({"nan": float("nan"), "out_of_range": 1.1, "boolean": True})["n"] == 0
 
 
 def test_records_once_per_grid_slot_with_signed_inputs(tmp_path):
@@ -97,3 +98,30 @@ def test_stale_quotes_are_not_recorded_as_market_inputs(tmp_path):
     assert r["sides"]["UP"]["mom_cents"] is None
     assert r["sides"]["UP"]["scores"]["mom"] is None
     assert r["sides"]["UP"]["flow60"] == .4
+
+
+def test_partial_or_invalid_flow_coverage_is_not_a_master_vote(tmp_path):
+    intel = {"venues": {
+        "coinbase": {"status": "LIVE", "executed": {"60s": {"one_sided": .8, "covered_s": 29.9}}},
+        "kraken": {"status": "LIVE", "executed": {"60s": {"one_sided": -.2, "covered_s": 30}}},
+    }}
+    master = sm.MasterShadow(tmp_path / "m.jsonl")
+    row = master.record(OPEN + 31, MKT, ROW, True, {}, {}, {}, intel)
+
+    assert row["sides"]["UP"]["flow60"] == -.2
+    assert row["sides"]["UP"]["scores"]["flow"] == .4
+    assert row["sides"]["DOWN"]["scores"]["flow"] == .6
+    assert row["sides"]["UP"]["agreement"]["n"] == 1
+
+
+def test_nonfinite_or_out_of_range_flow_is_not_a_master_vote(tmp_path):
+    intel = {"venues": {
+        "coinbase": {"status": "LIVE", "executed": {"60s": {"one_sided": float("nan"), "covered_s": 60}}},
+        "kraken": {"status": "LIVE", "executed": {"60s": {"one_sided": 1.1, "covered_s": 60}}},
+    }}
+    master = sm.MasterShadow(tmp_path / "m.jsonl")
+    row = master.record(OPEN + 31, MKT, ROW, True, {}, {}, {}, intel)
+
+    assert row["sides"]["UP"]["flow60"] is None
+    assert row["sides"]["UP"]["scores"]["flow"] is None
+    assert row["sides"]["UP"]["agreement"]["n"] == 0

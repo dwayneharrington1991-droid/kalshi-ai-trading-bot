@@ -34,6 +34,10 @@ DIRECTION = {"UP": "🟢 UP", "DOWN": "🔴 DOWN", "WAIT": "🟡 WAIT"}
 # Owner, 2026-12-05: HARD MAXIMUM scalp BUY price 70% (UP and DOWN), no exceptions for confidence or momentum.
 # Applies only to new scalp entries (PRED_BUY); SELL, exits, safety warnings and FIRST6/MINUTE-6/FINAL5 are untouched.
 SCALP_MAX_BUY = 0.70
+SCALP_MIN_BUY = 0.20
+SCALP_PREFERRED_MAX_BUY = 0.65
+SCALP_HIGH_PRICE_MIN_NET = 0.03
+SCALP_VALIDATED_BELOW_MIN = False
 
 
 def pct(p):

@@ -126,3 +126,21 @@ def test_buy_withheld_when_entry_moved_above_advert_or_target_no_longer_clears_f
     assert chk(sn.pred_buy("UP", now, .63, .65))[0] is False          # 2c gross minus fees < 1c net
     assert chk("BUY SIGNAL\ngarbled")[0] is False
     # SELL / FINAL5 / FIRST6 are never price-checked: only PRED_BUY reaches entry_check
+
+
+def test_delivery_reapplies_high_price_minimum_upside_after_one_cent_move(tmp_path):
+    qf, now = tmp_path / "q.json", OPEN + 400
+    # 65c was allowed when advertised; a fresh 66c ask is within display tolerance,
+    # but a 72c target now nets only 2c after fees, below the 66-70c 3c requirement.
+    ss.write_entry_quote(now, MKT, row(ua=.66, da=.40, quote_t=399.0), True, path=qf)
+    ok, reason = sn.entry_quote_check(
+        MKT["ticker"], "UP", now, path=qf, text=sn.pred_buy("UP", now, .65, .72))
+    assert ok is False and "upside" in reason
+
+
+def test_delivery_rejects_price_move_into_unvalidated_sub_20c_band(tmp_path):
+    qf, now = tmp_path / "q.json", OPEN + 400
+    ss.write_entry_quote(now, MKT, row(ua=.19, da=.40, quote_t=399.0), True, path=qf)
+    ok, reason = sn.entry_quote_check(
+        MKT["ticker"], "UP", now, path=qf, text=sn.pred_buy("UP", now, .20, .40))
+    assert ok is False and "below 20c" in reason

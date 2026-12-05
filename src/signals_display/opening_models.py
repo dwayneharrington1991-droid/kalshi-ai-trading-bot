@@ -5,6 +5,7 @@ reconstruct a missing opening forecast. This module writes reports and optional
 shadow artifacts only; it has no activation path.
 """
 import argparse
+from collections import deque
 from contextlib import closing
 from datetime import datetime, timezone
 import hashlib
@@ -183,31 +184,33 @@ def dataset_coverage(db, asof=None):
     """
     asof = asof or datetime.now(timezone.utc)
     counts = {}
-    eligible = []
-    recent = []
+    eligible_count = 0
+    newest_eligible = None
+    newest_eligible_label = None
+    recent = deque(maxlen=20)
     for raw in _opening_rows(db, asof):
         row, reason = _assess_opening(raw, asof)
         counts[reason] = counts.get(reason, 0) + 1
         recent.append({"ticker": raw[0], "label_available_at": raw[6], "status": reason})
         if row is not None:
-            eligible.append(row)
+            eligible_count += 1
+            newest_eligible = row["ticker"]
+            newest_eligible_label = row["label_available_at"]
     total = sum(counts.values())
     return {
         "official_settled_contracts": total,
-        "eligible_frozen_openings": len(eligible),
-        "excluded_contracts": total - len(eligible),
+        "eligible_frozen_openings": eligible_count,
+        "excluded_contracts": total - eligible_count,
         "exclusion_reasons": {k: v for k, v in sorted(counts.items()) if k != "ELIGIBLE"},
-        "eligibility_rate": len(eligible) / total if total else None,
+        "eligibility_rate": eligible_count / total if total else None,
         "safe_historical_repairs_applied": 0,
         "repair_policy": "No missing opening features are backfilled from later observations. Only opening-time receipt-proven snapshots may train the opening model.",
         "minimum_for_first_shadow_evaluation": MIN_CONTRACTS,
-        "remaining_to_first_shadow_evaluation": max(0, MIN_CONTRACTS - len(eligible)),
+        "remaining_to_first_shadow_evaluation": max(0, MIN_CONTRACTS - eligible_count),
         "edge_status": "edge unverified",
-        "recent_official_eligibility": recent[-20:],
-        "newest_eligible_contract": eligible[-1]["ticker"] if eligible else None,
-        "newest_eligible_label_available_at": eligible[-1]["label_available_at"]
-        if eligible
-        else None,
+        "recent_official_eligibility": list(recent),
+        "newest_eligible_contract": newest_eligible,
+        "newest_eligible_label_available_at": newest_eligible_label,
     }
 
 

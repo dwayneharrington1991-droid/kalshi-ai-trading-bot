@@ -3605,7 +3605,7 @@ class Journal:
             )
         """
 
-        def load_record(row):
+        def load_record(row, *, summary_only=False):
             closes_at = row["closes_at"]
             closed = None
             if closes_at:
@@ -3676,6 +3676,16 @@ class Journal:
                 if paired and direction in {"UP", "DOWN"}
                 else None
             )
+            completed = outcome_verified or (closed is not None and closed <= now)
+            if summary_only:
+                return (
+                    completed,
+                    opening_verified,
+                    outcome_verified,
+                    paired,
+                    correct is True,
+                    correct is False,
+                )
             status = (
                 "VERIFIED_RESULT"
                 if outcome_verified
@@ -3712,7 +3722,7 @@ class Journal:
                 "prediction_outcome_pair_verified": paired,
                 "correct": correct,
                 "status": status,
-                "completed": outcome_verified or (closed is not None and closed <= now),
+                "completed": completed,
             }
 
         record_query = market_keys + """
@@ -3726,13 +3736,30 @@ class Journal:
                 ON o.ticker=k.ticker AND o.origin='official'
         """
         with self.read() as db:
-            all_rows = db.execute(record_query).fetchall()
-            records = [load_record(row) for row in all_rows]
-            verified_predictions = [
-                row for row in records if row["prediction_outcome_pair_verified"]
-            ]
-            correct = sum(row["correct"] is True for row in verified_predictions)
-            incorrect = sum(row["correct"] is False for row in verified_predictions)
+            observed_markets = 0
+            completed_markets = 0
+            opening_forecasts = 0
+            verified_outcomes = 0
+            verified_predictions = 0
+            correct = 0
+            incorrect = 0
+            for raw in db.execute(record_query):
+                (
+                    completed,
+                    opening_verified,
+                    outcome_verified,
+                    paired,
+                    is_correct,
+                    is_incorrect,
+                ) = load_record(raw, summary_only=True)
+                observed_markets += 1
+                completed_markets += completed
+                opening_forecasts += opening_verified
+                verified_outcomes += outcome_verified
+                if paired:
+                    verified_predictions += 1
+                    correct += is_correct
+                    incorrect += is_incorrect
             directional = correct + incorrect
             from .opening_models import dataset_coverage
 
@@ -3771,18 +3798,14 @@ class Journal:
         page = [load_record(row) for row in page_rows[:limit]]
         last = page[-1] if page and has_more else None
         summary = {
-            "observed_markets": len(records),
-            "completed_markets": sum(row["completed"] for row in records),
-            "opening_forecasts": sum(
-                row["opening_status"] == "RECORDED" for row in records
-            ),
-            "verified_outcomes": sum(
-                row["outcome_status"] == "VERIFIED_OFFICIAL" for row in records
-            ),
-            "verified_predictions": len(verified_predictions),
+            "observed_markets": observed_markets,
+            "completed_markets": completed_markets,
+            "opening_forecasts": opening_forecasts,
+            "verified_outcomes": verified_outcomes,
+            "verified_predictions": verified_predictions,
             "correct_predictions": correct,
             "incorrect_predictions": incorrect,
-            "neutral_predictions": len(verified_predictions) - directional,
+            "neutral_predictions": verified_predictions - directional,
             "accuracy": correct / directional if directional else None,
             "accuracy_samples": directional,
             "opening_model_eligible_pairs": training_coverage[

@@ -117,6 +117,34 @@ def test_market_history_pages_preserve_openings_and_score_only_verified_pairs(tm
     assert summary["accuracy"] == 1
 
 
+def test_opening_coverage_bounds_recent_rows_and_counts_missing_openings(tmp_path):
+    from src.signals_display import opening_models
+
+    journal = Journal(tmp_path / "market-history-coverage.db")
+    with journal.connect() as db:
+        for index in range(25):
+            ticker = f"KXBTC15M-COVERAGE-{index:02d}"
+            observed_at = NOW - timedelta(minutes=25 - index)
+            db.execute(
+                "INSERT INTO forecast_outcomes VALUES (?,?,?,?)",
+                (ticker, "official", observed_at.isoformat(), index % 2),
+            )
+        db.execute(
+            "INSERT INTO forecast_outcomes VALUES (?,?,?,?)",
+            ("KXBTC15M-FUTURE", "official", (NOW + timedelta(seconds=1)).isoformat(), 1),
+        )
+
+    with journal.read() as db:
+        coverage = opening_models.dataset_coverage(db, NOW)
+
+    assert coverage["official_settled_contracts"] == 25
+    assert coverage["eligible_frozen_openings"] == 0
+    assert coverage["exclusion_reasons"] == {"NO_FROZEN_OPENING_RECORD": 25}
+    assert [row["ticker"] for row in coverage["recent_official_eligibility"]] == [
+        f"KXBTC15M-COVERAGE-{index:02d}" for index in range(5, 25)
+    ]
+
+
 def test_market_history_http_route_is_bounded_and_validates_cursor(tmp_path):
     monitor = Monitor(None, Journal(tmp_path / "market-history-http.db"))
     server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(monitor))

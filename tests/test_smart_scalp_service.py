@@ -978,3 +978,25 @@ def test_official_outcomes_never_holds_the_alert_db_open_while_iterating(tmp_pat
     monkeypatch.setattr(ss, "market_close_ts", probe)
     ro = sq.connect(f"file:{path}?mode=ro", uri=True)
     ss.official_outcomes(ro, 1.9e9)
+
+
+def test_high_water_cursor_never_skips_rows_written_between_chunks(tmp_path, monkeypatch):
+    led = ss.Ledger(tmp_path / "l.sqlite3")
+    for k in range(7):
+        led.add(1.0 + k, "PAPER_SIGNAL", "B", "T", "UP", 1, 0.5)
+    led.add(9.0, "START", "system")                              # other kinds advance the high-water mark
+    monkeypatch.setattr(ss, "CACHE_CHUNK", 3)
+    monkeypatch.setattr(ss, "CACHE_CHUNK_PAUSE_S", 0)
+    real_sleep, added = ss.time.sleep, []
+
+    def write_during_pause(s):                                   # a row of the scanned kind lands mid-fill
+        if not added:
+            added.append(led.add(20.0, "PAPER_SIGNAL", "B", "T", "UP", 1, 0.5))
+        real_sleep(0)
+
+    monkeypatch.setattr(ss.time, "sleep", write_during_pause)
+    cache = {"last_id": 0}
+    first = ss._new_rows(led, cache, "'PAPER_SIGNAL'", "id")
+    assert len(first) == 7 and cache["last_id"] == 8               # bounded by the high water read first
+    second = ss._new_rows(led, cache, "'PAPER_SIGNAL'", "id")
+    assert [r[0] for r in second] == added                        # the late row is read next time, never skipped

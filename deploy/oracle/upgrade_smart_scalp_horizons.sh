@@ -47,9 +47,17 @@ alive_scalp(){
     curl -fsS --max-time 8 http://127.0.0.1:8770/scalp/api/status | "$py" -c '
 import datetime, json, sys
 s = json.load(sys.stdin)
-age = (datetime.datetime.now(datetime.timezone.utc) - datetime.datetime.fromisoformat(s["generated_at"])).total_seconds()
+now = datetime.datetime.now(datetime.timezone.utc)
+age = (now - datetime.datetime.fromisoformat(s["generated_at"])).total_seconds()
+report_at = s.get("performance_updated_at")
+report = s.get("performance")
+report_age = None
+if isinstance(report_at, str) and report_at:
+    report_age = (now - datetime.datetime.fromisoformat(report_at)).total_seconds()
 if (not 0 <= age <= 30 or s.get("build_commit") != sys.argv[1] or s.get("mode") != "PAPER / SHADOW"
-        or not s.get("live_trading", "").startswith("DISABLED") or s.get("live_signals", {}).get("enabled") is True):
+        or not s.get("live_trading", "").startswith("DISABLED") or s.get("live_signals", {}).get("enabled") is True
+        or not isinstance(report, dict) or not isinstance(report.get("books"), dict)
+        or report_age is None or not 0 <= report_age <= 150):
     raise SystemExit("not alive")
 ' "$expected"
 }
@@ -80,6 +88,24 @@ if sys.argv[1]:
             or type(received) not in (int, float) or not 0 <= now.timestamp() - received <= 5
             or not all(executable(contracts.get(side) or {}) for side in ("UP", "DOWN"))):
         raise SystemExit("Scalp build or two-sided horizon pipeline is not ready")
+' "$expected"
+}
+reporting_ready(){
+    local expected=${1:-}
+    curl -fsS --max-time 8 http://127.0.0.1:8770/scalp/api/status | "$py" -c '
+import datetime, json, sys
+s = json.load(sys.stdin)
+now = datetime.datetime.now(datetime.timezone.utc)
+age = (now - datetime.datetime.fromisoformat(s["generated_at"])).total_seconds()
+report_at = s.get("performance_updated_at")
+report = s.get("performance")
+report_age = None
+if isinstance(report_at, str) and report_at:
+    report_age = (now - datetime.datetime.fromisoformat(report_at)).total_seconds()
+if (not 0 <= age <= 30 or s.get("build_commit") != sys.argv[1] or s.get("mode") != "PAPER / SHADOW"
+        or not isinstance(report, dict) or not isinstance(report.get("books"), dict)
+        or report_age is None or not 0 <= report_age <= 150):
+    raise SystemExit("first historical performance report is not ready")
 ' "$expected"
 }
 opening=$(opening_identity)
@@ -131,6 +157,13 @@ sudo -n /usr/bin/systemctl restart "${units[@]}"
 for ((i=0;i<18;i++)); do
     if check_scalp "$sha"; then
         [[ $(opening_identity) == "$opening" ]] || exit 6
+        report_ok=0
+        report_deadline=$((SECONDS + 360))
+        while (( SECONDS < report_deadline )); do
+            if reporting_ready "$sha"; then report_ok=1; break; fi
+            sleep 5
+        done
+        (( report_ok )) || { echo "SOAK FAILED: first historical performance report not ready" >&2; exit 7; }
         # soak: the service must stay up and never restart for 90 s (2026-12-02 20:46Z: a crash 31 s after start
         # passed a single health probe); any failure rolls back through the EXIT trap
         r0=$(systemctl show -p NRestarts --value kalshi-smart-scalp 2>/dev/null || true)

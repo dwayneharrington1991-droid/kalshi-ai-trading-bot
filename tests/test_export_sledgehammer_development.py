@@ -51,7 +51,7 @@ def test_public_quote_export_excludes_protected_market_and_exact_close(tmp_path)
     assert "secret-example" not in json.dumps(record)
 
 
-def test_ledger_and_master_allowlist_preserve_private_fields_and_protected_rows(tmp_path):
+def test_ledger_and_master_allowlist_preserve_private_fields_and_protected_rows(tmp_path, monkeypatch):
     lo, hi = ex.epoch(ex.CUTOFF) - 900, ex.epoch(ex.CUTOFF)
     tk = "KXBTC15M-TEST-00"
     ledger = tmp_path / "scalp.db"
@@ -64,10 +64,19 @@ def test_ledger_and_master_allowlist_preserve_private_fields_and_protected_rows(
             (4, hi, "SHADOW_TGT_EXIT", "TARGET_SCALP_SHADOW", tk, "UP", 1, .51, None, .07, "INVALID PROTECTED"),
         ])
     out = tmp_path / "paper.gz"
+    queries = []
+    original_rows = ex.rows
+
+    def track_rows(db, sql, args, **kwargs):
+        queries.append(sql)
+        return original_rows(db, sql, args, **kwargs)
+
+    monkeypatch.setattr(ex, "rows", track_rows)
     assert ex.paper_events(ledger, out, {tk: (lo, hi)}) == {"rows": 2, "scan_complete": True}
     records = lines(out)
     assert [r["id"] for r in records] == [1, 2] and records[1]["signal_id"] == 1
     assert "secret" not in json.dumps(records)
+    assert sum("json_extract(detail" in query for query in queries) == 1
     snap = tmp_path / "meta.jsonl"
     snap.write_text(json.dumps({"ts":lo+30,"ticker":tk,"sides":{"UP":{"bid":.4,"scores":{"tox":.7,"credential":4}}}}, separators=(",", ":"))
                     + f'\n{{"ts":{hi},"sides":INVALID}}\n')

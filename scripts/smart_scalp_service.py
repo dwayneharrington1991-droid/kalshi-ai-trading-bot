@@ -1443,17 +1443,23 @@ _PERF_KEYS = ("version", "spike", "reason", "target_net", "entry", "position_id"
 
 
 def _new_rows(ledger, cache, sql_kinds, columns):
-    """Append-only rows with id > cache['last_id'], read in bounded chunks (the first fill reads all history)."""
+    """Append-only rows with id > cache['last_id'], read in bounded chunks (the first fill reads all history).
+    High-water cursor (Copilot 18e48f2 idea, adapted to chunks): MAX(id) is read FIRST from a committed snapshot and
+    every chunk is bounded by it, so the cursor can then skip past other kinds' rows without ever skipping an
+    unread row of these kinds (ids <= high water are all committed; later rows have larger ids)."""
     out = []
+    with ledger.lock:
+        high = ledger.db.execute("SELECT COALESCE(MAX(id), 0) FROM events").fetchone()[0]
     while True:
         with ledger.lock:
             chunk = ledger.db.execute(
-                f"SELECT {columns} FROM events WHERE id>? AND kind IN ({sql_kinds}) ORDER BY id LIMIT ?",
-                (cache["last_id"], CACHE_CHUNK)).fetchall()
+                f"SELECT {columns} FROM events WHERE id>? AND id<=? AND kind IN ({sql_kinds}) ORDER BY id LIMIT ?",
+                (cache["last_id"], high, CACHE_CHUNK)).fetchall()
         out.extend(chunk)
         if chunk:
             cache["last_id"] = chunk[-1][0]
         if len(chunk) < CACHE_CHUNK:
+            cache["last_id"] = max(cache["last_id"], high)
             return out
         time.sleep(CACHE_CHUNK_PAUSE_S)
 
@@ -1790,9 +1796,9 @@ def slow_worker(engine, ledger, horizons_path, period=60.0, poll=5.0, first_dela
                     engine.settle_leftovers(ts, outcomes)
                 perf = performance(ro)
                 alerts = opening_alerts()
+                completed_at = iso(now_ts())       # installer first-report readiness gate (Copilot 18e48f2)
                 with engine.lock:
-                    engine.state["performance"] = perf
-                    engine.state["opening_alerts"] = alerts
+                    engine.state.update(performance=perf, performance_updated_at=completed_at, opening_alerts=alerts)
             except Exception as exc:  # noqa: BLE001
                 ro = None
                 engine.errors = (engine.errors + [f"{iso(ts)} perf {type(exc).__name__}: {exc}"])[-5:]

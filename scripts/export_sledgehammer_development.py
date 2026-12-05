@@ -174,14 +174,26 @@ def paper_events(source, dest, eligible):
             data = rows(db, "SELECT id,ts,kind,ticker,side,qty,price,fee,net FROM events "
                         "WHERE id>? AND id<=? AND book='TARGET_SCALP_SHADOW' AND kind IN (?,?)",
                         (last_id, end_id, *LEDGER_KINDS))
-            for eid, ts, kind, ticker, side, qty, price, fee, net in data:
-                window = eligible.get(ticker)
-                if window is None or not window[0] <= ts < window[1] or side not in ("UP", "DOWN"):
-                    continue
-                target, signal_id, reason, exit_by = rows(
-                    db, "SELECT json_extract(detail,'$.target'),json_extract(detail,'$.signal_id'),"
-                    "json_extract(detail,'$.reason'),json_extract(detail,'$.exit_by') FROM events WHERE id=?",
-                    (eid,))[0]
+            selected = []
+            for record in data:
+                window = eligible.get(record[3])
+                if window is not None and window[0] <= record[1] < window[1] and record[4] in ("UP", "DOWN"):
+                    selected.append((record, window))
+            if selected:
+                placeholders = ",".join("?" for _ in selected)
+                details = rows(
+                    db, "SELECT id,json_extract(detail,'$.target'),json_extract(detail,'$.signal_id'),"
+                    "json_extract(detail,'$.reason'),json_extract(detail,'$.exit_by') FROM events "
+                    f"WHERE id IN ({placeholders})",
+                    tuple(record[0] for record, _ in selected),
+                )
+                by_id = {eid: (target, signal_id, reason, exit_by)
+                         for eid, target, signal_id, reason, exit_by in details}
+            else:
+                by_id = {}
+            for record, window in selected:
+                eid, ts, kind, ticker, side, qty, price, fee, net = record
+                target, signal_id, reason, exit_by = by_id[eid]
                 json_line(out, {"id": eid, "ts": ts, "ticker": ticker, "kind": kind, "side": side,
                                 "qty": sc.num(qty, 0), "price": sc.num(price, 0, 1), "fee": sc.num(fee, 0),
                                 "net": sc.num(net), "target": sc.num(target, 0, 1),

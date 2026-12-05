@@ -21,6 +21,32 @@ Production baseline at start (2026-12-02 05:20Z): Smart Scalp 8770 `8a40887`, or
 | K Last-minute flip | SHADOW flip monitor on 8770 (`23a9267`): final 120 s trailing contract ask/size + Kalshi-implied flip probability (labelled market price). RESEARCH + prospective study FLIP1 (FLIP-G, proxy BRTI) running since 2026-11-30 | 2026-12-02: 174/300 markets; FLIP-G beats constant-rate Brier at all checkpoints but **Kalshi's own trailing-side price is better calibrated at every checkpoint** (significantly at 90 s and 15 s; FLIP1-K, `scripts/research_flip_kalshi_compare.py`); pre-declared economics: few signals, no edge. FLIP WARNING stays shadow. FLIP-K2 (Kalshi trailing mid + FLIP-G + 30 s Coinbase/Kraken flow, train first 60% of 162 FLIP1 markets): validation Brier 0.0606 vs Kalshi mid 0.0601 (CI of difference spans 0) - order flow adds nothing yet; Kalshi price stays the reference. Re-test when FLIP1 completes. |
 | Master decision layer | SHADOW RECORDER INSTALLED 2026-12-02 19:37Z (8770 `cfbf1e5`, CI green; includes Copilot stale-quote fix `a5baf2b`): 30 s rows with tox/chart2/mom/flow scores, Kalshi bid/ask/mid only when fresh, agreement/disagreement -> `scalp/master_shadow.jsonl`. `research_master.py` now includes Copilot's calibrated selective stack (train/calibration/test with purge, Platt, disagreement gate, leave-one-engine-out) | Run ablation after >= 2 days of rows (~2026-12-04 20:00Z); Kalshi price remains the baseline. |
 
+## MAX ACCURACY sprint — 2026-12-05 02:15-03:05Z (RESUME HERE)
+
+Root causes found (measured, not guessed; details in commit messages):
+1. 8768 alert "database is locked": sent.sqlite3 is rollback-journal; the opening-window capture cron held a read
+   cursor while doing a full scan of all coinbase trades (venue PK plan), runs overlapped every 15 min (3 at once).
+   Fixed 4f99b25/84c0bf7/dd3b12c (+venue index use, release DB first, prefix id parse, flock in crontab). Lock errors
+   since: 0. My own catch-up run at 02:21Z caused the 7:21 PM MST burst (killed 02:22Z).
+2. Official outcomes stalled since 2026-12-02 21:16Z: 8768 /api/market-history ~56 s > 10 s client timeout.
+   089f5a7: Kalshi public settled list (one request/10 min), server page as fallback. Installed 8768 alerts dd3b12c at
+   02:57Z: INSTALL_OK restarts=0; 221 outcomes backfilled, 0 conflicts.
+3. 8770 FEED DOWN every 3-5 min (82/24 h): slow_worker performance()/tp_metrics re-parsed the full ledger each minute
+   (13-32 s; main loop blocked on GIL 20-60 s, measured via thread wchan vs state age). c429be8 caches parsed rows
+   (identical output, regression test). Recent FINAL 5 WAITs were all `unavailable_at_cutoff` (infrastructure).
+4. Baseline load: A1.Flex 1 OCPU, hypervisor steal ~31%, 8768 prediction loop ~39% (by design, cycle 2.8 s).
+   8768 journal 55 GB growing ~1.5 GB/day, ~17 GB free: disk risk within ~10 days (owner decision needed).
+
+Audit (official Kalshi results, as of 02:31Z): combined opening 53.2% (47 calls/95, 24h), 51.7% (238/663, 7d);
+MINUTE-6 FINAL 97.2% (35/36, 48h), 88.8% (111/125, 7d); FINAL 5 91.0% (61/67, 24h), 83.4% (337/404, 7d);
+FIRST 6 0 directional calls. Target scalper 24h: 94 trades, 59.6% target hit, 70.2% profitable, -2.24c/trade,
+avg win +13.4c, avg loss -39.2c, max DD $2.78; 7d: 222 trades, -3.81c/trade.
+Codex exec audit (dev block, 14 markets): stops cut avg loss to ~-10c but no exit policy is positive.
+
+Next: install 8770 c429be8 after CI (guarded installer, no open position, a few min into a market); forward
+extraction days/2026-12-03-full + 12-04-full running on server (scalp3/fwd_extract.log) -> rerun exit audit on
+forward data; Engine C/I training after ~3 days of levels (Dec 5 evening).
+
 ## RULE (re-stated 2026-12-02 20:25Z)
 Model selection / validation only on markets opening before 2026-12-02T03:30Z. Earlier Engine D v2 numbers in this
 file used all of Dec 2 (overlap with XEX-TOX) and are superseded by the re-run with `--val-end`.

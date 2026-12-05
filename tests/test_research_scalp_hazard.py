@@ -52,6 +52,17 @@ def test_competing_risk_probability_does_not_double_count_after_exit():
     assert hazard.target_outcome({"seconds": 120, "event": hazard.COMPETING_EXIT}, 240) == 0
 
 
+def test_feature_coverage_distinguishes_observed_zero_from_missing():
+    key = hazard.contract.INPUTS[0]
+    vectors = [dict(base=[1], full=[1] + hazard.contract.vector(values))
+               for values in ({key: 0.}, {})]
+    report = hazard.feature_coverage([*vectors, dict(base=[1], full=None)])
+    assert report["records"] == 3
+    assert report["compatible_vectors"] == 2
+    assert report["observed_counts"][key] == 1
+    assert sum(report["observed_counts"].values()) == 1
+
+
 def test_models_fit_and_compare_on_disjoint_synthetic_markets():
     pytest.importorskip("sklearn")
     def window(block):

@@ -239,6 +239,23 @@ def benchmark(train, calibration, test, feature, kind):
                            "single_forecast_and_json_ms_median": median(single) * 1000}
 
 
+def feature_coverage(records):
+    """Count observed values from the model's missing flags, including genuine zeros."""
+    expected = len(contract.INPUTS)
+    observed = np.zeros(expected, dtype=int)
+    complete_vectors = 0
+    for record in records:
+        if record["full"] is None:
+            continue
+        indicators = record["full"][len(record["base"]) + expected:]
+        if len(indicators) != expected:
+            continue
+        complete_vectors += 1
+        observed += np.asarray(indicators) == 0
+    return {"records": len(records), "compatible_vectors": complete_vectors,
+            "observed_counts": dict(zip(contract.INPUTS, observed.tolist()))}
+
+
 def evaluate(splits):
     train, calibration, test = splits
     methods = [("time_base", "base", "time_base"), ("kalshi_logistic", "base", "logistic"),
@@ -292,7 +309,9 @@ def evaluate(splits):
                          "calibration": contract.reliability(p, y),
                          "brier_delta_vs_kalshi_logistic_ci95_market": cluster_ci(paired)}
     return {"status": "DEVELOPMENT_ONLY" if outputs else "INSUFFICIENT_MARKETS_OR_EVENT_CLASSES",
-            "split_markets": [len({r["ticker"] for r in group}) for group in splits], "models": outputs}
+            "split_markets": [len({r["ticker"] for r in group}) for group in splits], "models": outputs,
+            "feature_coverage_simulated_entries": dict(zip(("train", "calibration", "test"),
+                                                          map(feature_coverage, splits)))}
 
 
 def main():

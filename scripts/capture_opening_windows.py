@@ -10,6 +10,7 @@ Output stays private on the server: ~/dual-ai-alerts/private/opening_windows/YYY
 """
 import gzip
 import json
+import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -20,6 +21,7 @@ WINDOW_S = 180
 WARMUP_S = 2  # the first grid timestamp may use a receipt up to two seconds earlier
 LOOKBACK_S = 1800
 SCHEMA = "opening-window-capture-v2"
+_MID = re.compile(r"\"market_id\": \"([A-Za-z0-9_.-]+)\"")
 
 
 def captured(out_dir=OUT, now=None):
@@ -32,7 +34,11 @@ def captured(out_dir=OUT, now=None):
         files = [p for p in files if p.name in keep]
     for p in files:
         with gzip.open(p, "rt") as fh:
-            done.update(json.loads(line)["market_id"] for line in fh if line.strip())
+            for line in fh:
+                if not line.strip():
+                    continue
+                m = _MID.search(line, 0, 400)         # rows start {"schema": ..., "market_id": ...}: skip the ticks
+                done.add(m.group(1) if m else json.loads(line)["market_id"])
     return done
 
 

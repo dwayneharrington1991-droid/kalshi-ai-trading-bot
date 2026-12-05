@@ -1433,7 +1433,9 @@ def tp_metrics(ledger):
         new = ledger.db.execute(
             "SELECT id,kind,ticker,side,detail FROM events WHERE id>? AND kind IN "
             "('TARGET_PREDICTION','TARGET_PREDICTION_OUTCOME') ORDER BY id", (cache["last_id"],)).fetchall()
-    for i, kind, ticker, side, d in new:
+    for k, (i, kind, ticker, side, d) in enumerate(new):
+        if k % 2000 == 1999:
+            time.sleep(0.005)                       # first fill parses the whole history: let the quote loop run
         if kind == "TARGET_PREDICTION":
             cache["preds"][i] = (ticker, side, json.loads(d or "{}"))
         else:
@@ -1578,7 +1580,9 @@ def performance(ledger):
         f5 = ledger.db.execute("SELECT ticker, ts, forecast, outcome, p_up_kalshi, p_up_fair, up_bid, up_ask, "
                                "detail FROM final5").fetchall()
         conflicts = {ticker for (ticker,) in ledger.db.execute("SELECT ticker FROM final5_outcome_conflicts")}
-    for i, ts_, kind, book, net, detail, ticker, side in new:
+    for k, (i, ts_, kind, book, net, detail, ticker, side) in enumerate(new):
+        if k % 2000 == 1999:
+            time.sleep(0.005)                       # first fill parses the whole history: let the quote loop run
         d = json.loads(detail or "{}")
         if kind == "DATA_DEFECT":
             cache["excluded"] |= {(b, ticker) for b in d.get("books", [])}
@@ -1719,11 +1723,14 @@ class ReadOnlyLedger:
         self.lock = threading.Lock()
 
 
-def slow_worker(engine, ledger, horizons_path, period=60.0, poll=5.0):
+PERF_FIRST_DELAY_S = 240.0   # the first (full-history) report waits until the service is warm (installer soak)
+
+
+def slow_worker(engine, ledger, horizons_path, period=60.0, poll=5.0, first_delay=PERF_FIRST_DELAY_S):
     """Minute-scale reporting work (official outcomes, leftover settlement, performance, opening alerts, the
     once-per-market horizon scoreboard) OFF the quote loop: on this one-core server it used to stop Kalshi polling for
     11-14 s every minute (58 stale gaps per hour, measured 2026-12-02)."""
-    ro, next_perf = None, 0.0
+    ro, next_perf = None, now_ts() + first_delay
     while True:
         ts = now_ts()
         if ts >= next_perf:

@@ -891,7 +891,14 @@ def test_final5_tolerates_a_slow_quote_and_records_wait_when_none_arrives(tmp_pa
     assert row[0] == "WAIT" and json.loads(row[1])["unavailable_at_cutoff"] is True
 
 
-def test_incremental_performance_equals_a_fresh_full_recomputation(tmp_path):
+def _no_clock(p):
+    p = json.loads(json.dumps(p))
+    p["target_hit_prediction"].pop("computed_at", None)
+    return p
+
+
+def test_incremental_performance_equals_a_fresh_full_recomputation(tmp_path, monkeypatch):
+    monkeypatch.setattr(ss, "TP_METRICS_EVERY_S", 0.0)
     e = engine(tmp_path)
     v = ss.STRATEGY_VERSION
     e.ledger.add(OPEN + 50, "PAPER_SIGNAL", "S1_DV_EDGE", "A", version=v)
@@ -907,12 +914,13 @@ def test_incremental_performance_equals_a_fresh_full_recomputation(tmp_path):
                  label_version=ss.TP_LABEL_VERSION)
     again = ss.performance(warm)
     fresh = ss.performance(ss.ReadOnlyLedger(e.ledger.path))
-    assert again == fresh and again != first
+    assert _no_clock(again) == _no_clock(fresh) and _no_clock(again) != _no_clock(first)
     assert again["books"]["S1_DV_EDGE"]["closed"] == 2 and again["excluded_for_data_defects"] == ["S1_DV_EDGE C"]
     assert warm._parsed_cache["perf"]["last_id"] >= fid
 
 
-def test_incremental_metric_cursors_skip_unrelated_event_tails(tmp_path):
+def test_incremental_metric_cursors_skip_unrelated_event_tails(tmp_path, monkeypatch):
+    monkeypatch.setattr(ss, "TP_METRICS_EVERY_S", 0.0)
     ledger = ss.Ledger(tmp_path / "scalp.sqlite3")
     version = ss.TP_LABEL_VERSION
     ledger.add(OPEN, "TARGET_PREDICTION", "SCALP2P", "A", "UP", label_version=version, p={"30": 0.6})
@@ -972,7 +980,8 @@ def test_performance_reuses_unchanged_report_and_tracks_final5_updates(tmp_path,
     assert calls == 3
 
 
-def test_performance_cache_invalidates_for_target_prediction_events(tmp_path):
+def test_performance_cache_invalidates_for_target_prediction_events(tmp_path, monkeypatch):
+    monkeypatch.setattr(ss, "TP_METRICS_EVERY_S", 0.0)
     ledger = ss.Ledger(tmp_path / "scalp.sqlite3")
     first = ss.performance(ledger)
     ledger.add(
@@ -1015,3 +1024,64 @@ def test_slow_worker_publishes_performance_report_completion_time(tmp_path, monk
         ss.slow_worker(e, e.ledger, tmp_path / "horizons.sqlite3", first_delay=0)
     assert e.state["performance"] == {"books": {}}
     assert e.state["performance_updated_at"] == ss.iso(OPEN + 300)
+
+
+def test_cache_fill_reads_in_bounded_chunks_and_keeps_only_scored_fields(tmp_path, monkeypatch):
+    monkeypatch.setattr(ss, "CACHE_CHUNK", 3)
+    monkeypatch.setattr(ss, "CACHE_CHUNK_PAUSE_S", 0.0)
+    monkeypatch.setattr(ss, "TP_METRICS_EVERY_S", 0.0)
+    e = engine(tmp_path)
+    v = ss.STRATEGY_VERSION
+    for k in range(8):
+        e.ledger.add(OPEN + k, "PAPER_EXIT", "S1_DV_EDGE", f"T{k}", net=0.01 * (k - 4), entry=.5, version=v,
+                     big_unused_blob="x" * 1000)
+        e.ledger.add(OPEN + k, "TARGET_PREDICTION", "S1_DV_EDGE", f"T{k}", label_version=ss.TP_LABEL_VERSION,
+                     p={"30": .6, "999": .1}, features=list(range(50)))
+    warm = ss.ReadOnlyLedger(e.ledger.path)
+    got = ss.performance(warm)
+    assert _no_clock(got) == _no_clock(ss.performance(ss.ReadOnlyLedger(e.ledger.path)))
+    assert got["books"]["S1_DV_EDGE"]["closed"] == 8
+    cached = warm._parsed_cache
+    assert all("big_unused_blob" not in r[5] for r in cached["perf"]["rows"])
+    assert all(set(p[2]) == {"label_version", "p", "train_base_rate"} and set(p[2]["p"]) == {"30"}
+               for p in cached["tp"]["preds"].values())
+
+
+def test_tp_metrics_research_panel_is_recomputed_at_most_every_ten_minutes(tmp_path, monkeypatch):
+    clock = [OPEN + 1000.0]
+    monkeypatch.setattr(ss, "now_ts", lambda: clock[0])
+    e = engine(tmp_path)
+    e.ledger.add(OPEN, "TARGET_PREDICTION", "S1_DV_EDGE", "A", label_version=ss.TP_LABEL_VERSION, p={"30": .6})
+    ro = ss.ReadOnlyLedger(e.ledger.path)
+    first = ss.tp_metrics(ro)
+    e.ledger.add(OPEN + 1, "TARGET_PREDICTION", "S1_DV_EDGE", "B", label_version=ss.TP_LABEL_VERSION, p={"30": .6})
+    clock[0] += 60
+    assert ss.tp_metrics(ro) == first                       # within 10 minutes: previous result, labelled
+    clock[0] += ss.TP_METRICS_EVERY_S
+    later = ss.tp_metrics(ro)
+    assert later["predictions"] == first["predictions"] + 1 and later["computed_at"] != first["computed_at"]
+
+
+def test_official_outcomes_never_holds_the_alert_db_open_while_iterating(tmp_path, monkeypatch):
+    import sqlite3 as sq
+    path = tmp_path / "sent.sqlite3"
+    w = sq.connect(path)
+    w.execute("CREATE TABLE outcomes7(ticker TEXT PRIMARY KEY, opens_at TEXT, outcome TEXT, seen_at TEXT)")
+    w.execute("CREATE TABLE official_outcome_conflicts(ticker TEXT PRIMARY KEY, original TEXT, conflicting TEXT, seen_at TEXT)")
+    for k in range(3):
+        w.execute("INSERT INTO outcomes7 VALUES(?,?,?,?)", (f"T{k}", "2026-12-01T00:00:00+00:00", "UP", "2026-12-01T00:20:00+00:00"))
+    w.commit()
+    w.close()
+    real = ss.market_close_ts
+
+    def probe(ticker):                                    # the live alert service writes during the loop
+        x = sq.connect(path, timeout=0)
+        x.execute("CREATE TABLE IF NOT EXISTS probe(v)")
+        x.execute("INSERT INTO probe VALUES(1)")
+        x.commit()
+        x.close()
+        return real(ticker)
+
+    monkeypatch.setattr(ss, "market_close_ts", probe)
+    ro = sq.connect(f"file:{path}?mode=ro", uri=True)
+    ss.official_outcomes(ro, 1.9e9)

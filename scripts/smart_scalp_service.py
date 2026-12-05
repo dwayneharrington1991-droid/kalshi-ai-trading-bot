@@ -17,6 +17,7 @@ NO TRADE (data fine, no rule fires), BUY UP NOW / BUY DOWN NOW (paper signal), W
 """
 import http.client
 import hashlib
+import copy
 import json
 import math
 import os
@@ -39,7 +40,6 @@ from scalp_horizons import HorizonJournal, scoreboard as horizon_scoreboard  # n
 from scalp_opportunity import ToxScanner, ChartScanner  # noqa: E402
 from scalp_chart2 import CoinbaseHistory  # noqa: E402
 from scalp_master import MasterShadow  # noqa: E402
-from scalp_relay import TestingRelay  # noqa: E402
 from scalp_targets import TargetScalper  # noqa: E402
 import sledgehammer_panel  # noqa: E402
 import scalp_notify as notify  # noqa: E402
@@ -1434,6 +1434,41 @@ def _ledger_cache(ledger, name):
     return caches.setdefault(name, {"last_id": 0})
 
 
+TP_METRICS_EVERY_S = 600.0   # SCALP2-P research scoring (dashboard panel): recomputed at most every 10 minutes
+CACHE_CHUNK = 5000           # rows per read while filling a cache (bounded query batches and GIL hold)
+CACHE_CHUNK_PAUSE_S = 0.2    # pause between chunks so the quote loop keeps running during the first fill
+_PERF_KEYS = ("version", "spike", "reason", "target_net", "entry", "position_id", "concurrent_at_entry", "hold_s",
+              "worst", "books", "decided_t", "fill_delay")
+
+
+def _new_rows(ledger, cache, sql_kinds, columns):
+    """Yield append-only rows in bounded batches through a captured ledger high-water mark."""
+    with ledger.lock:
+        high_water = ledger.db.execute("SELECT COALESCE(MAX(id), 0) FROM events").fetchone()[0]
+    while cache["last_id"] < high_water:
+        with ledger.lock:
+            chunk = ledger.db.execute(
+                f"SELECT {columns} FROM events WHERE id>? AND id<=? AND kind IN ({sql_kinds}) ORDER BY id LIMIT ?",
+                (cache["last_id"], high_water, CACHE_CHUNK)).fetchall()
+        if len(chunk) < CACHE_CHUNK:
+            yield from chunk
+            cache["last_id"] = high_water
+            return
+        last_id = chunk[-1][0]
+        yield from chunk
+        cache["last_id"] = last_id
+        time.sleep(CACHE_CHUNK_PAUSE_S)
+    cache["last_id"] = max(cache["last_id"], high_water)
+
+
+def _pick(d, keys):
+    return {k: d[k] for k in keys if k in d}
+
+
+def _horizons(v):
+    return {h: v[h] for h in TP_HORIZONS if h in v} if isinstance(v, dict) else None
+
+
 def tp_metrics(ledger):
     """SCALP2-P accuracy on labelled (filled, fully resolved) predictions; all other predictions counted.
 
@@ -1442,21 +1477,23 @@ def tp_metrics(ledger):
     cache = _ledger_cache(ledger, "tp")
     if "preds" not in cache:
         cache["preds"], cache["outcome_rows"] = {}, []
-    with ledger.lock:
-        high_water = ledger.db.execute("SELECT COALESCE(MAX(id), 0) FROM events").fetchone()[0]
-        new = ledger.db.execute(
-            "SELECT id,kind,ticker,side,detail FROM events WHERE id>? AND kind IN "
-            "('TARGET_PREDICTION','TARGET_PREDICTION_OUTCOME') AND id<=? ORDER BY id",
-            (cache["last_id"], high_water)).fetchall()
+    new = _new_rows(ledger, cache, "'TARGET_PREDICTION','TARGET_PREDICTION_OUTCOME'", "id,kind,ticker,side,detail")
+    new_count = 0
     for k, (i, kind, ticker, side, d) in enumerate(new):
+        new_count += 1
         if k % 2000 == 1999:
             time.sleep(0.005)                       # first fill parses the whole history: let the quote loop run
-        if kind == "TARGET_PREDICTION":
-            cache["preds"][i] = (ticker, side, json.loads(d or "{}"))
+        d = json.loads(d or "{}")
+        if kind == "TARGET_PREDICTION":            # only the fields scored below are kept (memory/swap)
+            cache["preds"][i] = (ticker, side, {"label_version": d.get("label_version"), "p": _horizons(d.get("p")),
+                                                 "train_base_rate": _horizons(d.get("train_base_rate"))})
         else:
-            cache["outcome_rows"].append((ticker, side, json.loads(d or "{}")))
-        cache["last_id"] = max(cache["last_id"], i)
-    cache["last_id"] = max(cache["last_id"], high_water)
+            o = _pick(d, ("prediction_id", "label_version", "status", "filled"))
+            o["hits"] = _horizons(d.get("hits"))
+            cache["outcome_rows"].append((ticker, side, o))
+    cache["dirty"] = cache.get("dirty", False) or bool(new_count)
+    if "result" in cache and (not cache["dirty"] or now_ts() - cache.get("computed", 0) < TP_METRICS_EVERY_S):
+        return copy.deepcopy(cache["result"])      # research panel: unchanged or recomputed at most every 10 min
     all_preds, rows = cache["preds"], cache["outcome_rows"]
     version = TP_LABEL_VERSION if any(p.get("label_version") == TP_LABEL_VERSION for _, _, p in all_preds.values()) else None
     preds = {i: r for i, r in all_preds.items() if r[2].get("label_version") == version}
@@ -1518,6 +1555,8 @@ def tp_metrics(ledger):
                               "mean_predicted": sum(p_ for p_, _, _ in pairs) / n, "brier": brier,
                               "brier_train_base_rate": brier_base, "auc": auc,
                               "calibration_deciles": calibration, "meets_study_minimum": n >= 2000}
+    res["computed_at"] = iso(now_ts())
+    cache["result"], cache["computed"], cache["dirty"] = copy.deepcopy(res), now_ts(), False
     return res
 
 
@@ -1588,38 +1627,33 @@ def performance(ledger):
     cache = _ledger_cache(ledger, "perf")
     if "rows" not in cache:
         cache["rows"], cache["excluded"], cache["fills"] = [], set(), {}
+    new = _new_rows(ledger, cache, "'PAPER_SIGNAL','PAPER_FILL','PAPER_MISSED','PAPER_EXIT','PAPER_SETTLED',"
+                    "'MANUAL_SELL_CONFIRMED','SIGNAL_OUTCOME','DATA_DEFECT','TARGET_PREDICTION',"
+                    "'TARGET_PREDICTION_OUTCOME'", "id, ts, kind, book, net, detail, ticker, side")
     with ledger.lock:
-        high_water = ledger.db.execute("SELECT COALESCE(MAX(id), 0) FROM events").fetchone()[0]
-        new = ledger.db.execute(
-            "SELECT id, ts, kind, book, net, detail, ticker, side FROM events WHERE id>? AND kind IN "
-            "('PAPER_SIGNAL','PAPER_FILL','PAPER_MISSED','PAPER_EXIT','PAPER_SETTLED','MANUAL_SELL_CONFIRMED',"
-            "'SIGNAL_OUTCOME','DATA_DEFECT','TARGET_PREDICTION','TARGET_PREDICTION_OUTCOME') AND id<=? ORDER BY id",
-            (cache["last_id"], high_water)).fetchall()
         final5_signature = (
             *ledger.db.execute("SELECT COUNT(*), COUNT(outcome) FROM final5").fetchone(),
             ledger.db.execute("SELECT COUNT(*) FROM final5_outcome_conflicts").fetchone()[0],
         )
-        if not new and cache.get("report") is not None and cache.get("final5_signature") == final5_signature:
-            cache["last_id"] = max(cache["last_id"], high_water)
-            return cache["report"]
-        f5 = ledger.db.execute("SELECT ticker, ts, forecast, outcome, p_up_kalshi, p_up_fair, up_bid, up_ask, "
-                               "detail FROM final5").fetchall()
-        conflicts = {ticker for (ticker,) in ledger.db.execute("SELECT ticker FROM final5_outcome_conflicts")}
+    new_count = 0
     for k, (i, ts_, kind, book, net, detail, ticker, side) in enumerate(new):
+        new_count += 1
         if k % 2000 == 1999:
             time.sleep(0.005)                       # first fill parses the whole history: let the quote loop run
-        d = json.loads(detail or "{}")
+        d = _pick(json.loads(detail or "{}"), _PERF_KEYS)     # only the fields scored below (memory/swap)
         if kind == "DATA_DEFECT":
             cache["excluded"] |= {(b, ticker) for b in d.get("books", [])}
-        elif kind in ("TARGET_PREDICTION", "TARGET_PREDICTION_OUTCOME"):
-            pass
-        else:
+        elif kind not in ("TARGET_PREDICTION", "TARGET_PREDICTION_OUTCOME"):
             if kind == "PAPER_FILL":
                 cache["fills"][i] = (side, d)
             cache["rows"].append((ts_, i, kind, book, net, d, ticker))
-        cache["last_id"] = max(cache["last_id"], i)
-    cache["last_id"] = max(cache["last_id"], high_water)
-    if new:
+    if not new_count and cache.get("report") is not None and cache.get("final5_signature") == final5_signature:
+        return cache["report"]
+    with ledger.lock:
+        f5 = ledger.db.execute("SELECT ticker, ts, forecast, outcome, p_up_kalshi, p_up_fair, up_bid, up_ask, "
+                               "detail FROM final5").fetchall()
+        conflicts = {ticker for (ticker,) in ledger.db.execute("SELECT ticker FROM final5_outcome_conflicts")}
+    if new_count:
         cache["rows"].sort(key=lambda r: (r[0], r[1]))
     excluded, fills = cache["excluded"], cache["fills"]
     out = {}
@@ -1901,14 +1935,15 @@ def official_outcomes(db, now):
     conflicts = set()
     fields = {name for _, name, *_ in db.execute("PRAGMA table_info(official_outcome_conflicts)")}
     if "seen_at" in fields:
-        for ticker, stamp in db.execute("SELECT ticker,seen_at FROM official_outcome_conflicts"):
+        for ticker, stamp in db.execute("SELECT ticker,seen_at FROM official_outcome_conflicts").fetchall():
             observed = seconds(stamp)
             if observed is None or observed <= now:
                 conflicts.add(ticker)
     elif "ticker" in fields:
-        conflicts.update(t for (t,) in db.execute("SELECT ticker FROM official_outcome_conflicts"))
+        conflicts.update(t for (t,) in db.execute("SELECT ticker FROM official_outcome_conflicts").fetchall())
     outcomes = {}
-    for ticker, opened, outcome, seen in db.execute("SELECT ticker,opens_at,outcome,seen_at FROM outcomes7"):
+    # fetchall first: sent.sqlite3 is the alert service's rollback-journal DB and an open cursor blocks its writes
+    for ticker, opened, outcome, seen in db.execute("SELECT ticker,opens_at,outcome,seen_at FROM outcomes7").fetchall():
         close, start, observed = market_close_ts(ticker), seconds(opened), seconds(seen)
         if (ticker in conflicts or close is None or start is None or observed is None or outcome not in ("UP", "DOWN")
                 or abs(start + 900 - close) >= .001 or not close <= observed <= now):

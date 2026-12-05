@@ -569,17 +569,18 @@ def sender_pass(ob, cfg, cred, now, send=telegram_send, *, clock=None):
         low = dict(ob.db.execute("SELECT ticker, COUNT(*) FROM notices WHERE status='SENT' AND priority<=? AND "
                                  "created_at>=? GROUP BY ticker", (P_BUY, now - 1800)).fetchall())
         verdict, reason = decide(n, now, cfg, sent_recent, low)
+        if verdict in ("SEND", "DEFER", "RATE_LIMITED_NOT_SENT"):
+            allowed, why = telegram_policy.check(kind, text)
+            if not allowed:
+                ob.db.execute("UPDATE notices SET status='POLICY_BLOCKED', error=? WHERE id=? AND status='QUEUED'",
+                              (why, id_))
+                done.append((id_, "POLICY_BLOCKED"))
+                continue
         if verdict == "DEFER":
             continue
         if verdict != "SEND":
             ob.db.execute("UPDATE notices SET status=?, error=? WHERE id=? AND status='QUEUED'", (verdict, reason, id_))
             done.append((id_, verdict))
-            continue
-        allowed, why = telegram_policy.check(kind, text)
-        if not allowed:
-            ob.db.execute("UPDATE notices SET status='POLICY_BLOCKED', error=? WHERE id=? AND status='QUEUED'",
-                          (why, id_))
-            done.append((id_, "POLICY_BLOCKED"))
             continue
         if cred is None:
             ob.db.execute("UPDATE notices SET status='NO_CREDENTIALS', error='private credentials file unusable' "

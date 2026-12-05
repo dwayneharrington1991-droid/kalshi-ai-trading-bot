@@ -76,3 +76,24 @@ def test_captured_reads_only_the_day_files_the_lookback_can_touch(tmp_path):
     now = datetime.fromtimestamp(O + 60, timezone.utc)
     assert cap.captured(out, now) == {"Y", "T"}
     assert cap.captured(out) == {"OLD", "Y", "T"}
+
+
+def test_alerts_db_is_released_before_the_slow_trade_queries(tmp_path, monkeypatch):
+    a, f = _dbs(tmp_path, O - 3600)
+    db = sqlite3.connect(a)                               # several openings: a lazy cursor stays open between rows
+    for k in (1, 2):
+        db.execute("INSERT INTO openings VALUES(?, ?, ?, 'READY')", (f"T{k}", OPEN, "2026-11-29T07:30:00+00:00"))
+    db.commit()
+    db.close()
+    real = cap.window_row
+
+    def probe(*args):
+        w = sqlite3.connect(a, timeout=0)                 # the live alert service must be able to write meanwhile
+        w.execute("CREATE TABLE IF NOT EXISTS probe(x)")
+        w.execute("INSERT INTO probe VALUES(1)")
+        w.commit()
+        w.close()
+        return real(*args)
+
+    monkeypatch.setattr(cap, "window_row", probe)
+    assert cap.run(a, f, datetime.fromtimestamp(O + 60, timezone.utc), tmp_path / "out") == 3

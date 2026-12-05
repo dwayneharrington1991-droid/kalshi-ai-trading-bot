@@ -63,12 +63,18 @@ def window_row(flow, ticker, opens, closes, now):
 
 def run(alerts, flowdb, now=None, out_dir=OUT):
     now = now or datetime.now(timezone.utc)
-    a = sqlite3.connect(f"file:{alerts}?mode=ro", uri=True)
+    # sent.sqlite3 is a rollback-journal DB written by the live alert service: read the openings and CLOSE before the
+    # slow trade queries (an open cursor held a SHARED lock -> "database is locked" in the alert service, 2026-12-05)
+    a = sqlite3.connect(f"file:{alerts}?mode=ro", uri=True, timeout=5)
+    try:
+        openings = a.execute(
+            "SELECT ticker, opens_at, closes_at FROM openings WHERE kind='READY' AND opens_at>=? AND opens_at<=?",
+            ((now - timedelta(seconds=LOOKBACK_S)).isoformat(), (now - timedelta(seconds=5)).isoformat())).fetchall()
+    finally:
+        a.close()
     f = sqlite3.connect(f"file:{flowdb}?mode=ro", uri=True, timeout=5)
     done = captured(out_dir, now)
-    rows = [window_row(f, t, o, c, now) for t, o, c in a.execute(
-        "SELECT ticker, opens_at, closes_at FROM openings WHERE kind='READY' AND opens_at>=? AND opens_at<=?",
-        ((now - timedelta(seconds=LOOKBACK_S)).isoformat(), (now - timedelta(seconds=5)).isoformat())) if t not in done]
+    rows = [window_row(f, t, o, c, now) for t, o, c in openings if t not in done]
     if rows:
         out_dir.mkdir(parents=True, exist_ok=True)
         with gzip.open(out_dir / f"{now:%Y%m%d}.jsonl.gz", "at") as fh:

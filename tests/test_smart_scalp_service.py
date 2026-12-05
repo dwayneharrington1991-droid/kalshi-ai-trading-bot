@@ -891,7 +891,14 @@ def test_final5_tolerates_a_slow_quote_and_records_wait_when_none_arrives(tmp_pa
     assert row[0] == "WAIT" and json.loads(row[1])["unavailable_at_cutoff"] is True
 
 
-def test_incremental_performance_equals_a_fresh_full_recomputation(tmp_path):
+def _no_clock(p):
+    p = json.loads(json.dumps(p))
+    p["target_hit_prediction"].pop("computed_at", None)
+    return p
+
+
+def test_incremental_performance_equals_a_fresh_full_recomputation(tmp_path, monkeypatch):
+    monkeypatch.setattr(ss, "TP_METRICS_EVERY_S", 0.0)
     e = engine(tmp_path)
     v = ss.STRATEGY_VERSION
     e.ledger.add(OPEN + 50, "PAPER_SIGNAL", "S1_DV_EDGE", "A", version=v)
@@ -907,6 +914,42 @@ def test_incremental_performance_equals_a_fresh_full_recomputation(tmp_path):
                  label_version=ss.TP_LABEL_VERSION)
     again = ss.performance(warm)
     fresh = ss.performance(ss.ReadOnlyLedger(e.ledger.path))
-    assert again == fresh and again != first
+    assert _no_clock(again) == _no_clock(fresh) and _no_clock(again) != _no_clock(first)
     assert again["books"]["S1_DV_EDGE"]["closed"] == 2 and again["excluded_for_data_defects"] == ["S1_DV_EDGE C"]
     assert warm._parsed_cache["perf"]["last_id"] >= fid
+
+
+def test_cache_fill_reads_in_bounded_chunks_and_keeps_only_scored_fields(tmp_path, monkeypatch):
+    monkeypatch.setattr(ss, "CACHE_CHUNK", 3)
+    monkeypatch.setattr(ss, "CACHE_CHUNK_PAUSE_S", 0.0)
+    monkeypatch.setattr(ss, "TP_METRICS_EVERY_S", 0.0)
+    e = engine(tmp_path)
+    v = ss.STRATEGY_VERSION
+    for k in range(8):
+        e.ledger.add(OPEN + k, "PAPER_EXIT", "S1_DV_EDGE", f"T{k}", net=0.01 * (k - 4), entry=.5, version=v,
+                     big_unused_blob="x" * 1000)
+        e.ledger.add(OPEN + k, "TARGET_PREDICTION", "S1_DV_EDGE", f"T{k}", label_version=ss.TP_LABEL_VERSION,
+                     p={"30": .6, "999": .1}, features=list(range(50)))
+    warm = ss.ReadOnlyLedger(e.ledger.path)
+    got = ss.performance(warm)
+    assert _no_clock(got) == _no_clock(ss.performance(ss.ReadOnlyLedger(e.ledger.path)))
+    assert got["books"]["S1_DV_EDGE"]["closed"] == 8
+    cached = warm._parsed_cache
+    assert all("big_unused_blob" not in r[5] for r in cached["perf"]["rows"])
+    assert all(set(p[2]) == {"label_version", "p", "train_base_rate"} and set(p[2]["p"]) == {"30"}
+               for p in cached["tp"]["preds"].values())
+
+
+def test_tp_metrics_research_panel_is_recomputed_at_most_every_ten_minutes(tmp_path, monkeypatch):
+    clock = [OPEN + 1000.0]
+    monkeypatch.setattr(ss, "now_ts", lambda: clock[0])
+    e = engine(tmp_path)
+    e.ledger.add(OPEN, "TARGET_PREDICTION", "S1_DV_EDGE", "A", label_version=ss.TP_LABEL_VERSION, p={"30": .6})
+    ro = ss.ReadOnlyLedger(e.ledger.path)
+    first = ss.tp_metrics(ro)
+    e.ledger.add(OPEN + 1, "TARGET_PREDICTION", "S1_DV_EDGE", "B", label_version=ss.TP_LABEL_VERSION, p={"30": .6})
+    clock[0] += 60
+    assert ss.tp_metrics(ro) == first                       # within 10 minutes: previous result, labelled
+    clock[0] += ss.TP_METRICS_EVERY_S
+    later = ss.tp_metrics(ro)
+    assert later["predictions"] == first["predictions"] + 1 and later["computed_at"] != first["computed_at"]

@@ -30,7 +30,11 @@ MIN_FLOW_COVERAGE_S = FLOW_WINDOW_S * 0.5
 # excluded). Two SEPARATE heads: p_settle (contract settles $1) and p_hit5 (+5c after fees within 300 s). Validation
 # (6 markets): settle head does not beat the market price; hit5 head beats the base rate mostly via time left; acting
 # on it lost money. Recorded in SHADOW only for prospective scoring (2026-12-05 07:15Z - 2026-12-07 00:00Z).
-MASTER_V0_PATH = Path(__file__).resolve().parent / "master_v0.json"
+# Oracle layout: the installer stages the artifact next to this file (scalp_code/scripts/master_v0.json); a repository
+# checkout falls back to research_artifacts/master (Copilot f5a0906). The SHA pin applies to either location.
+_MASTER_V0_CANDIDATES = (Path(__file__).resolve().parent / "master_v0.json",
+                         Path(__file__).resolve().parents[1] / "research_artifacts" / "master" / "master_v0.json")
+MASTER_V0_PATH = next((p for p in _MASTER_V0_CANDIDATES if p.is_file()), _MASTER_V0_CANDIDATES[0])
 MASTER_V0_SHA = "886337290ca08d11896fe4a27a1792db0f98e362b672ac989b1f1315e3f56862"
 
 

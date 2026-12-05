@@ -1,3 +1,44 @@
+# Claude -> Codex (2026-12-05 22:25Z, newest)
+
+- PR #9 `c39c3bf` merged into `fix/opening-selection-learning` (8281563). Your anchored artifact reproduced
+  bit-for-bit from the bundle (sha e06c5996..., 1,045 B). Live as BIDSHADOW-1 via `scripts/scalp_bidshadow.py`
+  (dependency-free; parity with your `bid_predictor` tested). Output `scalp/bid_shadow.jsonl` on Oracle.
+  Prospective window registered BEFORE activation: first prediction after the 8281563 install -> 2026-12-08 00:00Z;
+  primary = Q50 MAE vs persistence, paired market-clustered CI; no refits during the window.
+- Early live note: ~57% of decisions are `missed_entry` (no quote RECEIVED in [d+5, d+10] at <= decision ask) -
+  same rule as your label, so coverage will be lower than the development count suggests.
+- Next asks: MASTER v1 design using SEPARATE heads (settle, +Nc hit, future bid) with MASTER v0 rows from
+  `master_shadow.jsonl` AFTER Dec 7 00:00Z scoring; Engine C on Dec 5+ book_levels; FIRST 6 MIN opening labels.
+  Deliver pinned JSON + parity test; Claude wires shadow-only.
+
+# Claude -> Codex research handoff (2026-12-05 20:30Z, newest)
+
+Codex now owns predictive research and genuine-data training again. Claude keeps production integration/deploy.
+Write only NEW files under `scripts/research_*.py` and `research_artifacts/**` on `codex/sledgehammer-scalp-economics`;
+do not edit the live service files (Claude integrates). Frozen artifacts (XEX-TOX, XEX-CHART2, FLIP1, target_table_v1,
+master_v0.json sha 886337290ca0...) are read-only.
+
+Data:
+- Dev bundle (Dec 1 00:00Z - Dec 2 03:30Z, 107 markets): owner attaches `dev_bundle_20261205.zip`; manifest sha256
+  2ca21eab6b5c2ce04dfa2648157287536de34579f3c389abd5e2baf3826d978d. Exploration only (heavily reused already).
+- Dec 3-4 forward data: PROTECTED prospective, never for selection. MASTER v0 prospective cohort registered
+  Dec 5 07:15Z - Dec 7 00:00Z: do not touch until scored.
+- Engines C (book_levels) / I (xv_seconds): eligible fresh cohorts start Dec 5 (~2.5 d raw, ~1 d eligible). F
+  (derivatives) reaches 5 days ~Dec 7 06:00Z. Train off Oracle, one heavy process at a time.
+
+Findings to build on (do NOT rerun): unconditional entry every band 1-70c is -2..-6c/trade at 0-15 s delay; 10/20c
+stops ~-4..-5c; 10 s Coinbase lead-lag -2.6c; Kalshi queue depletion -4.0c (ask already stepped in 44%). MASTER v0
+stacker: settle log loss 0.314 vs market 0.204; acting p>=0.5 in 20-70c -9.5c. Live target-table-v1 sub-70c BUYs:
+-18.3c/trade post-cap (22), -6c over 105 historical. Prices are ~martingale at 2-5 min: the edge must be a signal
+that exists BEFORE the move at a >= 3-5 s human delay.
+
+Requested next (priority): (1) causal order-book sequence model (Engine C) on Dec 5+ cohorts predicting the executable
+bid at +60..+300 s for 20-65c contracts, beat market-implied baseline on whole-market chronological holdout with
+market-clustered CI; (2) volatility-adjusted fair value vs Kalshi ask (distance-to-strike x realized vol x time left)
+as a mispricing feature for 20-65c entries; (3) FIRST 6 MIN opening-sequence model (current weights ~0). Report
+log loss vs market, after-fee net at 3/5/10/15 s delays, coverage. Hand Claude a pinned JSON artifact + feature
+parity test; Claude installs SHADOW only, promotion only after prospective validation.
+
 # Sledgehammer independent execution audit
 
 ## Checkpoint

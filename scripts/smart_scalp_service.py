@@ -40,6 +40,7 @@ from scalp_horizons import HorizonJournal, scoreboard as horizon_scoreboard  # n
 from scalp_opportunity import ToxScanner, ChartScanner  # noqa: E402
 from scalp_chart2 import CoinbaseHistory  # noqa: E402
 from scalp_master import MasterShadow  # noqa: E402
+from scalp_bidshadow import BidShadow  # noqa: E402
 from scalp_relay import TestingRelay  # noqa: E402
 from scalp_targets import TargetScalper  # noqa: E402
 import sledgehammer_panel  # noqa: E402
@@ -307,6 +308,7 @@ class Engine:
         self.chart_summary, self.chart_summary_at = {}, 0.0
         self.cb_history = None               # per-second Coinbase rows for CHART2 (created in main())
         self.master = None                   # SHADOW master decision recorder (created in main())
+        self.bidshadow = None                # BIDSHADOW-1 anchored 120 s bid quantiles (research, created in main())
         self.master_last = None
         self.targets = None                  # live BUY/SELL with model-produced targets (created in main())
         self.targets_summary, self.targets_summary_at = {}, 0.0
@@ -1910,6 +1912,8 @@ def final5_metrics(rows, *, conflicts=(), official=None):
 def write_entry_quote(ts, market, row, fresh, path=None):
     """Latest executable asks for the sender's BUY re-validation immediately before Telegram delivery (70% max)."""
     q = {"ticker": market["ticker"] if market else None, "written_at": ts, "fresh": bool(fresh and row is not None)}
+    qt = row.get("quote_t") if row is not None else None
+    q["quote_received_at"] = market["opens"] + qt if market and isinstance(qt, (int, float)) else None   # exchange time
     for side, (ak, asz, _, _) in sc.SIDES.items():
         q[side] = {"ask": row.get(ak), "size": row.get(asz)} if row is not None else {}
     path = Path(path or notify.ENTRY_QUOTE_FILE)
@@ -2079,6 +2083,7 @@ def main():
     next_disc, next_slow, ref_cache = 0.0, 0.0, (None, None)
     engine.cb_history = CoinbaseHistory()
     engine.master = MasterShadow()
+    engine.bidshadow = BidShadow()
     def _delivered(key):
         try:
             r = engine.outbox.db.execute("SELECT status FROM notices WHERE dedup_key=?", (key,)).fetchone()
@@ -2182,6 +2187,11 @@ def main():
             except Exception as exc:  # noqa: BLE001 - shadow recorder never disturbs the paper service
                 engine.errors = (engine.errors + [f"{iso(ts)} master shadow {type(exc).__name__}"])[-5:]
             try:
+                if engine.bidshadow is not None:
+                    engine.bidshadow.step(ts, engine.market, engine.rows[-1] if engine.rows else None, fresh)
+            except Exception as exc:  # noqa: BLE001 - research recorder never disturbs the paper service
+                engine.errors = (engine.errors + [f"{iso(ts)} bid shadow {type(exc).__name__}"])[-5:]
+            try:
                 tg = json.loads((HOME / "scalp_telegram_status.json").read_text())
             except (OSError, ValueError):
                 tg = {"enabled": False, "note": "sender not running"}
@@ -2204,6 +2214,7 @@ def main():
                 "opportunity_scanner": engine.tox_summary,
                 "opportunity_scanner_chart2": engine.chart_summary,
                 "master_shadow": engine.master.summary() if engine.master is not None else None,
+                "bid_shadow": engine.bidshadow.summary() if engine.bidshadow is not None else None,
                 "target_scalper": engine.targets_summary,
                 "flip_monitor": flip_monitor(engine, ts),
                 "sledgehammer": sledgehammer_panel.safe_build(iso(ts), engine.tox_summary, engine.chart_summary,

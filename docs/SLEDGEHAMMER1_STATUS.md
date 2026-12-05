@@ -21,7 +21,67 @@ Production baseline at start (2026-12-02 05:20Z): Smart Scalp 8770 `8a40887`, or
 | K Last-minute flip | SHADOW flip monitor on 8770 (`23a9267`): final 120 s trailing contract ask/size + Kalshi-implied flip probability (labelled market price). RESEARCH + prospective study FLIP1 (FLIP-G, proxy BRTI) running since 2026-11-30 | 2026-12-02: 174/300 markets; FLIP-G beats constant-rate Brier at all checkpoints but **Kalshi's own trailing-side price is better calibrated at every checkpoint** (significantly at 90 s and 15 s; FLIP1-K, `scripts/research_flip_kalshi_compare.py`); pre-declared economics: few signals, no edge. FLIP WARNING stays shadow. FLIP-K2 (Kalshi trailing mid + FLIP-G + 30 s Coinbase/Kraken flow, train first 60% of 162 FLIP1 markets): validation Brier 0.0606 vs Kalshi mid 0.0601 (CI of difference spans 0) - order flow adds nothing yet; Kalshi price stays the reference. Re-test when FLIP1 completes. |
 | Master decision layer | SHADOW RECORDER INSTALLED 2026-12-02 19:37Z (8770 `cfbf1e5`, CI green; includes Copilot stale-quote fix `a5baf2b`): 30 s rows with tox/chart2/mom/flow scores, Kalshi bid/ask/mid only when fresh, agreement/disagreement -> `scalp/master_shadow.jsonl`. `research_master.py` now includes Copilot's calibrated selective stack (train/calibration/test with purge, Platt, disagreement gate, leave-one-engine-out) | Run ablation after >= 2 days of rows (~2026-12-04 20:00Z); Kalshi price remains the baseline. |
 
-## Takeover 2026-12-05 06:50-07:40Z (RESUME HERE) — Claude owns Codex's assignment (Codex out of credits)
+## 2026-12-05 22:30Z — integration of Codex PR #9 + Copilot f5a0906; BIDSHADOW-1 registered (RESUME HERE — newest)
+
+- Merged Codex `c39c3bf` (research tooling + anchored bid artifact trainer; no live-service change).
+- Copilot `f5a0906`: sklearn import deferral taken; its MASTER_V0_PATH change would have BROKEN Oracle (the installer
+  stages `scalp_code/scripts/master_v0.json`; there is no research_artifacts/ on the server) -> resolved as "next to the
+  module first, repository research_artifacts/master second", same SHA pin; regression test for both layouts.
+- Codex artifact `anchored-bid-120s-shadow.json` independently REPRODUCED from the verified bundle on the desktop:
+  SHA-256 e06c599630daed8cbe4253b8dace26387e835f0f698aafb0cbc21504916514a5, 1,045 bytes (matches Codex). Private: kept
+  out of git, placed at `~/dual-ai-alerts/scalp/models/` on Oracle (installs never touch scalp/).
+- Live consumer `scripts/scalp_bidshadow.py` (no numpy/research imports; exact parity with
+  `scalp_shadow_artifact.bid_predictor` tested on a price grid; label = research_contract_price.execution_outcome
+  receipt windows at delay 5 s / horizon 120 s). Output `scalp/bid_shadow.jsonl` (prediction + outcome records,
+  200 MB cap). Never feeds Telegram, decisions or the target scalper.
+
+**BIDSHADOW-1 prospective registration (frozen before activation, 2026-12-05 22:30Z):** artifact sha e06c5996...,
+consumer code at the release commit that installs it. Window: first prediction after that install through
+2026-12-08 00:00Z (UTC). Primary metric: Q50 MAE vs bid persistence (decision bid) on `observed` outcomes, paired,
+market-clustered 95% bootstrap CI; secondary: Q10-Q90 coverage (nominal 80%), counts of missed_entry / unobserved.
+Success = upper CI bound of (MAE_model - MAE_persistence) < 0. No tuning, re-fitting or threshold changes during the
+window. A pass would establish a PRICE-FORECAST improvement only; it is not a BUY strategy and cannot by itself enable
+Telegram BUYs.
+
+## 2026-12-05 20:45Z update
+
+- 8770 `9f46b2a` INSTALLED (CI GREEN 20:33Z, first-report gate + soak passed, previous 117bfb7 backed up).
+  Live: scalp_entry_quote.json carries `quote_received_at` (exchange receipt; 0.07 s behind the write at check).
+- OWNER ORDER 20:26Z: experimental BUY delivery PAUSED by removing `PRED_BUY` from `scalp/telegram.json` kinds
+  (backup telegram.json.bak-20261205T202645Z; read each sender pass, installs never touch it). The target scalper
+  keeps running in shadow and records every BUY/target/exit (status KIND_DISABLED_NOT_SENT). PRED_SELL is sent only
+  for a BUY whose notice was SENT -> no orphan SELLs (audit: 0 ever; 0 duplicate SENT BUY/SELL texts). FINAL5,
+  account (REAL_*/MANUAL_*), feed and risk kinds unchanged. Resume BUYs only with a validated after-fee candidate.
+- FINAL 5 MIN: 24 h 87.2% / 48 h 88.8% / 7 d 84.0% correct, but 100% agreement with the Kalshi favourite (mean
+  implied 0.85-0.89): no independent edge yet. Its "Confidence: N%" is the measured hit rate at that price level
+  (n >= FINAL5_HISTORY_MIN), not the price.
+- Archive (owner authorised copy, NOT deletion) started 20:41Z: `archive/signals_monitor_20261205/` on the desktop
+  via hardened `archive_signals_monitor_offbox.sh` (dry run verified); 8770 unaffected at start (state 0.4 s, 20 ms).
+
+## Three-agent checkpoint 2026-12-05 20:30Z
+
+Ownership (avoid conflicting edits): **Claude** = production integration/deploy: `scripts/smart_scalp_service.py`,
+`scalp_notify.py`, `telegram_policy.py`, `scalp_targets.py`, `scalp_master.py`, `deploy/oracle/*`. **Codex** =
+predictive research/training: new `scripts/research_*.py`, `research_artifacts/**` (new files only; frozen artifacts
+read-only). **Copilot** = verification/CPU/memory: tests, review notes, proposals as separate commits on its branch.
+Claude reviews and integrates; nobody else installs.
+
+- 8770 `117bfb7` INSTALLED 08:10:20Z (CI-gated wrapper, first report gate passed, 90 s soak), 12 h 0 restarts.
+  Live: `above_70c_hard_max` withheld 5,530; 23 BUYs delivered since, all 47-70c, **0 above 70c**; MASTER v0
+  settle/hit5 recorded per side in `master_shadow.jsonl`; scalp_entry_quote.json rewritten each loop.
+- `9f46b2a` (pushed 20:14Z, CI-gated install pending): sender also requires the EXCHANGE quote <= 10 s old
+  (`quote_received_at`), withholds if the ask rose > 1c above the advertised entry or the advertised SELL target no
+  longer clears both fees by 1c; Copilot 1ad9483 policy-before-DEFER. Copilot 8e8c1f1 confirmed already integrated.
+- Live target-scalper (frozen target-table-v1, NOT validated) by entry band, executable-bid exits after fees:
+  POST-CAP 22 scored: 41-50 n5 40% -15.4c; 51-65 n8 37.5% -22.3c; 66-70 n9 44.4% -16.4c => **-18.3c/trade**.
+  All history 268: 41-50 n35 -9.0c, 51-65 n42 -1.8c, 66-70 n28 -8.3c, 71+ n163 -2.6c (avg loss 41-51c vs win 19-24c).
+  => the table's sub-70c targets have no after-fee edge; owner decision requested on keeping these BUYs delivered.
+- Dev bundle handoff to Codex: `handoff/dev_bundle_20261205.zip` (local only, never committed), manifest sha256
+  2ca21eab6b5c2ce04dfa2648157287536de34579f3c389abd5e2baf3826d978d, all 3 files verified against the manifest.
+- Oracle 20:16Z: 8768 public server 46% CPU / 1.4 GB RSS / 393 MB swapped (largest consumer); 8770 8% CPU 165 MB;
+  swap 1.17 GB used but si/so = 0 (cold pages, not thrashing); disk 15 GB free.
+
+## Takeover 2026-12-05 06:50-07:40Z — Claude owns Codex's assignment (Codex out of credits)
 
 - Branch `fix/opening-selection-learning`. Codex `codex/sledgehammer-scalp-economics` b42b5d5 fully merged.
   Copilot `copilot/sledgehammer-integration-20261205` 9cc6176 reviewed: install first-report gate, chunk-safe

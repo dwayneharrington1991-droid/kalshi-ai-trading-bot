@@ -20,7 +20,6 @@ import sys
 from datetime import datetime, timezone
 
 import numpy as np
-from sklearn.linear_model import LogisticRegression
 
 sys.path.insert(0, __file__.rsplit("\\", 1)[0].rsplit("/", 1)[0])
 import research_scalp as sc  # noqa: E402
@@ -91,6 +90,10 @@ def ll(y, p):
 
 
 def fit_eval(D, label, cols, C=0.3):
+    try:
+        from sklearn.linear_model import LogisticRegression
+    except ImportError:
+        return None
     idx = [NAMES.index(n) for n in cols]
     X = {k: np.array([[d["x"][i] for i in idx] for d in D[k]]) for k in D}
     y = {k: np.array([d[label] for d in D[k]]) for k in D}

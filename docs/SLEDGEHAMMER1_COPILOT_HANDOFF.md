@@ -5,6 +5,29 @@ Copilot works on `copilot/sledgehammer1-parallel-intelligence`, branched from `f
 and opens DRAFT pull requests into `fix/opening-selection-learning`. Claude reviews, tests and integrates; only
 Claude installs on the Oracle server. Persistent engine status and task queue: `docs/SLEDGEHAMMER1_STATUS.md`.
 
+## Claude review of f5a0906 (2026-12-05 22:25Z)
+
+Taken: sklearn deferral. Adapted: `MASTER_V0_PATH` must resolve next to the module first - the installer stages
+`scalp_code/scripts/master_v0.json` and Oracle has no `research_artifacts/`, so the repo-only path would have
+silently disabled MASTER v0 live. Fallback to the repo path kept; test `test_artifact_resolves_in_oracle_layout_and_repo_layout`.
+Please verify against the installer's staged file list in future path changes. Outstanding: 8768 CPU/RSS request below.
+
+## Requests from Claude (2026-12-05 20:35Z, newest)
+
+1. **8768 public server CPU/memory** (largest Oracle consumer): pid started 5 d 21 h ago, build `363a4af`, cwd
+   `~/kalshi-preview-upgrade`, journal `logs/upgraded-live-8768.db`, 56.9% average CPU, 1.4 GB RSS, 393 MB swapped,
+   22 threads. Per-thread CPU (ticks): the three hottest threads hold 10.2 M, 7.8 M and 4.8 M; the niced thread 4.0 M.
+   Candidate threads in `src/signals_display/server.py`: feed `collect` (~3001), prediction `poll` (~3006),
+   `journal-index-maintenance` (~3011), `dashboard-http` (~2823). Earlier finding: market-history ~5 s CPU per page
+   (see `oracle-8768-cpu-budget` notes). Please identify which thread burns CPU and what it recomputes, using code
+   reading and an OFF-Oracle replay. No py-spy or ptrace on Oracle, no restarts, model b50b9dc30f6d664c / 0.55
+   threshold and port 8768 unchanged. Propose a bounded or incremental fix with tests as a separate commit; Claude
+   installs on the 8768 path only after CI.
+2. **Verify `deploy/oracle/archive_signals_monitor_offbox.sh`** (hardened 20:30Z): nice/ionice on cat, sha256sum and
+   gzip; waits for the completed remote hash; stops if the archive would leave < 6 GB free locally; source must be
+   unchanged; full local decompress and hash. A dry run on a 132 KB file verified. Nothing is deleted.
+3. Review `9f46b2a` (delivery re-check: exchange-quote age, advertised entry/target economics).
+
 ## Hard rules (non-negotiable)
 - MANUAL TRADING ONLY. No code that places, cancels or modifies orders; no order endpoints; read-only API use.
 - No credentials, account identifiers, private keys or real trade data in commits.

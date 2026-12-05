@@ -54,3 +54,20 @@ def test_score_reports_accuracy_and_brier_on_given_probabilities():
     assert result["n"] == 3
     assert result["accuracy_all"] == pytest.approx(2 / 3, abs=1e-3)
     assert result["brier"] == pytest.approx((0.01 + 0.04 + 0.36) / 3, abs=1e-4)
+
+
+def test_horizon_labels_reject_stale_and_post_horizon_snapshots():
+    ds = np.array([0., 8., 10., 15., 21.])
+    mids = np.array([100., 101., 102., 105., 88.])
+    assert ec.mid_direction(ds, mids, 10., 6.) == 1.
+    assert ec.mid_direction(ds, mids, 10., 10.) is None
+    assert ec.mid_direction(ds, mids, 10., 11.) == 0.
+
+
+def test_engine_c_refuses_known_master_v0_and_december_forward_windows():
+    for start, end in (("2026-12-05T07:00:00Z", "2026-12-05T08:00:00Z"),
+                       ("2026-12-04T00:00:00Z", "2026-12-05T00:00:00Z")):
+        with pytest.raises(ValueError, match="protected forward"):
+            ec.cohort_range(start, end)
+    lo, hi = ec.cohort_range("2026-12-01T00:00:00Z", "2026-12-01T01:00:00Z")
+    assert hi - lo == 3600

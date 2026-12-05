@@ -2,8 +2,8 @@
 
 Input tensor per decision time T (all observed <= T): the last W seconds (default 100) x 10 levels x 4 channels
 (bid distance bps, log bid size, ask distance bps, log ask size) for Coinbase, plus per-second mid return.
-Target: the Kalshi contract's executable bid direction at +h (research_xex labels via --labels JSONL with
-ticker/opens/d/side/labels), or — for pre-training without Kalshi labels — BTC mid direction at +h seconds.
+The current CLI pretrains on BTC mid direction at +h seconds. It does not fit an executable Kalshi label,
+which requires a separately authorized synchronized quote-and-depth cohort.
 
 Architectures (small, CPU-trainable; ideas from the literature, not reproductions of the published weights):
   deeplob_lite   Conv over levels (DeepLOB-style spatial conv) -> causal temporal conv -> GRU -> logit
@@ -12,7 +12,7 @@ Architectures (small, CPU-trainable; ideas from the literature, not reproduction
   lit_lite       structured temporal/level patches, spatial self-attention, then temporal LSTM
   lobert_lite    causal Transformer over per-second book-state tokens
 Each is compared with a logistic model on hand-made depth features (imbalance at 1/5/10 levels, change over 10 s)
-on a chronological split, with market/day-clustered evaluation. The LiT/LOBERT labels describe compact,
+on a chronological split. The LiT/LOBERT labels describe compact,
 research-only architecture analogues; they are not reproductions of published implementations or pretrained
 weights. LiT is informed by Xiao et al., Frontiers in AI (2025), DOI 10.3389/frai.2025.1616485; LOBERT refers
 to Linna et al., arXiv:2511.12563v2 (2026). The LOBERT paper is message-level and pretrained; this project has
@@ -20,6 +20,8 @@ snapshot inputs, so its supervised encoder is only tensor-compatible, not a fait
 code or weights are bundled. Nothing here is imported by services.
 """
 import argparse
+from contextlib import closing
+from datetime import datetime, timezone
 import json
 import math
 import sqlite3
@@ -30,10 +32,24 @@ from pathlib import Path
 import numpy as np
 
 N_LEVELS = 10
+KNOWN_PROTECTED = (("2026-12-03T00:00:00+00:00", "2026-12-05T00:00:00+00:00"),
+                   ("2026-12-05T07:15:00+00:00", "2026-12-07T00:00:00+00:00"))
+
+
+def cohort_range(start, end):
+    dates = [datetime.fromisoformat(value) for value in (start, end)]
+    if any(d.utcoffset() != timezone.utc.utcoffset(d) for d in dates):
+        raise ValueError("Engine C cohort timestamps must be explicit UTC")
+    lo, hi = (d.timestamp() for d in dates)
+    if lo >= hi:
+        raise ValueError("Engine C cohort must have positive duration")
+    for a, b in KNOWN_PROTECTED:
+        if lo < datetime.fromisoformat(b).timestamp() and hi > datetime.fromisoformat(a).timestamp():
+            raise ValueError("Engine C cohort overlaps a protected forward window")
+    return lo, hi
 
 
 def load_levels(path, venue="coinbase", t0=None, t1=None):
-    db = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5)
     q = "SELECT ts, mid, n, data FROM book_levels WHERE venue=?"
     args = [venue]
     if t0 is not None:
@@ -43,12 +59,20 @@ def load_levels(path, venue="coinbase", t0=None, t1=None):
         q += " AND ts < ?"
         args.append(t1)
     ts, mids, lv = [], [], []
-    for t, mid, n, blob in db.execute(q + " ORDER BY ts", args):
-        if n != N_LEVELS:
-            continue
-        ts.append(t)
-        mids.append(mid)
-        lv.append(np.frombuffer(blob, dtype="<f4").reshape(N_LEVELS, 4))
+    with closing(sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
+        for t, mid, n, blob in db.execute(q + " ORDER BY ts", args):
+            if (n != N_LEVELS or not isinstance(blob, bytes) or len(blob) != N_LEVELS * 4 * 4
+                    or not isinstance(t, (int, float)) or not math.isfinite(t)
+                    or not isinstance(mid, (int, float)) or not math.isfinite(mid) or mid <= 0):
+                continue
+            if ts and t <= ts[-1]:
+                raise ValueError("duplicate order-book receipt timestamp")
+            levels = np.frombuffer(blob, dtype="<f4").reshape(N_LEVELS, 4)
+            if not np.isfinite(levels).all() or (levels[:, (1, 3)] < 0).any():
+                continue
+            ts.append(t)
+            mids.append(mid)
+            lv.append(levels)
     return np.array(ts), np.array(mids), (np.stack(lv) if lv else np.zeros((0, N_LEVELS, 4), np.float32))
 
 
@@ -64,6 +88,15 @@ def tensor_at(ts, mids, lv, T, W=100):
     r = np.diff(np.log(mids[idx]), prepend=np.log(mids[idx][0])) * 1e4
     rr = np.repeat(r[:, None, None], N_LEVELS, axis=1).astype(np.float32)
     return np.concatenate([x, rr], axis=2)
+
+
+def mid_direction(ts, mids, decision, horizon):
+    moments = (decision, decision + horizon)
+    indices = np.searchsorted(ts, moments, side="right") - 1
+    if (indices < 0).any() or (np.asarray(moments) - ts[indices] > 2).any():
+        return None
+    a, b = mids[indices]
+    return float(b > a) if a != b else None
 
 
 def hand_features(x):
@@ -218,13 +251,21 @@ def score(p, y, cov=0.4):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--levels", required=True)
+    ap.add_argument("--start", required=True, help="independently registered eligible cohort start (UTC)")
+    ap.add_argument("--end", required=True, help="independently registered exclusive cohort end (UTC)")
     ap.add_argument("--horizon", type=int, default=60, help="BTC mid direction horizon (s) for pre-training")
     ap.add_argument("--step", type=int, default=10)
     ap.add_argument("--window", type=int, default=100)
     ap.add_argument("--max-samples", type=int, default=20000)
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
-    ts, mids, lv = load_levels(a.levels)
+    try:
+        lo, hi = cohort_range(a.start, a.end)
+    except ValueError as exc:
+        ap.error(str(exc))
+    if a.horizon <= 0 or a.step <= 0 or a.window < 15 or a.window % 5 or a.max_samples < 1:
+        ap.error("positive horizon/step/sample count and a window of at least 15 divisible by five required")
+    ts, mids, lv = load_levels(a.levels, t0=lo, t1=hi)
     if len(ts) < 3600:
         print(json.dumps({"status": "INSUFFICIENT HISTORY", "snapshots": int(len(ts))}))
         return
@@ -233,27 +274,34 @@ def main():
         x = tensor_at(ts, mids, lv, T0, a.window)
         if x is None:
             continue
-        j = np.searchsorted(ts, T0 + a.horizon, side="right") - 1
-        i = np.searchsorted(ts, T0, side="right") - 1
-        if mids[j] == mids[i]:
+        label = mid_direction(ts, mids, T0, a.horizon)
+        if label is None:
             continue
         X.append(x)
         H.append(hand_features(x))
-        Y.append(float(mids[j] > mids[i]))
+        Y.append(label)
         T.append(T0)
         if len(X) >= a.max_samples:
             break
+    cut = int(len(X) * 0.7)
+    if not cut or cut == len(X):
+        print(json.dumps({"status": "INSUFFICIENT FRESH LABELS", "samples": len(X)}))
+        return
+    # Purge by timestamps rather than by a row count affected by data gaps.
+    train_end = int(np.searchsorted(T, T[cut] - a.horizon, side="left"))
+    if len(set(Y[:train_end])) != 2:
+        print(json.dumps({"status": "INSUFFICIENT TRAINING CLASSES", "samples": len(X)}))
+        return
     X, H, Y = np.stack(X), np.stack(H), np.array(Y, np.float32)
-    cut = int(len(X) * 0.7)                                   # chronological split, 1-horizon embargo
-    emb = int(math.ceil(a.horizon / a.step))
     rep = {"study": "Engine C (research) BTC mid direction pre-training", "samples": len(X), "horizon_s": a.horizon,
+           "cohort": {"since": a.start, "until_exclusive": a.end}, "purged": cut - train_end,
            "span_hours": round((T[-1] - T[0]) / 3600, 1), "results": {}}
     from sklearn.linear_model import LogisticRegression
-    lr = LogisticRegression(max_iter=500).fit(H[:cut], Y[:cut])
-    rep["results"]["logistic_hand_features"] = score(lr.predict_proba(H[cut + emb:])[:, 1], Y[cut + emb:])
+    lr = LogisticRegression(max_iter=500).fit(H[:train_end], Y[:train_end])
+    rep["results"]["logistic_hand_features"] = score(lr.predict_proba(H[cut:])[:, 1], Y[cut:])
     for name in ("causal_tcn", "deeplob_lite", "tlob_lite", "lit_lite", "lobert_lite"):
-        p, npar = train_eval(name, X[:cut], Y[:cut], X[cut + emb:], Y[cut + emb:])
-        rep["results"][name] = dict(score(p, Y[cut + emb:]), params=int(npar))
+        p, npar = train_eval(name, X[:train_end], Y[:train_end], X[cut:], Y[cut:])
+        rep["results"][name] = dict(score(p, Y[cut:]), params=int(npar))
         print(name, rep["results"][name], flush=True)
     Path(a.out).write_text(json.dumps(rep, indent=1))
     print(json.dumps(rep, indent=1))

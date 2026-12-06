@@ -89,6 +89,23 @@ My fixes on top:
 
 **Production opening accuracy (journal readiness, past official outcomes):** 448/829 = 54.0% (Wilson 50.6–57.4%) on directional openings. This is the live model's real record and is far from 85%.
 
+**Engines A–K and MASTER, as observed 2026-12-06.** "Training" means a real scheduled fit on eligible data, not code that exists.
+
+| Engine | Collecting | Features | Shadow predictions | Training | Validated | Blocker / next |
+|---|---|---|---|---|---|---|
+| A Chart | yes (Coinbase per-second) | yes (CHART2) | yes: XEX-CHART2 scanner on 8770 and in MASTER rows | no | no: live scanner −4.5c/signal, 48% profitable | MASTER v1 (Dec 14) tests its contribution |
+| B Executed pressure / CVD / book | yes (99.9% of seconds) | yes: flow export, Codex causal pressure | yes: XEX-TOX scanner, flow60 | no | no: live −3.6c/signal | needs a fresh registered causal-pressure study (Codex) |
+| C Neural order book | yes (10-level depth since Dec 2) | scheduled: r3 examples in the Dec 10 gap | no | scheduled: r3 calibration diagnostic (Dec 10 04:00–10:00Z, desktop) | no | torch interpreter fixed today; 4 GB gate vs ~1.4 GB available, peak being measured |
+| D Time series | yes | mom baseline | yes: mom score in MASTER rows | no | no: zero-shot models showed no value | none |
+| E Scalp entry/exit | yes (Kalshi quotes) | yes | yes: target scalper paper, BIDSHADOW-1 | **scheduled automatically:** r3 bid/joint freezes Dec 10 04:00–10:00Z, evaluation after Dec 11 14:00Z | no: old 40.9% profitable, negative after fees | r3 fit window opens Dec 8 00:00Z |
+| F Derivatives | yes (fresh) | research family only | no | no | no | included in r3 exports; needs its own registered study |
+| G Calibration | — | conformal pads inside the r3 bid models | — | inside r3 | no | r3 evaluation reports interval coverage |
+| H Settlement | yes (official outcomes) | yes | **production:** 8768 opening model b50b9dc, threshold 0.55 | no (frozen model) | 54.0% directional (448/829, 95% CI 50.6–57.4%) | far from 85% |
+| I Cross-exchange | yes (xvenue + Coinbase/Kraken) | yes | yes: flow score in MASTER rows | no | earlier 1–2 s lead-lag rejected | MASTER v1 and the causal-pressure study |
+| J Anticipatory | shared feeds | research candidates | no | no | no | no registered study yet |
+| K Late reversal | yes | yes | yes: flip monitor on 8770 | no | FLIP1: Kalshi price better calibrated, no edge | none |
+| MASTER | yes: 30 s rows | yes | v0 shadow (prospective sealed until Dec 7 00:00Z) | v1: Dec 14 proposal (6 executable heads) | no | v0 prospective scoring after Dec 7 (Codex); v1 adoption after install verification |
+
 ## 2026-12-06 05:50Z — STORAGE RECOVERED (owner-authorized retired-DB removal)
 
 - Owner cannot use the Oracle Cloud console (permanent): SSH-only remedies.

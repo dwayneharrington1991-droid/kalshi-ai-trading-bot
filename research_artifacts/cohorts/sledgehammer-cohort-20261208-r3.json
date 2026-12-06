@@ -1,31 +1,33 @@
 {
- "artifact_sha256": {
-  "research_artifacts/hznp/target_table_v1.json": "7f4fc157bb1b0a97fd8a13ffd245e45b6703dd4fdb1935e51708808b5d844359"
- },
  "bid_protocol_sha256": "b590e9f329a44b4afaf7d84664e7037f35c8d63e5086fea1b4c1ac173b4ebcd0",
+ "code_commit": "38ae6750a590ac5c7002bb9af42848f1cec0bb69",
  "dependency_fingerprints": {
   "entries": [
    "research_bid_intervals",
    "research_exit_confirmation",
    "research_joint_bid",
-   "research_master_v1_frozen",
-   "export_executed_flow",
+   "export_sledgehammer_registered_quotes",
    "snapshot_registered_quotes",
-   "export_sledgehammer_registered_quotes"
+   "export_executed_flow",
+   "research_engine_c_examples",
+   "research_engine_c_executable",
+   "registry_fingerprints"
   ],
   "files": {
-   "scripts/export_executed_flow.py": "d7161c3992bee0d1c48127e5d007c23bf8345ca1bac31f12ec577dac6c2d1ccc",
-   "scripts/export_sledgehammer_development.py": "061040ee0930ab2446a3199759ed3dc6dedfdac12ac74f1add44da6e459f59fc",
+   "scripts/export_executed_flow.py": "4b0dd05d9886388eb78c52a21ea2b4718a80363cb4238c2c7547af7ee7c3e301",
+   "scripts/export_sledgehammer_development.py": "77937d549e3bc70cd3a065864058099cbe01e760fdd7e14ad26aab1fd1ea20fa",
    "scripts/export_sledgehammer_registered_quotes.py": "dea41d65969c4626b26fc3b2847bd7b753f7ab01cf295acba7795fecbc8b76ae",
+   "scripts/registry_fingerprints.py": "9bd9d0ad377bc6c77c937a7a5250d5861fb0a5aca17150f5b1547e4f1cd02bb1",
    "scripts/research_bid_intervals.py": "e978c9116da24d73424d8a4a4c1a6967b119b7d1d35cdb3e0b6515d610695a85",
    "scripts/research_contract_price.py": "98ec4f19b2a9eb2501f5a6883607027b93527ab00bb0fe0adaef2bace0675852",
+   "scripts/research_engine_c.py": "d8e872d906a7bcefbc547a90bd4a42eda9635b34a45593c2d1facf71024e5f2a",
+   "scripts/research_engine_c_examples.py": "f40cd6a4ca7b2e6e3510b7a4669424f3de14c76aa7fd56b9046bfed70a7a01dc",
+   "scripts/research_engine_c_executable.py": "8f97b02dd21efc60faa66abe2fb1d5ae5915e0431e7c7f5de9b4cb2da8adde86",
    "scripts/research_exit_confirmation.py": "9f9ab3a989081a8e3d1622e775fc3e86eba80e46f0f62b8bbaeed59583d0f7b8",
    "scripts/research_horizon_predictors.py": "99722a5386dc5eff668896abdcac64d41e616661c4db58a97b9b75fa95e087ca",
    "scripts/research_joint_bid.py": "dbc8ad4f2402920469f4acb7445ea488f3863cbf402095fb0e92928eb34095df",
    "scripts/research_lower_price_scalps.py": "9195b80b55151b50bef1102ac52a0ad747ae434e4b2432dde30b4baabc1a0e82",
    "scripts/research_master.py": "d64fc3ca5c69612a973bce0c184d12ff4c5e4b2106705ccd0e32befb9725fcf3",
-   "scripts/research_master_v1.py": "d2c532313f277a1254c8c364db2a6e2676c0da318a307129393c86f409349198",
-   "scripts/research_master_v1_frozen.py": "7c7afb5dd8221081c28913dca7f6014d645d80538c58b5223fbd0307ce67ad54",
    "scripts/research_scalp.py": "14fea2bdf5c6a371a54ec537f5c95ce52ecebf1c76ae83806d3ddaa9fe536e1d",
    "scripts/research_scalp3_tpx.py": "1e1861dd14425e4c8519c1a1c6712796fcc8852107aea0ab1c38d63f0fad0cbe",
    "scripts/research_scalp_adaptive_targets.py": "3c2cc3ac108fe3e1ed189b931f06d9552070ce1c1c0d1e36f056db85f2ef7f5f",
@@ -38,22 +40,14 @@
    "scripts/scalp_notify.py": "96fcf43e49634a8314d53dc63ef8abb1dc471c255d315e2dd4152b9132397119",
    "scripts/scalp_opportunity.py": "c9436a618c79d53893baa79baf1d424496e63eac15e21cabf0ba5a39ca0c5d59",
    "scripts/scalp_targets.py": "11f2134a05b53954d17bc255db9ba272db3f94f53200cb7864eca2571afe47eb",
-   "scripts/snapshot_registered_quotes.py": "b44355a3a0a35f8b844793e7f6b388f9701413092115770b361356305c45c15d",
+   "scripts/snapshot_registered_quotes.py": "843447038630cdbfe833fc2487d9d81911b842b7f404dde3e4ff68083dc7833b",
    "scripts/telegram_policy.py": "4845e8ba650d9abbff39710fed7c4650d246c47a1b9657f43da14f6f69fc1aa0",
    "scripts/verify_sledgehammer_development.py": "c51703a8f18b2d116ff70fa6ffdb7359382e82fe089eb5fba8b68c567a760eb9"
   }
  },
- "entry_policy": {
-  "SCALP_HIGH_PRICE_MIN_NET": 0.03,
-  "SCALP_MAX_BUY": 0.7,
-  "SCALP_MIN_BUY": 0.2,
-  "SCALP_PREFERRED_MAX_BUY": 0.65,
-  "SCALP_VALIDATED_BELOW_MIN": false,
-  "SCALP_VALIDATED_HIGH_BAND": false
- },
+ "execution": "Run every freeze/export/evaluation from a checkout of code_commit; `python scripts/registry_fingerprints.py verify` must pass first. Fit exports after 2026-12-09T04:00Z; calibration exports and ALL freezes 2026-12-10T04:00Z-10:00Z; prospective exports/evaluation only after 2026-12-11T14:00Z. A missed freeze deadline voids that model for this cohort (no late freezing). Raw trades retained 7 days: export by 2026-12-18. MASTER v1 is NOT registered here (needs its own preregistration).",
  "exit_protocol_sha256": "a0e19f104d79694e643f436cb75042f3abb58b8543abd77c508c3983b785ea1e",
  "joint_bid_protocol_sha256": "a1c39acde4ab73e73ef09f6f1d23d6a22df77e0abd78abb8e89d1555cd991eae",
- "master_v1_candidate_protocol_sha256": "a485da718f3cb710c7f3df18854931eb6f879dfdd77f44bacf458009c120d25b",
  "notes": "Phases <=119 markets (exporter bound). Fit export after 2026-12-09T04:00Z; calibration export and ALL artifact freezes in the gap 2026-12-10T04:00Z-10:00Z; prospective exported and evaluated only after 2026-12-11T14:00Z (raw trades kept 7 days: export by 2026-12-18). Price band 20-65c preferred; 70c hard max. Shadow only; no BUY delivery from any model trained here without separate validation.",
  "protected_windows": {
   "BIDSHADOW_1_prospective": [
@@ -85,15 +79,17 @@
    "2026-12-07T00:00:00Z"
   ]
  },
- "registered_at": "2026-12-06T03:16:10+00:00",
- "registered_by": "Codex (independent research proposal)",
+ "reconciliation": "r1/r2 protocol hashes were computed on CRLF Windows checkouts; the canonical LF hashes equal Codex's amendment values exactly (no code drift). Codex's amendment proposed a 4 h gap (prospective 08:00Z); r2's 6 h gap is kept: measured on Oracle 2026-12-06, a 112-market quote snapshot takes 629 s and executed flow ~16 s/hour, so all Oracle exports finish in ~30 min, leaving >5 h for transfer, desktop fits and freezes. All originals are kept unchanged.",
+ "registered_at": "2026-12-06T03:28:20Z",
+ "registered_by": "Claude (lead production engineer), reconciling Codex PR #13 amendment",
  "schema": "sledgehammer-cohort.v1",
- "status": "proposed_for_claude_adoption_before_fit",
- "supersedes_if_adopted": {
-  "file": "sledgehammer-cohort-20261208-r2.json",
-  "reason": "Keep the r2 schedule and fix its stale protocol checksums; add transitive code/data and entry-policy fingerprints.",
-  "sha256": "dcf044a1e9ab2e95426e268c16c0cd836fd2e504e893c6dd44e8d18a0132124c"
+ "status": "AUTHORITATIVE",
+ "supersedes": {
+  "sledgehammer-cohort-20261208-amendment.json (Codex, proposed)": "8c2236efc97ed315810ddc0ef70622105bb9540910e28d49cbf92e059c29fd6f",
+  "sledgehammer-cohort-20261208-r2.json": "dcf044a1e9ab2e95426e268c16c0cd836fd2e504e893c6dd44e8d18a0132124c",
+  "sledgehammer-cohort-20261208.json": "3abd6f12648b897578b2be667ff388736ade3338f2cd598ee6cb3afe9305d5e4"
  },
+ "telegram_policy_dependency_sha256": "4845e8ba650d9abbff39710fed7c4650d246c47a1b9657f43da14f6f69fc1aa0",
  "windows": {
   "calibration": [
    "2026-12-09T04:00:00Z",

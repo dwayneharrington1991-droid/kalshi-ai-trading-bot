@@ -21,7 +21,54 @@ Production baseline at start (2026-12-02 05:20Z): Smart Scalp 8770 `8a40887`, or
 | K Last-minute flip | SHADOW flip monitor on 8770 (`23a9267`): final 120 s trailing contract ask/size + Kalshi-implied flip probability (labelled market price). RESEARCH + prospective study FLIP1 (FLIP-G, proxy BRTI) running since 2026-11-30 | 2026-12-02: 174/300 markets; FLIP-G beats constant-rate Brier at all checkpoints but **Kalshi's own trailing-side price is better calibrated at every checkpoint** (significantly at 90 s and 15 s; FLIP1-K, `scripts/research_flip_kalshi_compare.py`); pre-declared economics: few signals, no edge. FLIP WARNING stays shadow. FLIP-K2 (Kalshi trailing mid + FLIP-G + 30 s Coinbase/Kraken flow, train first 60% of 162 FLIP1 markets): validation Brier 0.0606 vs Kalshi mid 0.0601 (CI of difference spans 0) - order flow adds nothing yet; Kalshi price stays the reference. Re-test when FLIP1 completes. |
 | Master decision layer | SHADOW RECORDER INSTALLED 2026-12-02 19:37Z (8770 `cfbf1e5`, CI green; includes Copilot stale-quote fix `a5baf2b`): 30 s rows with tox/chart2/mom/flow scores, Kalshi bid/ask/mid only when fresh, agreement/disagreement -> `scalp/master_shadow.jsonl`. `research_master.py` now includes Copilot's calibrated selective stack (train/calibration/test with purge, Platt, disagreement gate, leave-one-engine-out) | Run ablation after >= 2 days of rows (~2026-12-04 20:00Z); Kalshi price remains the baseline. |
 
-## 2026-12-06 00:30Z — data bottleneck root cause, collector watchdog, delivery evidence gate (RESUME HERE — newest)
+## 2026-12-06 02:50Z — CODEX TAKEOVER #2: integrations, fresh cohort registered, executed-flow exporter, collector CPU (RESUME HERE — newest)
+
+Claude temporarily owns Codex's research/training assignment again (Codex out of credits). Codex resumes from this
+section plus `SLEDGEHAMMER1_CODEX_HANDOFF.md` "Takeover #2".
+
+**Integrated (branch fix/opening-selection-learning):** Codex `57a3e86` (joint bid ranges, executable Engine C
+encoders, registered-quote exporter, cohort intake); Copilot `8db9950` (BIDSHADOW-2 durable recorder prototype - NOT
+wired into any service; separate future study), `361fa9c` (bounded cross-exchange source/export diagnostic),
+`7856bf4` (8768 history benchmark + parity tests). Local: 48 relevant tests passed / 4 skipped (the 8768 history tests
+need the Unix `resource` module; hosted CI runs them).
+
+**Fresh cohort REGISTERED before any data exists** — `research_artifacts/cohorts/sledgehammer-cohort-20261208-r2.json`,
+sha256 `dcf044a1e9ab2e95426e268c16c0cd836fd2e504e893c6dd44e8d18a0132124c` (validated by
+`research_sledgehammer_cohort.registry`; byte-exact via `.gitattributes -text`):
+fit 2026-12-08T00:00Z-12-09T04:00Z (112 markets) · calibration 12-09T04:00Z-12-10T04:00Z (96) · export/freeze gap
+12-10T04:00Z-10:00Z · prospective 12-10T10:00Z-12-11T14:00Z (112). Protected inventory listed (Dec 1-7 explored,
+FLIP1, XEX-TOX, XEX-CHART2, Dec 3-4 forward, MASTER v0, BIDSHADOW-1 to Dec 8 00:00Z). Bid/exit/joint protocol digests
+pinned - DO NOT edit `research_bid_intervals.py`, `research_exit_confirmation.py`, `research_joint_bid.py` before the
+evaluation or the pinned digests stop matching. r1 (`3abd6f12...`) superseded before any data existed: its calibration
+end equalled the prospective start, so the calibration export was impossible.
+Schedule: fit exports after 12-09T04:00Z; calibration exports + ALL freezes 12-10T04:00-10:00Z; prospective
+exports/evaluation only after 12-11T14:00Z. Raw trades are kept 7 days (`TRADE_RETENTION_DAYS`) -> export by 12-18.
+
+**Executed-flow exporter (P2) — DONE:** `scripts/export_executed_flow.py` rebuilds per-second Coinbase/Kraken buy/sell,
+counts, large-trade volume, VWAP, CVD (per unbroken segment) and max event lag from the raw `trades` table, bucketed by
+local receipt time. A second is emitted only with positive capture evidence (inside a trade_coverage interval AND a
+live snapshot row with trade_cov_s >= 1 within 3 s after); genuine zeros kept; gaps listed as missing runs; nothing
+filled. Oracle run (nice 19): 16 s per hour, ~100k Coinbase trades/h. Starved hour 2026-12-05 00Z: book_seconds 49%
+-> executed flow 99.86% covered on both venues. Last full hour: 99.89% / 99.94%.
+
+**Quote snapshot builder:** `scripts/snapshot_registered_quotes.py` copies one ended phase from the live journal
+(`~/kalshi-preview-upgrade/logs/upgraded-live-8768.db`, 61 GB; indexed lookups only, verified with EXPLAIN) into a
+static, sidecar-free, outcome-free projection that Codex's `export_sledgehammer_registered_quotes.py` consumes. Test:
+exporter output from the snapshot is identical to the output from the full journal.
+
+**Collector skipped seconds — ROOT CAUSE:** low-coverage hours (e.g. 12-05 00Z 49%) show almost every loop at a 2 s
+cadence (overrun, no outages). `kalshi-orderbook` has `CPUQuota=15%`, `Nice=10` on a 1-vCPU host: cgroup cpu.stat over
+30 s = 11.3% average use but throttled in 157/300 periods (9.8 s throttled); schedstat run-queue wait 12.1 s/30 s.
+The burst was `depth_view` sorting the full Coinbase level2 book three times per second (synthetic 30k levels:
+118.7 ms/call). Fix `2d1d488`: bounded heap top-N + band pre-filter, exact output parity (verbatim old implementation in
+`tests/test_orderbook_live_parity.py`), 118.7 -> 19.1 ms. The quota/nice safeguards are unchanged. The installer previously copied only orderbook_service.py (library fixes never reached Oracle) - fixed in `b00f079`. INSTALLED 2026-12-06 02:45Z (`b00f079`, hosted CI green, INSTALL_OK, WAL, backups `*.prev-20261206T024520Z`). Measured 120 s before -> after: CPU 10.5% -> 4.6%, throttled periods 47% -> 5%, throttled time 30.7 s -> 0.8 s; 140/140 rows per venue in the first 140 s, 0 errors.
+
+**Archive — VERIFIED:** `ARCHIVE_VERIFIED src=kalshi-ai-trading-bot/data/signals_monitor.db size=44042100736
+archive_bytes=9398986857 source_sha256=a2b2e0f1...6178` (full decompression + SHA-256 equal to the server-side source
+hash). Desktop copy: `archive/signals_monitor_20261205/`. Original NOT deleted; separate owner approval required.
+Oracle disk: 133 G, 14 G free (90%); the live 8768 journal grows ~1.5 GB/day -> roughly 9 days of headroom.
+
+## 2026-12-06 00:30Z — data bottleneck root cause, collector watchdog, delivery evidence gate
 
 **Cross-exchange coverage (Codex: 17/19 later decisions without receipts) — ROOT CAUSE CONFIRMED.** Bundle books.csv:
 both venues have ONE simultaneous hole 2026-12-01 23:19:45 -> 2026-12-02 02:36:32Z (11,807 s) plus 156 s at 02:49Z;

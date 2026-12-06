@@ -13,6 +13,7 @@ Integrity:
 Trade side: Kraken `side` is the taker (aggressor). Coinbase market_trades `side` is the MAKER side, so the
 aggressor is the opposite (same convention as streaming.py).
 """
+import heapq
 import time
 import zlib
 from collections import deque
@@ -26,6 +27,10 @@ WALL_FACTOR = 5.0          # a wall: size >= 5x the median of the top 20 levels 
 WALLS_PER_SIDE = 3
 LARGE_TRADE_BTC = 1.0
 WINDOWS = (1, 5, 15, 30, 60, 300)
+
+
+def _price(kv):
+    return kv[0]
 
 
 class Book:
@@ -56,8 +61,10 @@ class Book:
                     del book[p]
 
     def levels(self, n=TOP):
-        bids = sorted(self.bids.items(), key=lambda kv: -kv[0])[:n]
-        asks = sorted(self.asks.items(), key=lambda kv: kv[0])[:n]
+        # price keys are unique, so a bounded heap selection equals the full sort's first n (Coinbase level2 holds
+        # tens of thousands of levels; a full sort every second was the collector's main CPU burst)
+        bids = heapq.nlargest(n, self.bids.items(), key=_price)
+        asks = heapq.nsmallest(n, self.asks.items(), key=_price)
         return bids, asks
 
     def freshness(self, now=None):
@@ -187,9 +194,15 @@ def depth_view(book, now=None, prev_walls=None, recent_trades=None):
     def band(levels, frac):
         lo, hi = mid * (1 - Decimal(str(frac))), mid * (1 + Decimal(str(frac)))
         return float(sum(q for p, q in levels if lo <= p <= hi))
-    allb, alla = sorted(book.bids.items(), key=lambda kv: -kv[0]), sorted(book.asks.items(), key=lambda kv: kv[0])
+    fracs = (0.0005, 0.001, 0.0025, 0.005)
+    # Only levels inside the widest band can contribute to any band sum: pre-filter, then sort that small set in the
+    # same order as before, so every Decimal sum adds the same elements in the same order (exact output parity).
+    lo_min = min(mid * (1 - Decimal(str(f))) for f in fracs)
+    hi_max = max(mid * (1 + Decimal(str(f))) for f in fracs)
+    allb = sorted(((p, q) for p, q in book.bids.items() if p >= lo_min), key=lambda kv: -kv[0])
+    alla = sorted(((p, q) for p, q in book.asks.items() if p <= hi_max), key=lambda kv: kv[0])
     bands = {}
-    for frac in (0.0005, 0.001, 0.0025, 0.005):
+    for frac in fracs:
         b, a = band(allb, frac), band(alla, frac)
         bands[f"{frac*100:.2f}%"] = {"bid_btc": round(b, 6), "ask_btc": round(a, 6),
                                      "imbalance": round((b - a) / (b + a), 4) if b + a else None}

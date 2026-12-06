@@ -21,7 +21,29 @@ Production baseline at start (2026-12-02 05:20Z): Smart Scalp 8770 `8a40887`, or
 | K Last-minute flip | SHADOW flip monitor on 8770 (`23a9267`): final 120 s trailing contract ask/size + Kalshi-implied flip probability (labelled market price). RESEARCH + prospective study FLIP1 (FLIP-G, proxy BRTI) running since 2026-11-30 | 2026-12-02: 174/300 markets; FLIP-G beats constant-rate Brier at all checkpoints but **Kalshi's own trailing-side price is better calibrated at every checkpoint** (significantly at 90 s and 15 s; FLIP1-K, `scripts/research_flip_kalshi_compare.py`); pre-declared economics: few signals, no edge. FLIP WARNING stays shadow. FLIP-K2 (Kalshi trailing mid + FLIP-G + 30 s Coinbase/Kraken flow, train first 60% of 162 FLIP1 markets): validation Brier 0.0606 vs Kalshi mid 0.0601 (CI of difference spans 0) - order flow adds nothing yet; Kalshi price stays the reference. Re-test when FLIP1 completes. |
 | Master decision layer | SHADOW RECORDER INSTALLED 2026-12-02 19:37Z (8770 `cfbf1e5`, CI green; includes Copilot stale-quote fix `a5baf2b`): 30 s rows with tox/chart2/mom/flow scores, Kalshi bid/ask/mid only when fresh, agreement/disagreement -> `scalp/master_shadow.jsonl`. `research_master.py` now includes Copilot's calibrated selective stack (train/calibration/test with purge, Platt, disagreement gate, leave-one-engine-out) | Run ablation after >= 2 days of rows (~2026-12-04 20:00Z); Kalshi price remains the baseline. |
 
-## 2026-12-06 04:00Z — UNATTENDED OPERATION (owner away to Dec 11), authoritative registry r3 (RESUME HERE — newest)
+## 2026-12-06 04:50Z — final readiness before owner absence (RESUME HERE — newest)
+
+- **Codex PR #14 (`9137409`) + Copilot recovery doc merged** (`44c3610`). Its `research_registered_runner.py` is a second
+  scheduler for a Linux off-box worker that does not exist; NOT scheduled (one coordinated workflow = the installed Oracle
+  timers + desktop task). Its exporter/snapshot hardening is on the branch, but r3 runs the pinned `38ae6750` code exactly as
+  registered (Codex agrees: later integrity changes need a new registration). Local: 59 relevant tests pass; 2 are Windows-only
+  (`fcntl`, POSIX directory mode) - hosted CI decides.
+- **Scheduled guarded 8770 install** `sledgehammer-8770-prov.timer` 2026-12-07 00:20Z: MASTER recorder provenance (exact engine
+  identities, receipts, sizes). Accepts c2eeae9 or 81635c5 (identical 8770 files), needs CI + Deploy green, minute 3-7, no open
+  position (waits), deadline 12-07 23:00Z, auto-rollback, Telegram result. BIDSHADOW-1 loses in-flight predictions at that
+  restart (`lost_restart`, scoring rule unchanged).
+- **BIDSHADOW-2 registered** `research_artifacts/bidshadow2/bidshadow2-study-20261212.json` sha256 `f758b867...a07e`:
+  2026-12-12 00:00Z - 12-14 00:00Z, shadow only, artifact `e06c5996...`, code digests pinned, validated by Codex's
+  `RegisteredBidShadow` (clock/protected/code/artifact). Activation hook on 8770 still needs review + install before 12-12.
+- **MASTER v1: NOT registered** (see `docs/SLEDGEHAMMER1_MASTER_V1_REGISTRATION_DRAFT.md`): needs a feature-packet exporter and a
+  registry frozen before 12-08 00:00Z, else the next cohort.
+- **Storage:** see the plan update (projection: full ~Dec 11 late - Dec 12 without owner action; option A boot volume 200 GB
+  steps; option B retired DB). Export free-space floor lowered to 1 GB.
+- **Health 04:36Z:** collector rows since the 02:45Z fix 99.96% both venues; ops ticks clean (no problems); throttling ~10%;
+  desktop task reporting every 15 min (disk 12.8 GB, memory 3.2 GB free). New tests: desktop-silent, self-heal limit, desktop
+  failure/missed-freeze/low-resource reporting.
+
+## 2026-12-06 04:00Z — UNATTENDED OPERATION (owner away to Dec 11), authoritative registry r3
 
 **Authoritative registry r3** `research_artifacts/cohorts/sledgehammer-cohort-20261208-r3.json`, sha256
 `63e32d7379bb0cf06b84f7f4bbba5b7c114e656d98995b073211ee7668ef47eb`, code_commit `38ae6750`. Windows = r2 (fit 12-08

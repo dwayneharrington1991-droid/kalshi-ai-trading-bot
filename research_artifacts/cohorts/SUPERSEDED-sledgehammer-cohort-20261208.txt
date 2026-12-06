@@ -1,0 +1,1 @@
+SUPERSEDED by sledgehammer-cohort-20261208-r2.json (sha256 dcf044a1e9ab2e95426e268c16c0cd836fd2e504e893c6dd44e8d18a0132124c) before any data existed: r1 calibration end equalled the prospective start, so the calibration export was impossible.

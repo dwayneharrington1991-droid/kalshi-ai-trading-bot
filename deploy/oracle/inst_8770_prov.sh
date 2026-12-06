@@ -9,6 +9,15 @@
 #   81635c5 = recorder provenance only (fallback if a078c34 fails CI); mom identity mom:1a1a20a5...
 # A failed candidate is skipped; a pending one is waited for (it must not lose to the fallback by timing).
 CANDIDATES="a078c342fa3fc64e7f615646c2b241ee5f12e46b 81635c5bd5eabba2fad78ec3883a38c4bcc819ca"
+# Each push cancels the previous commit's queued Deploy run, so a later branch tip whose staged 8770 files are
+# byte-identical to a078c34 (same code, same MASTER identities) is preferred: it is the commit that gets a full run.
+REF=a078c342fa3fc64e7f615646c2b241ee5f12e46b
+STAGED="deploy/oracle/upgrade_smart_scalp_horizons.sh research_artifacts/scalp2/logistic_target_hit.json research_artifacts/hznp/xex_tox_model.json research_artifacts/hznp/xex_chart2_model.json research_artifacts/hznp/target_table_v1.json research_artifacts/master/master_v0.json research_artifacts/bidshadow2/bidshadow2-study-20261212.json"
+for f in smart_scalp_service.py smart_scalp_page.html research_scalp.py scalp_alert_preview.py scalp_notify.py scalp_account.py scalp_live.py scalp_horizons.py scalp_opportunity.py scalp_chart2.py scalp_master.py scalp_bidshadow.py scalp_bidshadow_v2.py scalp_bidshadow_study.py scalp_relay.py sledgehammer_panel.py telegram_policy.py scalp_targets.py; do STAGED="$STAGED scripts/$f"; done
+TIP=$(cd ~/kalshi-ai-trading-bot && git fetch -q --no-tags origin '+refs/heads/fix/opening-selection-learning:refs/remotes/origin/fix/opening-selection-learning'       && git rev-parse refs/remotes/origin/fix/opening-selection-learning)
+if [ -n "$TIP" ] && [ "$TIP" != "$REF" ] && (cd ~/kalshi-ai-trading-bot && git merge-base --is-ancestor $REF $TIP && git diff --quiet $REF $TIP -- $STAGED); then
+  CANDIDATES="$TIP $CANDIDATES"; echo "branch tip ${TIP:0:7} stages files identical to a078c34: preferred"
+fi
 S=""
 DEADLINE=$(date -u -d "2026-12-07T23:00:00Z" +%s)
 say(){ python3 - "$1" <<'PY'
@@ -55,7 +64,7 @@ while [ $(date +%s) -lt $DEADLINE ]; do
   echo "EXIT $rc attempt $attempt"
   if [ $rc -eq 0 ]; then
     nohup bash /home/opc/dual-ai-alerts/ops/verify_8770.sh > /home/opc/dual-ai-alerts/ops/verify_8770.log 2>&1 < /dev/null &
-    say "INSTALL_OK ${S:0:7} (MASTER recorder provenance$([ ${S:0:7} = a078c34 ] && echo ' + BIDSHADOW-2 shadow hook, starts 12-12'); BUY delivery still paused). Owner action: none"; exit 0
+    say "INSTALL_OK ${S:0:7} (MASTER recorder provenance$([ $S != 81635c5bd5eabba2fad78ec3883a38c4bcc819ca ] && echo ' + BIDSHADOW-2 shadow hook, starts 12-12'); BUY delivery still paused). Owner action: none"; exit 0
   fi
   grep -q ROLLED_BACK /tmp/upgrade_8770.out && { say "ROLLED BACK automatically; previous build running. Owner action: none (agents will investigate)"; exit 5; }
   [ $attempt -ge 3 ] && { say "NOT installed after 3 attempts (exit $rc); previous build running. Owner action: none"; exit 6; }

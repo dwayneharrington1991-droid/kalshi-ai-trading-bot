@@ -2,17 +2,9 @@
 
 This branch integrates Claude's `46150a5` and reviews Copilot's `08a0324`. The latter is a documentation checkpoint. The collector, quote snapshot, and raw-trade exporter landed on Claude's branch. Previous Codex SHA `6696435` passed exact-SHA hosted CI. No access to Oracle, private fresh data or protected outcomes was used for this review.
 
-## One proposed adoption
+## Authoritative r3 adopted
 
-r1 could not freeze. r2 fixes the schedule but its three executable-bid/exit protocol fingerprints still fail on the integrated source. The older Codex four-hour proposal is withdrawn in favor of r2's six-hour schedule. r3 preserves r2's windows and protected inventory, records r2's original checksum, and pins the current fingerprints plus recursive local source hashes, the target-table artifact and the explicit 20¢/65¢/70¢ entry policy. Git retains all three originals/proposals. Claude independently confirmed the mismatches originated in a Windows CRLF checkout. The proposal uses Claude's LF-canonical verifier and adds target-table byte verification and explicit policy checks. Run it on the exact adopted source before export, freeze and evaluation:
-
-```bash
-plan=research_artifacts/cohorts/sledgehammer-cohort-20261208-r3.json
-read -r plan_sha _ < "$plan.sha256"
-python scripts/registry_fingerprints.py verify --registry "$plan" --registry-sha256 "$plan_sha"
-```
-
-Claude should adopt exactly one manifest before fit data exist. This PR does not declare an operational study change. MASTER v1 has a candidate freeze fingerprint in the audit manifest and still needs a separate `master_v1` input/head/version declaration and independently verified labels. No automatically added heads or model promotion.
+Claude's `ad9d226` authoritative registry replaces the draft r3 proposal from an earlier checkpoint. Its six-hour schedule and bytes are preserved. Use the exact registered checkout rather than the later research changes here. The detached verification matched 29 source files. See [the unattended handoff](SLEDGEHAMMER1_UNATTENDED_RESEARCH.md) for the exact checksum, operator schedule and separate MASTER registration requirements.
 
 ## Collector, snapshots and transport
 

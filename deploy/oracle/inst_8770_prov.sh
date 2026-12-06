@@ -65,7 +65,20 @@ while [ $(date +%s) -lt $DEADLINE ]; do
   echo "EXIT $rc attempt $attempt"
   if [ $rc -eq 0 ]; then
     nohup bash /home/opc/dual-ai-alerts/ops/verify_8770.sh > /home/opc/dual-ai-alerts/ops/verify_8770.log 2>&1 < /dev/null &
-    say "INSTALL_OK ${S:0:7} (MASTER recorder provenance$([ $S != 81635c5bd5eabba2fad78ec3883a38c4bcc819ca ] && echo ' + BIDSHADOW-2 shadow hook, starts 12-12'); BUY delivery still paused). Owner action: none"; exit 0
+    sleep 120   # let the recorder write a fresh 30 s row, then report the identities actually running
+    seen=$(python3 - <<'PY' 2>/dev/null || echo "identity check unavailable"
+import json, urllib.request
+s = json.load(urllib.request.urlopen("http://127.0.0.1:8770/scalp/api/status", timeout=15))
+b = (s.get("bid_shadow2") or {}).get("status", "absent")
+with open("/home/opc/dual-ai-alerts/scalp/master_shadow.jsonl", "rb") as f:
+    f.seek(0, 2); f.seek(max(0, f.tell() - 65536))
+    row = json.loads(f.read().splitlines()[-1])
+v = row.get("versions") or {}
+print(f"observed: BIDSHADOW-2 {b}; MASTER D {str(v.get('mom'))[:12]}..., flow {str(v.get('flow'))[:13]}...")
+PY
+)
+    echo "$seen"
+    say "INSTALL_OK ${S:0:7} (MASTER recorder provenance$([ $S != 81635c5bd5eabba2fad78ec3883a38c4bcc819ca ] && echo ' + BIDSHADOW-2 shadow hook, starts 12-12'); BUY delivery still paused). $seen. Owner action: none"; exit 0
   fi
   grep -q ROLLED_BACK /tmp/upgrade_8770.out && { say "ROLLED BACK automatically; previous build running. Owner action: none (agents will investigate)"; exit 5; }
   [ $attempt -ge 3 ] && { say "NOT installed after 3 attempts (exit $rc); previous build running. Owner action: none"; exit 6; }

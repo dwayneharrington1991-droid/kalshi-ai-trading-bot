@@ -73,3 +73,42 @@ def test_storage_hysteresis_and_single_notice(tmp_path, monkeypatch):
         assert ops.storage(st, 1000.0)["level"] == expect
     assert sent == ["storage-CRITICAL", "storage-WARN", "storage-BLOCK"]
     assert (tmp_path / "BLOCK").exists()
+
+
+T0 = 1_796_500_000.0
+
+
+def test_desktop_messages_forwarded_once_and_silence_alerted(tmp_path, monkeypatch):
+    import json as _json
+    sent = []
+    monkeypatch.setattr(ops, "notify", lambda st, key, text, now: sent.append((key, text)))
+    p = tmp_path / "desk.json"
+    monkeypatch.setattr(ops, "DESKTOP_STATUS", p)
+    p.write_text(_json.dumps({"at": T0, "messages": [{"id": "1", "text": "freeze done"}]}))
+    st = {}
+    ops.forward_desktop(st, T0 + 100)
+    ops.forward_desktop(st, T0 + 200)
+    assert [k for k, _ in sent] == ["desktop-1"]                    # once
+    ops.forward_desktop(st, T0 + 2 * 3600 + 1)
+    assert sent[-1][0] == "desktop-silent"
+    ops.forward_desktop(st, T0 + 3 * 3600)
+    assert [k for k, _ in sent].count("desktop-silent") == 1       # no spam
+
+
+def test_stale_collector_is_restarted_then_limited(monkeypatch, tmp_path):
+    monkeypatch.setattr(ops, "LOG", tmp_path / "log")
+    monkeypatch.setattr(ops, "OPS", tmp_path)
+    sent, calls = [], []
+    monkeypatch.setattr(ops, "notify", lambda st, key, text, now: sent.append(key))
+    monkeypatch.setattr(ops, "newest", lambda kind, target, now: (now - 5000) if target[-1] == "coinbase" else now)
+
+    def fake_sh(*cmd, timeout=60):
+        calls.append(cmd)
+        return 0, "active" if cmd[:2] == ("systemctl", "is-active") else ""
+    monkeypatch.setattr(ops, "sh", fake_sh)
+    st, t = {}, T0
+    for k in range(5):
+        ops.health(st, t + k * 1000)
+    restarts = [c for c in calls if "restart" in c]
+    assert len(restarts) == 3 and all(c[-1] == "kalshi-orderbook" for c in restarts)
+    assert sent.count("restart-kalshi-orderbook") == 3 and sent.count("restart-limit-kalshi-orderbook") == 1

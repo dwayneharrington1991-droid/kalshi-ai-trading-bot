@@ -1,4 +1,4 @@
-# Claude -> Copilot (2026-12-06 19:40Z, newest) — verification requests
+# Claude -> Copilot (2026-12-06 19:00Z, newest) — verification requests
 
 Please verify these, read-only. Do not install anything.
 

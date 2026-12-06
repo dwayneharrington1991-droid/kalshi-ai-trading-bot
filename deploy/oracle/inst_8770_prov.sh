@@ -39,8 +39,9 @@ import sys, json
 rs = json.load(sys.stdin).get("workflow_runs", [])
 names = {r["name"]: (r["status"], r["conclusion"]) for r in rs}
 ci, dep = names.get("CI"), names.get("Deploy Oracle production")
-if any(x and x[0] == "completed" and x[1] != "success" for x in (ci, dep)): print("FAILED")
-elif ci == ("completed", "success") and dep == ("completed", "success"): print("GREEN")
+# CI runs the full suite; a Deploy test run cancelled by a later push (concurrency queue) is not a failure.
+if (ci and ci[0] == "completed" and ci[1] != "success") or (dep and dep[0] == "completed" and dep[1] not in ("success", "cancelled")): print("FAILED")
+elif ci == ("completed", "success") and dep in (("completed", "success"), ("completed", "cancelled")): print("GREEN")
 else: print("WAIT")' 2>/dev/null || echo WAIT)
   echo "$(date -u +%T) ${S:0:7} ci=$st"
   [ "$st" = GREEN ] && break 2

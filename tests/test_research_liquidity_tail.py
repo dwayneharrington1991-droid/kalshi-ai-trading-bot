@@ -23,3 +23,17 @@ def test_tail_counts_unknown_and_large_loss_without_calling_missed_entries_wins(
     report = statistics(rows)
     assert report["verified_wins"] == report["verified_losses_10c_or_more"] == report["unknown_paths"] == 1
     assert report["conservative_mean_net"] < 0
+
+
+def test_reversal_confirmation_tracks_the_same_direction_and_past_only():
+    from research_liquidity_tail import confirms_reversal
+
+    rows = [
+        {"t": 80, "quote_age": 0, "ub": .40, "ua": .42, "ubs": 9, "uas": 2},
+        {"t": 90, "quote_age": 0, "ub": .38, "ua": .42, "ubs": 5, "uas": 5},
+        {"t": 100, "quote_age": 0, "ub": .35, "ua": .41, "ubs": 2, "uas": 9},
+    ]
+    assert confirms_reversal(rows, [80, 90, 100], "UP", 2)
+    assert not confirms_reversal(rows, [80, 90, 100], "DOWN", 2)
+    rows[0]["quote_age"] = 7
+    assert not confirms_reversal(rows, [80, 90, 100], "UP", 2)

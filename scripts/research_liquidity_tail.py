@@ -28,36 +28,59 @@ def confirms(rows, times, side, index):
             and ask - bid >= prior_ask - prior_bid + .02 - 1e-9)
 
 
+def confirms_reversal(rows, times, side, index):
+    """Check a sustained bid decline paired with two-sided imbalance reversal."""
+    t = times[index]
+    book = [asof_quote(rows, times, side, cutoff) for cutoff in (t - 20, t - 10, t)]
+    if any(quote is None for quote in book):
+        return False
+    earlier, middle, final = book
+    return earlier[2] >= .20 and final[2] <= -.20 and earlier[0] > middle[0] > final[0]
+
+
 def statistics(records):
     observed = [r["net"] for r in records if r["net"] is not None]
     negatives = [net for net in observed if net < 0]
+    balance = peak = drawdown = 0.
+    for record in records:
+        balance += record["lower"]
+        peak = max(balance, peak)
+        drawdown = max(drawdown, peak - balance)
     return {"matched_opportunities": len(records), "verified_economic_rows": len(observed),
             "unknown_paths": len(records) - len(observed), "verified_wins": sum(value > 0 for value in observed),
             "verified_losses": len(negatives), "verified_losses_10c_or_more": sum(value <= -.10 for value in negatives),
             "mean_verified_loss": sum(negatives) / len(negatives) if negatives else None,
             "conservative_mean_net": sum(r["lower"] for r in records) / len(records) if records else None,
+            "max_conservative_realized_drawdown": drawdown if records else None,
             "entry_statuses": dict(Counter(r["entry"] for r in records))}
 
 
 def compare(tape, delay):
-    control, candidate = [], []
-    paired = defaultdict(lambda: [0., 0])
+    policies = {"control": None, "liquidity_confirmation": confirms, "reversal_confirmation": confirms_reversal}
+    results = {key: [] for key in policies}
+    paired = {key: defaultdict(lambda: [0., 0]) for key in policies if key != "control"}
     for market in tape:
         for sample, rows, times, fm, entry in opportunities(market, delay):
             if sample["band"] == "66-70":
                 continue
-            a = replay(sample, rows, times, fm, entry, 120, 3, delay, "target_with_deterioration")
-            b = replay(sample, rows, times, fm, entry, 120, 3, delay, "target_with_deterioration",
-                       confirm_deterioration=lambda i: confirms(rows, times, sample["side"], i))
-            if a is None or b is None:
+            found = {}
+            for name, predicate in policies.items():
+                confirm = None if predicate is None else (
+                    lambda i, fn=predicate: fn(rows, times, sample["side"], i)
+                )
+                found[name] = replay(sample, rows, times, fm, entry, 120, 3, delay, "target_with_deterioration",
+                                     confirm_deterioration=confirm)
+            if any(record is None for record in found.values()):
                 continue
-            control.append(a)
-            candidate.append(b)
-            per_market = paired[sample["ticker"]]
-            per_market[0] += b["lower"] - a["lower"]
-            per_market[1] += 1
-    return {"markets": len(paired), "control": statistics(control), "liquidity_confirmation": statistics(candidate),
-            "paired_conservative_net_delta95": cluster_ci(paired)}
+            for name, record in found.items():
+                results[name].append(record)
+                if name != "control":
+                    cluster = paired[name][sample["ticker"]]
+                    cluster[0] += record["lower"] - found["control"]["lower"]
+                    cluster[1] += 1
+    return {"markets": len(paired["liquidity_confirmation"]),
+            **{name: statistics(records) for name, records in results.items()},
+            "paired_conservative_net_delta95": {name: cluster_ci(series) for name, series in paired.items()}}
 
 
 def main():

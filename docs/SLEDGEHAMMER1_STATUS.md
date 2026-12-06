@@ -21,7 +21,43 @@ Production baseline at start (2026-12-02 05:20Z): Smart Scalp 8770 `8a40887`, or
 | K Last-minute flip | SHADOW flip monitor on 8770 (`23a9267`): final 120 s trailing contract ask/size + Kalshi-implied flip probability (labelled market price). RESEARCH + prospective study FLIP1 (FLIP-G, proxy BRTI) running since 2026-11-30 | 2026-12-02: 174/300 markets; FLIP-G beats constant-rate Brier at all checkpoints but **Kalshi's own trailing-side price is better calibrated at every checkpoint** (significantly at 90 s and 15 s; FLIP1-K, `scripts/research_flip_kalshi_compare.py`); pre-declared economics: few signals, no edge. FLIP WARNING stays shadow. FLIP-K2 (Kalshi trailing mid + FLIP-G + 30 s Coinbase/Kraken flow, train first 60% of 162 FLIP1 markets): validation Brier 0.0606 vs Kalshi mid 0.0601 (CI of difference spans 0) - order flow adds nothing yet; Kalshi price stays the reference. Re-test when FLIP1 completes. |
 | Master decision layer | SHADOW RECORDER INSTALLED 2026-12-02 19:37Z (8770 `cfbf1e5`, CI green; includes Copilot stale-quote fix `a5baf2b`): 30 s rows with tox/chart2/mom/flow scores, Kalshi bid/ask/mid only when fresh, agreement/disagreement -> `scalp/master_shadow.jsonl`. `research_master.py` now includes Copilot's calibrated selective stack (train/calibration/test with purge, Platt, disagreement gate, leave-one-engine-out) | Run ablation after >= 2 days of rows (~2026-12-04 20:00Z); Kalshi price remains the baseline. |
 
-## 2026-12-06 02:50Z — CODEX TAKEOVER #2: integrations, fresh cohort registered, executed-flow exporter, collector CPU (RESUME HERE — newest)
+## 2026-12-06 04:00Z — UNATTENDED OPERATION (owner away to Dec 11), authoritative registry r3 (RESUME HERE — newest)
+
+**Authoritative registry r3** `research_artifacts/cohorts/sledgehammer-cohort-20261208-r3.json`, sha256
+`63e32d7379bb0cf06b84f7f4bbba5b7c114e656d98995b073211ee7668ef47eb`, code_commit `38ae6750`. Windows = r2 (fit 12-08
+00:00-12-09 04:00Z, calibration -12-10 04:00Z, export/freeze gap -10:00Z, prospective -12-11 14:00Z). Reconciliation
+with Codex PR #13 (merged): r1/r2 protocol hashes were computed on CRLF Windows checkouts; the canonical LF hashes equal
+Codex's amendment values exactly (code never drifted). Codex's 4 h gap was not adopted; the 6 h gap is kept (Oracle
+timing below). r3 also pins `telegram_policy` and a 29-file transitive import closure (`scripts/registry_fingerprints.py
+verify`); all research runs from a checkout of code_commit. Python sources now `eol=lf` (`.gitattributes`).
+Originals r1, r2 and the Codex amendment are kept unchanged and marked superseded (`AUTHORITATIVE.txt`).
+
+**Installed unattended workflows**
+- Oracle `kalshi-sledgehammer-ops.timer` -> `~/dual-ai-alerts/ops/sledgehammer_ops.py tick` (8x/hour, outside opening
+  windows): storage levels 20/15/10/5 GB with one Telegram notice per change (1 GB hysteresis, 12 h reminder at
+  CRITICAL+), BLOCK flag at 10 GB, only `/tmp/sledgehammer-*` scratch auto-removed; freshness of 12 sources with
+  bounded self-healing restarts (3 per unit per 6 h, >= 15 min apart, then alert); CPU throttling, lock bursts, low
+  memory; desktop status forwarding + desktop-silent alert; health report 01:00 and 13:00 UTC. Telegram = kind
+  WATCHDOG through the 8770 outbox (WATCHDOG added to telegram.json kinds; backup `telegram.json.bak-20261206T033716Z`;
+  PRED_BUY still absent). Log `ops/ops_events.log`, state `ops/ops_state.json`.
+- Oracle `kalshi-sledgehammer-exports.timer` -> `sledgehammer_ops.py exports` (every 15 min at :11/:26/:41/:56):
+  exports each r3 phase once after it ends (fit from 12-09 04:10Z, calibration 12-10 04:10Z-10:00Z, prospective from
+  12-11 14:10Z) to `~/dual-ai-alerts/research_exports/r3/<phase>/` with a phase manifest + DONE digest. Nice=10 (nice 19
+  starved the snapshot to <1% CPU).
+- Desktop Task Scheduler `SledgehammerDesktop` (every 15 min, pythonw, user logged on) ->
+  `repo/scripts/sledgehammer_desktop.py tick`: pull + verify phases into `C:\Users\dj_he\kalshi-bot-dev\research_r3\`,
+  freezes in the gap (bid intervals + joint bid at 3/5/10/15 s; Engine C examples + comparison), evaluations after
+  the prospective phase, `results/summary.json`; status pushed to Oracle every run.
+
+**Verified:** ops tick 0.4 s, all 12 sources fresh, CRITICAL storage notice and a health report delivered by
+Telegram (SENT); registry fetch + fingerprint verification on Oracle; desktop task ran (result 0) and its status
+reached Oracle. Dress rehearsal (separate rehearsal-only registry on unprotected 2026-11-27 data, results discarded)
+in progress - see below.
+
+**Storage:** see `docs/SLEDGEHAMMER1_STORAGE_PLAN.md` (owner approval needed; nothing deleted). 13.6-14.7 GB free,
+journal ~2 GB/day, 10 GB installer gate in ~2 days.
+
+## 2026-12-06 02:50Z — CODEX TAKEOVER #2: integrations, fresh cohort registered, executed-flow exporter, collector CPU
 
 Claude temporarily owns Codex's research/training assignment again (Codex out of credits). Codex resumes from this
 section plus `SLEDGEHAMMER1_CODEX_HANDOFF.md` "Takeover #2".

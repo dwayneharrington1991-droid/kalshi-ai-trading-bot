@@ -308,6 +308,9 @@ def tick():
     free, mem = resources()
     status = {"at": time.time(), "disk_free_gb": free, "mem_free_gb": mem, "ai_status": st["ai_status"],
               "errors": st["errors"][:5], "messages": st.get("messages", [])[-10:]}
+    if os.environ.get("SLEDGEHAMMER_NO_PUSH"):           # dress rehearsal: never reaches the owner's Telegram
+        save_state(st)
+        return
     try:
         r = ssh("mkdir -p ~/dual-ai-alerts/ops && cat > ~/dual-ai-alerts/ops/desktop_status.json.tmp && "
                 "mv ~/dual-ai-alerts/ops/desktop_status.json.tmp ~/dual-ai-alerts/ops/desktop_status.json",

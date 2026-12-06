@@ -430,7 +430,7 @@ def run_export(plan, phase, st, now):
         shutil.rmtree(out)                      # only an incomplete previous attempt (no DONE marker) reaches here
     out.mkdir(parents=True, mode=0o700)
     d = code_dir(plan)
-    py = ["nice", "-n", "19", "ionice", "-c3", str(VENV_PY)]
+    py = [str(VENV_PY)]                         # priority comes from the unit (Nice=10, best-effort I/O 7)
     reg = ["--registry", str(EXPORTS / "registry.json"), "--registry-sha256", REGISTRY_SHA, "--phase", phase]
     steps = {}
     code, msg = sh(*py, str(d / "scripts" / "snapshot_registered_quotes.py"), "--journal", str(JOURNAL), *reg,

@@ -319,9 +319,12 @@ def run_job(st, code, name, argv, out, deadline=None):
     memory_floor = next((gb for prefix, gb in JOB_MEM_GB if name.startswith(prefix)), MIN_MEM_GB)
     if free < MIN_FREE_GB or mem is None or mem < memory_floor:
         rec.update(status="WAITING_RESOURCES", at=now_iso(), free_gb=free, mem_gb=mem)
-        if not rec.get("warned"):
-            rec["warned"] = True
-            message(st, f"⚠️ Desktop resources low for {name} (disk {free} GB, memory {mem} GB free); waiting.")
+        waiting = sorted(k for k, v in st["jobs"].items() if v.get("status") == "WAITING_RESOURCES")
+        if not rec.get("warned") and time.time() - st.get("resource_warned_at", 0) > 6 * 3600:
+            st["resource_warned_at"] = time.time()          # one owner notice per 6 h, not one per job
+            message(st, f"⚠️ Desktop resources low (disk {free} GB, memory {mem} GB available); "
+                        f"waiting: {', '.join(waiting)[:300]}. Jobs resume automatically when resources free up.")
+        rec["warned"] = True
         return
     out.parent.mkdir(parents=True, exist_ok=True)
     started = time.time()

@@ -149,3 +149,13 @@ def test_memory_floors_match_measured_job_needs():
     assert floor("freeze-bid-d3") == floor("eval-joint-d5") == 0.6
     assert floor("enginec-compare-kraken") == 4.0
     assert floor("enginec-examples-coinbase-fit") == dp.MIN_MEM_GB
+
+
+def test_low_resource_warnings_are_one_notice_not_one_per_job(monkeypatch, tmp_path):
+    monkeypatch.setattr(dp, "DATA", tmp_path)
+    monkeypatch.setattr(dp, "resources", lambda: (50.0, 1.0))
+    st = {"jobs": {}, "messages": []}
+    for name in ("enginec-examples-coinbase-fit", "enginec-examples-kraken-fit", "enginec-examples-kraken-calibration"):
+        dp.run_job(st, tmp_path, name, ["x.py"], tmp_path / f"{name}.npz")
+    assert [j["status"] for j in st["jobs"].values()] == ["WAITING_RESOURCES"] * 3
+    assert len(st["messages"]) == 1

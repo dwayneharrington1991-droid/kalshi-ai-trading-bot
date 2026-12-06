@@ -1,5 +1,6 @@
 """Exact-output parity for the 2026-12-06 8768 CPU repairs (profile-driven memoization)."""
 import json
+from concurrent.futures import ThreadPoolExecutor
 import random
 import re
 import sqlite3
@@ -30,6 +31,12 @@ def test_asset_patterns_match_legacy_on_fuzzed_text():
         samples.append("".join(rng.choice(words) + rng.choice(["", " ", "-", "_", "/"]) for _ in range(rng.randint(1, 6))))
     for text in samples:
         assert multi_asset._asset_from_text(text) == _legacy_asset_from_text(text), text
+
+
+def _protect(db):
+    for action in ("update", "delete"):
+        db.execute(f"""CREATE TRIGGER btc_engine_opening_no_{action} BEFORE {action.upper()} ON btc_engine_opening
+                       BEGIN SELECT RAISE(ABORT,'immutable fixture'); END""")
 
 
 def _journal(tmp_path):
@@ -66,6 +73,7 @@ def _journal(tmp_path):
             db.execute("INSERT INTO btc_engine_opening VALUES (?,?,?,?,?,?,?,?)",
                        ("PUBLIC MARKET DATA", ticker, (opened + timedelta(seconds=1)).isoformat(), opened.isoformat(),
                         closes.isoformat(), up, "RECORDED", raw))
+    _protect(db)
     db.commit()
     return db, base
 
@@ -97,3 +105,80 @@ def test_dataset_coverage_memo_matches_full_recomputation_across_asof(tmp_path, 
         assert new["recent_official_eligibility"] == recent
         assert new["official_settled_contracts"] == sum(counts.values())
     assert eligible > 0 and len(counts) >= 4 and opening_models._ASSESS_MEMO
+
+
+
+def test_memo_keys_cannot_cross_databases_or_stale_replaced_journals(tmp_path, monkeypatch):
+    import os
+
+    monkeypatch.setattr(opening_models, "_ASSESS_MEMO", {})
+    a_dir, b_dir = tmp_path / "a", tmp_path / "b"
+    a_dir.mkdir()
+    b_dir.mkdir()
+    a, base = _journal(a_dir)
+    b, _ = _journal(b_dir)
+    # Same lightweight key, different persisted payload identity.
+    b.execute("DROP TRIGGER btc_engine_opening_no_update")
+    b.execute("DROP TRIGGER btc_engine_opening_no_delete")
+    b.execute("UPDATE btc_engine_opening SET payload='invalid' WHERE ticker='KXBTC15M-T000'")
+    _protect(b)
+    b.commit()
+    asof = base + timedelta(days=2)
+    first = opening_models.dataset_coverage(a, asof)
+    second = opening_models.dataset_coverage(b, asof)
+    assert first["exclusion_reasons"] != second["exclusion_reasons"]
+    assert opening_models.dataset_coverage(a, asof) == first
+    a.close()
+    b.close()
+    os.replace(b_dir / "j.sqlite3", a_dir / "j.sqlite3")
+    with sqlite3.connect(a_dir / "j.sqlite3") as replacement:
+        assert opening_models.dataset_coverage(replacement, asof) == second
+
+
+def test_unprotected_journal_does_not_memoize_and_outcome_changes_are_observed(tmp_path, monkeypatch):
+    monkeypatch.setattr(opening_models, "_ASSESS_MEMO", {})
+    db, base = _journal(tmp_path)
+    asof = base + timedelta(days=2)
+    original = opening_models.dataset_coverage(db, asof)
+    db.execute("UPDATE forecast_outcomes SET outcome=7 WHERE ticker='KXBTC15M-T000'")
+    adjusted = opening_models.dataset_coverage(db, asof)
+    assert adjusted != original
+    count = len(opening_models._ASSESS_MEMO)
+    db.execute("DROP TRIGGER btc_engine_opening_no_update")
+    db.execute("UPDATE btc_engine_opening SET payload='invalid' WHERE ticker='KXBTC15M-T000'")
+    assert opening_models.dataset_coverage(db, asof) != adjusted
+    assert len(opening_models._ASSESS_MEMO) == count
+
+
+def test_concurrent_readers_preserve_exact_results_and_cache_bound(tmp_path, monkeypatch):
+    monkeypatch.setattr(opening_models, "_ASSESS_MEMO", {})
+    monkeypatch.setattr(opening_models, "_ASSESS_MEMO_MAX", 7)
+    db, base = _journal(tmp_path)
+    asof = base + timedelta(days=2)
+    expected = opening_models.dataset_coverage(db, asof)
+
+    def read(_):
+        with sqlite3.connect(tmp_path / "j.sqlite3") as conn:
+            return opening_models.dataset_coverage(conn, asof)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        assert all(same == expected for same in pool.map(read, range(8)))
+    assert len(opening_models._ASSESS_MEMO) == 7
+
+
+def test_learning_readiness_does_not_use_outcomes_after_asof(tmp_path):
+    from src.signals_display.monitor import Journal
+
+    journal = Journal(tmp_path / "journal.sqlite3")
+    base = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    close = base + timedelta(minutes=15)
+    settled = close + timedelta(minutes=1)
+    with journal.connect() as db:
+        db.execute("INSERT INTO btc_engine_opening VALUES (?,?,?,?,?,?,?,?)",
+                   ("PUBLIC MARKET DATA", "KXBTC15M-TEST", base.isoformat(), base.isoformat(),
+                    close.isoformat(), .9, "RECORDED", json.dumps([.9])))
+        db.execute("INSERT INTO forecast_outcomes(ticker,origin,observed_at,outcome) VALUES (?,?,?,?)",
+                   ("KXBTC15M-TEST", "official", settled.isoformat(), 1))
+    assert journal.learning_readiness(settled)["official_contracts"] == 1
+    earlier = journal.learning_readiness(close)
+    assert earlier["official_contracts"] == 0 and earlier["official_featured_contracts"] == 0

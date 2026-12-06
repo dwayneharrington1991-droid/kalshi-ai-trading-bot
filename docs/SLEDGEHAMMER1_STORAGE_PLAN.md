@@ -131,3 +131,9 @@ Runway: ~58 GB at ~2.0-2.5 GB/day (journal) -> WARN (20 GB) around Dec 21-25, fu
 8768 journal is small or self-pruning (collector DBs 14/7-day retention ~3.5 GB, deploy releases 0.5 GB, backups 0.6 GB,
 journald 0.1 GB). **The lasting fix is journal retention** (procedure above): needs an 8768 read-path review, an archive
 destination (the desktop has ~12.8 GB free), and owner authorization for the first run. Must be done before ~Dec 20.
+
+### Journal composition (cheap sampling, 2026-12-06 05:30Z; newest 2,000 rows per table, no scans)
+`predictions` 940k rows x ~31 KB = ~29 GB (the dominant consumer; ~2 GB/day); `feed_observations` 5.0M x 0.7 KB = 3.7 GB;
+`scalp_book_observations` 1.7 GB; `btc_engine_predictions` 1.4 GB; the rest < 0.5 GB each (remaining file size = indexes and
+overflow pages). Retention design input: archive-then-slim or archive-then-delete `predictions` payloads older than 60 days
+(r3/BIDSHADOW-2 windows and anything newer must be untouched), after an 8768 read-path review and owner authorization.

@@ -121,6 +121,16 @@ def notify(st, key, text, now):
         log("notify_failed", key=key, error=str(exc))
 
 
+def notify_once(st, key, text, now, every_s=12 * 3600):
+    """notify() at most once per key per `every_s` (conditions re-checked every tick must not flood Telegram)."""
+    sent = st.setdefault("notice_last", {})
+    if now - sent.get(key, 0) < every_s:
+        return False
+    sent[key] = now
+    notify(st, key, text, now)
+    return True
+
+
 def retry_dropped(st, now):
     pend = st.get("pending_notices", {})
     if not pend:
@@ -217,9 +227,10 @@ def storage(st, now):
         word = "RECOVERED" if RANK[level] < RANK[prev] else level
         proj = (f" · ~{info['days_to_10gb_gate']} d to the 10 GB install gate, ~{info['days_to_full']} d to full"
                 if info["days_to_full"] is not None else " · growth rate still being measured")
-        action = {"OK": "none", "WARN": "none yet", "CRITICAL": "approve the storage plan (retired 44 GB DB)",
-                  "BLOCK": "approve the storage plan now; installs and nonessential jobs are paused",
-                  "EMERGENCY": "URGENT: approve the storage plan now; services may stop when the disk fills"}[level]
+        action = {"OK": "none", "WARN": "none yet - agents prepare the journal-retention run",
+                  "CRITICAL": "authorize the 8768 journal-retention run (docs/SLEDGEHAMMER1_STORAGE_PLAN.md)",
+                  "BLOCK": "authorize journal retention now; installs and nonessential jobs are paused",
+                  "EMERGENCY": "URGENT: authorize journal retention now; services may stop when the disk fills"}[level]
         notify(st, f"storage-{level}",
                f"⚠️ SLEDGEHAMMER STORAGE {word}\nOracle free {info['free_gb']:.1f} GB{proj}\nOwner action: {action}", now)
         st["storage_alert_at"] = now
@@ -512,14 +523,17 @@ def exports(st, now, storage_info):
                 done.add(phase)
         except (OSError, KeyError, ValueError, TypeError) as exc:
             blocked.add(phase)
-            notify(st, f"export-invalid-{phase}", f"🚨 {phase} export marker invalid: {exc}. Files preserved.", now)
+            notify_once(st, f"export-invalid-{phase}", f"🚨 SLEDGEHAMMER EXPORT INVALID\n{phase} completion marker failed"
+                                                        f" verification: {str(exc)[:200]}\nFiles preserved"
+                                                        f"\nOwner action: none yet - agents will investigate", now)
     st["exports_done"] = sorted(done)
     for phase in ("fit", "calibration", "prospective"):
         if phase in blocked or phase in done:
             continue
         if now >= epoch(plan["windows"][phase][0]) + MAX_EXPORT_SOURCE_AGE_S:
-            notify(st, f"export-retention-{phase}",
-                   f"🚨 {phase} export missed the complete source-retention window. No substitute data exported.", now)
+            notify_once(st, f"export-retention-{phase}",
+                        f"🚨 SLEDGEHAMMER EXPORT MISSED\n{phase} export missed the complete source-retention window"
+                        f"\nNo substitute data exported\nOwner action: none", now, every_s=7 * 86400)
             continue
         if not phase_due(plan, phase, now, done):
             continue
@@ -527,8 +541,8 @@ def exports(st, now, storage_info):
         if tries >= 3:
             continue
         if storage_info["free_gb"] < EXPORT_MIN_FREE_GB:
-            notify(st, f"export-disk-{phase}", f"🚨 SLEDGEHAMMER EXPORT BLOCKED\n{phase} export needs >= {EXPORT_MIN_FREE_GB} GB free"
-                                                f" (now {storage_info['free_gb']:.1f})\nOwner action: approve the storage plan", now)
+            notify_once(st, f"export-disk-{phase}", f"🚨 SLEDGEHAMMER EXPORT BLOCKED\n{phase} export needs >= {EXPORT_MIN_FREE_GB} GB free"
+                                                f" (now {storage_info['free_gb']:.1f})\nOwner action: authorize journal retention", now, every_s=6 * 3600)
             continue
         st["export_tries"][phase] = tries + 1
         log("export_start", phase=phase, attempt=tries + 1)

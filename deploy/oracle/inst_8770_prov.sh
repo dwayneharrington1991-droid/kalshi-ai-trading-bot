@@ -3,9 +3,12 @@
 # sealed window ends, before the r3 fit window). Same guards as inst_8770.sh: exact-SHA hosted CI (CI + Deploy), branch
 # ancestry, minute 3-7 of a market, no open position (waits and retries), installer soak + automatic rollback.
 # Every outcome is reported once via the ops Telegram path. Gives up at 2026-12-07T23:00Z.
-# Either SHA installs byte-identical 8770 files (only scalp_master.py differs from the running e5e429f); use the first
-# whose CI AND Deploy runs both succeeded (a later push can cancel an older queued Deploy run).
-CANDIDATES="c2eeae9e6400d7327182d0069fd1cf9b6259da76 81635c5bd5eabba2fad78ec3883a38c4bcc819ca"
+# Candidates in preference order; the first whose CI AND Deploy runs both succeeded installs:
+#   a078c34 = recorder provenance + guarded BIDSHADOW-2 hook (registered Dec 12-14 study; inert until then).
+#             Its MASTER "mom" identity is mom:847121ae... (the hash covers smart_scalp_service.py).
+#   81635c5 = recorder provenance only (fallback if a078c34 fails CI); mom identity mom:1a1a20a5...
+# A failed candidate is skipped; a pending one is waited for (it must not lose to the fallback by timing).
+CANDIDATES="a078c342fa3fc64e7f615646c2b241ee5f12e46b 81635c5bd5eabba2fad78ec3883a38c4bcc819ca"
 S=""
 DEADLINE=$(date -u -d "2026-12-07T23:00:00Z" +%s)
 say(){ python3 - "$1" <<'PY'
@@ -19,7 +22,9 @@ PY
 }
 st=WAIT
 for c in $(seq 1 40); do
+ prev=""
  for S in $CANDIDATES; do
+  [ "$prev" = WAIT ] && break
   st=$(curl -fsS --max-time 20 "https://api.github.com/repos/dwayneharrington1991-droid/kalshi-ai-trading-bot/actions/runs?head_sha=$S&per_page=10" | python3 -c '
 import sys, json
 rs = json.load(sys.stdin).get("workflow_runs", [])
@@ -30,6 +35,7 @@ elif ci == ("completed", "success") and dep == ("completed", "success"): print("
 else: print("WAIT")' 2>/dev/null || echo WAIT)
   echo "$(date -u +%T) ${S:0:7} ci=$st"
   [ "$st" = GREEN ] && break 2
+  prev=$st
  done
  sleep 150
 done
@@ -49,7 +55,7 @@ while [ $(date +%s) -lt $DEADLINE ]; do
   echo "EXIT $rc attempt $attempt"
   if [ $rc -eq 0 ]; then
     nohup bash /home/opc/dual-ai-alerts/ops/verify_8770.sh > /home/opc/dual-ai-alerts/ops/verify_8770.log 2>&1 < /dev/null &
-    say "INSTALL_OK ${S:0:7} (MASTER recorder provenance; BUY delivery still paused). Owner action: none"; exit 0
+    say "INSTALL_OK ${S:0:7} (MASTER recorder provenance$([ ${S:0:7} = a078c34 ] && echo ' + BIDSHADOW-2 shadow hook, starts 12-12'); BUY delivery still paused). Owner action: none"; exit 0
   fi
   grep -q ROLLED_BACK /tmp/upgrade_8770.out && { say "ROLLED BACK automatically; previous build running. Owner action: none (agents will investigate)"; exit 5; }
   [ $attempt -ge 3 ] && { say "NOT installed after 3 attempts (exit $rc); previous build running. Owner action: none"; exit 6; }

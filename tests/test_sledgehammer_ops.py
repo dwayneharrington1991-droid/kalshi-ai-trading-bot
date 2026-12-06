@@ -1,3 +1,4 @@
+import pytest
 import sqlite3
 import sys
 from pathlib import Path
@@ -127,3 +128,50 @@ def test_disk_history_resets_after_authorized_cleanup(tmp_path, monkeypatch):
     info = ops.storage(st, T0)
     assert st["disk_samples"] == [[T0, 76e9]] and info["level"] == "OK"
     assert info["days_to_full"] is not None                  # projected from journal growth meanwhile
+
+
+def test_done_marker_needs_matching_phase_and_complete_files(tmp_path, monkeypatch):
+    import hashlib
+    import json
+
+    monkeypatch.setattr(ops, "EXPORTS", tmp_path)
+    phase = tmp_path / "fit"
+    phase.mkdir()
+    (phase / "quotes").mkdir()
+    files = {}
+    for path in (phase / "quotes" / "manifest.json", phase / "quotes" / "kalshi.jsonl.gz"):
+        path.write_bytes(b"x")
+        files[path.relative_to(phase).as_posix()] = {"bytes": 1}
+    plan = {**PLAN, "code_commit": "synthetic"}
+    marker = {"schema": "sledgehammer-phase-export.v1", "phase": "fit", "registry_sha256": ops.REGISTRY_SHA,
+              "code_commit": "synthetic", "since": PLAN["windows"]["fit"][0],
+              "until_exclusive": PLAN["windows"]["fit"][1], "files": files}
+    raw = json.dumps(marker).encode()
+    (phase / "phase_manifest.json").write_bytes(raw)
+    (phase / "DONE").write_text(hashlib.sha256(raw).hexdigest())
+    assert ops.completed_phase(plan, "fit")
+    (phase / "quotes" / "kalshi.jsonl.gz").write_bytes(b"truncated or replaced")
+    with pytest.raises(ValueError, match="missing or incomplete"):
+        ops.completed_phase(plan, "fit")
+    assert (phase / "DONE").exists()
+
+
+def test_export_refuses_to_backfill_after_earliest_source_retention_expires():
+    lo = ops.epoch(PLAN["windows"]["prospective"][0])
+    assert not ops.phase_due(PLAN, "prospective", lo + 7 * 86400, set())
+
+
+def test_invalid_marker_alert_is_rate_limited(tmp_path, monkeypatch):
+    sent = []
+    monkeypatch.setattr(ops, "notify", lambda st, key, text, now: sent.append(key))
+    monkeypatch.setattr(ops, "registry_plan", lambda: {**PLAN, "code_commit": "synthetic"})
+    monkeypatch.setattr(ops, "EXPORTS", tmp_path)
+    monkeypatch.setattr(ops, "LOG", tmp_path / "log")
+    (tmp_path / "fit").mkdir()
+    (tmp_path / "fit" / "DONE").write_text("bad")
+    (tmp_path / "fit" / "phase_manifest.json").write_text("{}")
+    st = {}
+    for k in range(4):                                   # four exports ticks, 15 min apart
+        ops.exports(st, T0 + 900 * k, {"free_gb": 50.0})
+    assert sent.count("export-invalid-fit") == 1
+    assert (tmp_path / "fit" / "DONE").read_text() == "bad"

@@ -24,6 +24,8 @@ HEADS = {
     "conditional_time_to_target_120": (0, 765, "time", 120),
 }
 MIN_MARKETS = 30
+LOCAL_QUOTE_CLOCK = "kalshi_journal_local_observation_v1"
+EXCHANGE_QUOTE_CLOCK = "exchange_event_and_receipt_v1"
 LABEL_KIND = {
     "opening_settlement": "official_settlement",
     "first6_btc": "timestamped_btc_reference_pair",
@@ -43,7 +45,11 @@ def protocol_sha256():
     return protocol_digest(Path(__file__).name, "research_sledgehammer_cohort.py", "research_scalp.py")
 
 
-def parse_rows(payload, plan, phase, head, versions, *, permit_prospective=False):
+def parse_rows(payload, plan, phase, head, versions, *, permit_prospective=False, quote_clock=EXCHANGE_QUOTE_CLOCK):
+    if quote_clock not in (LOCAL_QUOTE_CLOCK, EXCHANGE_QUOTE_CLOCK):
+        raise ValueError("unsupported quote clock")
+    if quote_clock == LOCAL_QUOTE_CLOCK and (HEADS[head][1] == 0 or payload.get("quote_clock") != quote_clock):
+        raise ValueError("local-observation evidence requires an explicitly labeled non-opening head")
     if phase not in ("fit", "calibration") and not (permit_prospective and phase == "prospective"):
         raise ValueError("MASTER development cannot access prospective labels")
     if (payload["schema"] != "master-v1-export.v1" or payload["phase"] != phase
@@ -73,10 +79,11 @@ def parse_rows(payload, plan, phase, head, versions, *, permit_prospective=False
         ask = num(row.get("ask"), .20, .65) if contract_head else num(row.get("ask"), .0001, .9999)
         bid = num(row.get("bid"), .0001, .9999)
         quote_at = row.get("quote_at")
+        proof = "quote_local_observed_at" if quote_clock == LOCAL_QUOTE_CLOCK else "quote_event_at"
         if (bid is None or ask is None or ask < bid
                 or (contract_head and (num(row.get("bid_size"), 1) is None or num(row.get("ask_size"), 1) is None))
                 or not _on_time(quote_at, decision, minimum == maximum == 0, 5)
-                or num(row.get("quote_event_at"), decision - 5, quote_at) is None):
+                or num(row.get(proof), decision - 5, quote_at) is None):
             counts["quote_unavailable"] += 1
             continue
         values = []
@@ -200,7 +207,7 @@ def main():
             raise ValueError("invalid master engine/version declaration")
         if not max(plan.frozen, plan.spans["calibration"][1]) <= utc_now() < plan.spans["prospective"][0]:
             raise ValueError("use mature development cohorts before the prospective opening")
-        data = [parse_rows(pinned_json(getattr(args, phase), getattr(args, phase + "_sha256")), plan, phase, args.head, versions)
+        data = [parse_rows(pinned_json(getattr(args, phase), getattr(args, phase + "_sha256")), plan, phase, args.head, versions, quote_clock=declaration.get("quote_clock", EXCHANGE_QUOTE_CLOCK))
                 for phase in ("fit", "calibration")]
         scores = benchmark(data[0][0], data[1][0], args.head, versions)
         print(json.dumps({"status": "CALIBRATION_DIAGNOSTIC_ONLY", "head": args.head,

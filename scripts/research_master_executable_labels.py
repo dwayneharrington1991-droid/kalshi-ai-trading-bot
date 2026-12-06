@@ -122,7 +122,8 @@ def join(features, labels, plan, phase, head, delay):
         if record is not None and row["ask"] != record["entry_limit"]:
             raise ValueError("decision ask does not match the replay")
         rows.append({**row, "label": record["labels"].get(head) if record is not None else None})
-    return {"schema": "master-v1-export.v1", **common, "head": head, "rows": rows}
+    return {"schema": "master-v1-export.v1", **common, "head": head, "rows": rows,
+            "quote_clock": features.get("quote_clock")}
 
 
 def main():

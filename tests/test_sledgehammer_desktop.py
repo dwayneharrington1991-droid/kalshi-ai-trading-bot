@@ -33,3 +33,112 @@ def test_low_resources_wait_without_running(tmp_path, monkeypatch):
     monkeypatch.setattr(dp, "resources", lambda: (1.0, 8.0))
     dp.run_job(st, tmp_path, "freeze-bid-d5", ["x.py"], tmp_path / "c.json")
     assert st["jobs"]["freeze-bid-d5"]["status"] == "WAITING_RESOURCES" and len(st["messages"]) == 1
+
+
+def test_unverified_success_is_not_done_and_old_artifact_is_preserved(tmp_path, monkeypatch):
+    st = _setup(tmp_path, monkeypatch, 0)
+    path = tmp_path / "a.json"
+    dp.run_job(st, tmp_path, "freeze-bid-d5", ["x.py", "--artifact", str(path)], path)
+    assert st["jobs"]["freeze-bid-d5"]["status"] == "FAILED"
+    path.write_text("orphan")
+    dp.run_job(st, tmp_path, "freeze-bid-d5", ["x.py", "--artifact", str(path)], path)
+    assert st["jobs"]["freeze-bid-d5"]["status"] == "FAILED_FINAL"
+    assert path.read_text() == "orphan"
+
+
+def test_desktop_ticks_end_to_end_on_only_synthetic_quotes(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    import gzip
+    import hashlib
+    import json
+
+    import research_bid_intervals as bid
+    import research_exit_confirmation as exit_research
+    import research_joint_bid as joint
+    from research_scalp import COLS
+
+    def iso(ts):
+        return datetime.fromtimestamp(ts, timezone.utc).isoformat()
+
+    def write_json(path, doc):
+        raw = json.dumps(doc).encode()
+        path.write_bytes(raw)
+        return hashlib.sha256(raw).hexdigest()
+
+    first = dp.epoch("2030-12-01T00:00:00Z")
+    windows = {phase: [iso(first + day * 86400), iso(first + day * 86400 + 12 * 900)]
+               for day, phase in enumerate(("fit", "calibration", "prospective"))}
+    known = {"schema": "sledgehammer-cohort.v1", "code_commit": "synthetic-test-only",
+             "registered_at": iso(first - 86400), "windows": windows,
+             "protected_windows": {"reserved": [iso(first + 9 * 86400), iso(first + 10 * 86400)]},
+             "bid_protocol_sha256": bid.protocol_sha256(), "joint_bid_protocol_sha256": joint.protocol_sha256(),
+             "exit_protocol_sha256": exit_research.protocol_sha256()}
+    registry = tmp_path / "registry.json"
+    sha = write_json(registry, known)
+    for phase, (lo, hi) in windows.items():
+        directory = tmp_path / phase
+        quote_directory = directory / "quotes"
+        quote_directory.mkdir(parents=True)
+        archive = quote_directory / "kalshi.jsonl.gz"
+        points = []
+        for t in range(0, 900, 5):
+            cents = .29 + (t % 30) / 1000
+            values = {"t": t, "quote_age": 0., "ub": cents, "ua": .33, "ubs": 10, "uas": 10,
+                      "db": .65, "da": .72, "dbs": 10, "das": 10}
+            points.append([values.get(col) for col in COLS])
+        with gzip.open(archive, "wt") as f:
+            for market_index in range(12):
+                opened = dp.epoch(lo) + market_index * 900
+                row = {"ticker": f"KXBTC15M-SYNTHETIC-{phase}-{market_index}", "opens_at": iso(opened),
+                       "closes_at": iso(opened + 900), "fee_multiplier": 1, "cols": COLS, "rows": points}
+                print(json.dumps(row, separators=(",", ":")), file=f)
+        write_json(quote_directory / "manifest.json", {
+            "since": lo, "until_exclusive": hi, "market_count": 12, "kalshi_quote_rows": len(points) * 12,
+            "files": {"kalshi.jsonl.gz": {"bytes": archive.stat().st_size, "sha256": dp.sha_file(archive)}}})
+        packet = {"schema": "sledgehammer-phase-export.v1", "registry_sha256": sha, "phase": phase,
+                  "code_commit": known["code_commit"], "since": lo, "until_exclusive": hi,
+                  "files": {str(path.relative_to(directory)).replace("\\", "/"):
+                            {"bytes": path.stat().st_size, "sha256": dp.sha_file(path)}
+                            for path in quote_directory.iterdir()}}
+        marker = write_json(directory / "phase_manifest.json", packet)
+        (directory / "DONE").write_text(marker + "\n")
+
+    for key, value in (("DATA", tmp_path), ("STATE", tmp_path / "state.json"), ("LOG", tmp_path / "log"),
+                       ("PY", Path(sys.executable)), ("REGISTRY_FILE", registry), ("REGISTRY_SHA", sha)):
+        monkeypatch.setattr(dp, key, value)
+    monkeypatch.setenv("SLEDGEHAMMER_NO_PUSH", "1")
+    monkeypatch.setattr(dp, "resources", lambda: (50., 8.))
+    monkeypatch.setattr(dp, "code_dir", lambda _: Path(dp.__file__).resolve().parents[1])
+    monkeypatch.setattr(dp, "ssh", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("unexpected SSH")))
+    run = dp.subprocess.run
+    calendar = [dp.epoch(windows["calibration"][1]) + 1]
+
+    def run_under_synthetic_clock(command, **kwargs):
+        setup = ("import runpy,sys; import research_sledgehammer_cohort as cohort; "
+                 f"cohort.utc_now=lambda:{calendar[0]}; "
+                 "sys.argv=sys.argv[1:]; runpy.run_path(sys.argv[0],run_name='__main__')")
+        return run([command[0], "-c", setup, *command[1:]], **kwargs)
+
+    monkeypatch.setattr(dp.subprocess, "run", run_under_synthetic_clock)
+    monkeypatch.setattr(dp.time, "time", lambda: calendar[0])
+
+    dp.tick()
+    state = dp.load_state()
+    assert sum(j.get("status") == "DONE" for n, j in state["jobs"].items() if n.startswith("freeze-")) == 8
+    assert not (tmp_path / "results").exists()
+    # Prospective bytes have already been delivered in this fixture. They must only
+    # be opened after maturity. A pretend crash also loses the JSON scheduler state.
+    dp.STATE.unlink()
+    dp.tick()
+    assert len(list((tmp_path / "artifacts").glob("*.receipt.json"))) == 8
+    calendar[0] = dp.epoch(windows["prospective"][1]) + 1
+    dp.tick()
+    summary = json.loads((tmp_path / "results" / "summary.json").read_text())
+    assert len(summary["results"]) == 9
+    assert {obj["status"] for obj in summary["results"].values()} == {"PROSPECTIVE_EVALUATED"}
+    dp.tick()
+    assert json.loads((tmp_path / "results" / "summary.json").read_text()) == summary
+    picked = tmp_path / "prospective" / "quotes" / "kalshi.jsonl.gz"
+    picked.write_bytes(b"tampered")
+    dp.tick()
+    assert any("file mismatch" in error for error in dp.load_state()["errors"])

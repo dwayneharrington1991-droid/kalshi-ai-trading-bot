@@ -44,11 +44,12 @@ JOURNAL = HOME / "kalshi-preview-upgrade" / "logs" / "upgraded-live-8768.db"
 RETIRED = HOME / "kalshi-ai-trading-bot" / "data" / "signals_monitor.db"
 REPO = HOME / "kalshi-ai-trading-bot"
 VENV_PY = REPO / ".venv" / "bin" / "python"
-EXPORTS = BASE / "research_exports" / "r3"
+EXPORTS = Path(os.environ.get("SLEDGEHAMMER_EXPORTS", BASE / "research_exports" / "r3"))
 CODE_ROOT = BASE / "research_code"
 REGISTRY_COMMIT = "ad9d226"            # commit that added the r3 registry file
 REGISTRY_PATH = "research_artifacts/cohorts/sledgehammer-cohort-20261208-r3.json"
-REGISTRY_SHA = "63e32d7379bb0cf06b84f7f4bbba5b7c114e656d98995b073211ee7668ef47eb"
+REGISTRY_SHA = os.environ.get("SLEDGEHAMMER_REGISTRY_SHA", "63e32d7379bb0cf06b84f7f4bbba5b7c114e656d98995b073211ee7668ef47eb")
+REHEARSAL_REGISTRY = os.environ.get("SLEDGEHAMMER_REHEARSAL_REGISTRY")   # dress rehearsal only: local file, never r3
 BRANCH = "fix/opening-selection-learning"
 
 LEVELS = ((5, "EMERGENCY"), (10, "BLOCK"), (15, "CRITICAL"), (20, "WARN"))
@@ -336,6 +337,10 @@ def coverage_12h(now):
 # ------------------------------------------------------------------------------------------------ registered exports
 def registry_plan():
     raw = (EXPORTS / "registry.json").read_bytes() if (EXPORTS / "registry.json").exists() else None
+    if raw is None and REHEARSAL_REGISTRY:
+        raw = Path(REHEARSAL_REGISTRY).read_bytes()
+        EXPORTS.mkdir(parents=True, exist_ok=True)
+        (EXPORTS / "registry.json").write_bytes(raw)
     if raw is None:
         sh("git", "-C", str(REPO), "fetch", "-q", "--no-tags", "origin", f"+refs/heads/{BRANCH}:refs/remotes/origin/{BRANCH}",
            timeout=120)

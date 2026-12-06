@@ -27,14 +27,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]                  # C:\Users\dj_he\kalshi-bot-dev
 REPO = ROOT / "repo"
-DATA = ROOT / "research_r3"
+DATA = Path(os.environ.get("SLEDGEHAMMER_DATA", ROOT / "research_r3"))
 PY = ROOT / "venv" / "Scripts" / "python.exe"
 GIT_BIN = Path(r"C:\Program Files\Git\usr\bin")
 KEY = Path.home() / ".ssh" / "oracle-codespace-deploy"
 HOST = "opc@129.146.120.195"
-REMOTE = "/home/opc/dual-ai-alerts/research_exports/r3"
-REGISTRY_SHA = "63e32d7379bb0cf06b84f7f4bbba5b7c114e656d98995b073211ee7668ef47eb"
-REGISTRY_FILE = REPO / "research_artifacts" / "cohorts" / "sledgehammer-cohort-20261208-r3.json"
+REMOTE = os.environ.get("SLEDGEHAMMER_REMOTE", "/home/opc/dual-ai-alerts/research_exports/r3")
+REGISTRY_SHA = os.environ.get("SLEDGEHAMMER_REGISTRY_SHA", "63e32d7379bb0cf06b84f7f4bbba5b7c114e656d98995b073211ee7668ef47eb")
+REGISTRY_FILE = Path(os.environ.get("SLEDGEHAMMER_REGISTRY_FILE", REPO / "research_artifacts" / "cohorts" / "sledgehammer-cohort-20261208-r3.json"))
 DELAYS = (3, 5, 10, 15)
 MIN_FREE_GB, MIN_MEM_GB = 3.0, 1.5
 STATE = DATA / "pipeline_state.json"
@@ -63,6 +63,7 @@ def load_state():
 
 
 def save_state(st):
+    DATA.mkdir(parents=True, exist_ok=True)
     tmp = STATE.with_suffix(".tmp")
     tmp.write_text(json.dumps(st, indent=1, default=str))
     os.replace(tmp, STATE)

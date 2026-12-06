@@ -112,3 +112,18 @@ def test_stale_collector_is_restarted_then_limited(monkeypatch, tmp_path):
     restarts = [c for c in calls if "restart" in c]
     assert len(restarts) == 3 and all(c[-1] == "kalshi-orderbook" for c in restarts)
     assert sent.count("restart-kalshi-orderbook") == 3 and sent.count("restart-limit-kalshi-orderbook") == 1
+
+
+def test_disk_history_resets_after_authorized_cleanup(tmp_path, monkeypatch):
+    import collections
+    monkeypatch.setattr(ops, "OPS", tmp_path)
+    monkeypatch.setattr(ops, "LOG", tmp_path / "log")
+    monkeypatch.setattr(ops, "BLOCK_FLAG", tmp_path / "BLOCK")
+    monkeypatch.setattr(ops, "notify", lambda *a: None)
+    U = collections.namedtuple("U", "total used free")
+    st = {"disk_samples": [[T0 - 7200, 120e9], [T0 - 3600, 120.1e9]], "storage_level": "CRITICAL",
+          "journal_samples": [[T0 - 4 * 3600, 61e9], [T0, 61.4e9]]}
+    monkeypatch.setattr(ops.shutil, "disk_usage", lambda p: U(133e9, 76e9, 57e9))
+    info = ops.storage(st, T0)
+    assert st["disk_samples"] == [[T0, 76e9]] and info["level"] == "OK"
+    assert info["days_to_full"] is not None                  # projected from journal growth meanwhile

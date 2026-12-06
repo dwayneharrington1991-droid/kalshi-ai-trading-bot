@@ -440,10 +440,20 @@ def run_tick():
             states = [st["jobs"].get(name, {}).get("status") for name, _, _ in specs]
             terminal = {"DONE", "FAILED_FINAL", "NO_FROZEN_ARTIFACT"}
             if all(status in terminal for status in states) and not st.get("results_noted"):
-                summarize(st)
+                summary = summarize(st)
                 st["results_noted"] = True
                 done_count = states.count("DONE")
-                message(st, f"📊 Prospective evaluation terminal: {done_count}/{len(states)} validated jobs. See results/summary.json.")
+                verdict = "report unavailable"
+                try:                                     # Dec 11 package: registered metrics only, never estimates
+                    import sledgehammer_results_report as report
+                    text, verdict, _, _ = report.render(summary)
+                    tmp = DATA / "results" / ".REPORT.md.tmp"
+                    tmp.write_text(text, encoding="utf-8")
+                    os.replace(tmp, DATA / "results" / "REPORT.md")
+                except Exception as exc:                 # noqa: BLE001 - the summary itself is already saved
+                    st["errors"].append(f"report: {type(exc).__name__}: {exc}")
+                message(st, f"📊 r3 prospective evaluation finished: {done_count}/{len(states)} validated jobs. "
+                            f"85% profitable-scalp target: {verdict}. Report: research_r3/results/REPORT.md")
     except Exception as exc:                     # noqa: BLE001
         st["errors"].append(f"{type(exc).__name__}: {exc}")
         log("tick_failed", error=str(exc))

@@ -21,7 +21,75 @@ Production baseline at start (2026-12-02 05:20Z): Smart Scalp 8770 `8a40887`, or
 | K Last-minute flip | SHADOW flip monitor on 8770 (`23a9267`): final 120 s trailing contract ask/size + Kalshi-implied flip probability (labelled market price). RESEARCH + prospective study FLIP1 (FLIP-G, proxy BRTI) running since 2026-11-30 | 2026-12-02: 174/300 markets; FLIP-G beats constant-rate Brier at all checkpoints but **Kalshi's own trailing-side price is better calibrated at every checkpoint** (significantly at 90 s and 15 s; FLIP1-K, `scripts/research_flip_kalshi_compare.py`); pre-declared economics: few signals, no edge. FLIP WARNING stays shadow. FLIP-K2 (Kalshi trailing mid + FLIP-G + 30 s Coinbase/Kraken flow, train first 60% of 162 FLIP1 markets): validation Brier 0.0606 vs Kalshi mid 0.0601 (CI of difference spans 0) - order flow adds nothing yet; Kalshi price stays the reference. Re-test when FLIP1 completes. |
 | Master decision layer | SHADOW RECORDER INSTALLED 2026-12-02 19:37Z (8770 `cfbf1e5`, CI green; includes Copilot stale-quote fix `a5baf2b`): 30 s rows with tox/chart2/mom/flow scores, Kalshi bid/ask/mid only when fresh, agreement/disagreement -> `scalp/master_shadow.jsonl`. `research_master.py` now includes Copilot's calibrated selective stack (train/calibration/test with purge, Platt, disagreement gate, leave-one-engine-out) | Run ablation after >= 2 days of rows (~2026-12-04 20:00Z); Kalshi price remains the baseline. |
 
-## 2026-12-06 05:50Z — STORAGE RECOVERED (owner-authorized retired-DB removal) (RESUME HERE — newest)
+## 2026-12-06 19:00Z — MAXIMUM READINESS SPRINT (RESUME HERE — newest)
+
+**Verified live (17:56–18:50Z, not carried over):**
+- **Oracle:** 53 GiB / 57 GB free; RAM 3.1 GB available; swap 1.3 GB used.
+  - 8768 uses about 75% of the single core; 8768 /readyz answers 200 in 38 ms.
+  - All 11 kalshi services are active. The only failed unit is the retired `kalshi-learning.service` (failed Nov 12, timer disabled).
+- **Data:** 12/12 sources are fresh (ages 0–3 s). 12 h coverage is coinbase 99.9% and kraken 99.9%.
+- **Collector throttling:** 12.2% overall, but 30–62% in ticks between 12:35 and 15:35Z. Coverage held at 99.9%.
+- **Telegram:**
+  - WATCHDOG notices are SENT, including the 13:05Z health report.
+  - Real-account REAL_FILL and REAL_CLOSED were sent on Dec 5 at 23:11Z.
+  - Paper BUY, HOLD and EXIT and the paper-book risk warnings stay KIND_DISABLED. The experimental BUY alerts are still paused.
+- **Desktop:**
+  - The `SledgehammerDesktop` task runs every 15 min (PT15M) with WakeToRun and StartWhenAvailable, ignores battery, and has sleep disabled. It needs the owner logged in; the desktop-silent alert covers that case.
+  - C: has 11.9 GB free; available RAM is 1.4–1.6 GB (Edge is the largest user).
+
+**Integrated: Codex PR #15** (`9e45533` → merge `5af7c5f`, CI green). It adds:
+- Desktop: completion receipts, the Windows file lock, bounded spooled pulls and full re-verification.
+- Oracle completion-marker checks, 1,024-row batched table copies and the 7-day source-retention guard.
+- Causal pressure features, a streamed Engine C trainer, the MASTER feature packets and the BIDSHADOW-2 evaluator.
+
+My fixes on top:
+- **Ops:** the new export alerts are rate-limited by `notify_once`; they would otherwise repeat every 15 min. Storage owner-actions now name journal retention. Deployed to Oracle as sha `08223dd2…`.
+- **Desktop RAM floors** from measured need: a pinned-r3 freeze peaks at 34 MB working set (32 markets).
+  - Freezes and evaluations now need 0.6 GB; Engine C comparison keeps its 4 GB gate.
+  - With the old 1.5 GB floor, the real freezes would have WAITED at the 1.41 GB the desktop had.
+- **Desktop warnings:** one low-resource notice per 6 h instead of one per job.
+
+**Verified on real Windows and Oracle (rehearsal registry, synthetic-eligible Nov 22 data, no owner notices):**
+- A concurrent second tick exits on the lock (0.5 s).
+- All 8 freezes write receipts.
+- After state loss, results are recovered from receipts.
+- A tampered artifact goes FAILED_FINAL and is preserved; a corrupted export file is refused.
+- A real ssh/du/tar/head pull of two phases from Oracle took 18 s, and all 8 freezes then ran at 1.41 GB available.
+- The pinned 38ae675 scripts print exactly the statuses the desktop expects (SHADOW_FROZEN, PROSPECTIVE_EVALUATED, EXAMPLES_WRITTEN or NO_ELIGIBLE_EXAMPLES, DEVELOPMENT_CALIBRATION_DIAGNOSTIC).
+- Real phase size estimate: depth about 40 MB, xvenue about 18 MB, snapshot about 70 MB, so far below the 1 GiB transfer cap.
+
+**BIDSHADOW-2 hook** (`a078c34`):
+- `start_bidshadow2()` arms the registered adapter and fails closed. Five consecutive step errors stop it. Status appears under `bid_shadow2`.
+- The installer stages `scalp_bidshadow_v2.py`, `scalp_bidshadow_study.py` and the registration JSON.
+- Dry run on Oracle with the real artifact and files: ARMED, window 12-12 00:00Z to 12-14 00:00Z, no ledger before the start.
+
+**Scheduled 8770 install (2026-12-07 00:20Z):**
+- Candidates, in order:
+  1. The branch tip, if its staged 8770 files are byte-identical to a078c34.
+  2. a078c34 itself.
+  3. 81635c5 (provenance only).
+- The CI gate is CI success plus a Deploy test run that succeeded or was cancelled by a later push.
+- **Identity effect:** the MASTER "mom" identity hashes `smart_scalp_service.py`, so a078c34 runs `mom:847121ae2b8ee1d38cd6d38efd955390cd7ad2c5ff698ea4c91bdcbc7be34c0f`.
+  - tox, chart2 and flow are unchanged; Oracle dry run: `engine_versions()`.
+  - The amendment `research_artifacts/cohorts/master-v1-executable-20261214-proposal-a078c34.json` (sha `8ec8e06a…`) changes only engine D. Its windows (fit 12-14 04:00Z) are unchanged.
+  - Adopt the amendment only if a078c34-equivalent code installs; if 81635c5 installs, use Codex's original.
+- **Code freeze:** `smart_scalp_service.py` and `scalp_master.py` must not change on 8770 until 2026-12-17 18:00Z (MASTER v1 prospective end) without voiding engine D.
+
+**8768 CPU** (build-matched py-spy, 120 s, non-blocking, live pid on `363a4af`):
+- Hotspots:
+  - 60 s learning-readiness job: about 19% of samples (it re-reads and re-parses every ~31 KB opening payload).
+  - Order-flow snapshots (`Flow.snapshot` and `flow_metrics` scans over all trades): about 14%.
+  - Multi-asset `asset_of` regexes: about 5.5%.
+- Fixes (exact parity):
+  - Per-row memo of `_assess_opening` and of the opening direction/fallback flags. Rows are immutable by trigger; the only asof-dependent test is re-checked on every hit.
+  - One precompiled alternation per asset, plus an lru_cache.
+- Live-journal parity (read-only, nice 19): `dataset_coverage` matches exactly (1,963 rows). CPU per call went from 4.14 s to 0.066 s warm; readiness 6.4 s cold, 0.13 s warm.
+- The flow scans were not changed: exact parity would depend on trade-time ordering, which isn't guaranteed.
+- Installing the 8768 change is a separate guarded upgrade with parity checks. It is not scheduled.
+
+**Production opening accuracy (journal readiness, past official outcomes):** 448/829 = 54.0% (Wilson 50.6–57.4%) on directional openings. This is the live model's real record and is far from 85%.
+
+## 2026-12-06 05:50Z — STORAGE RECOVERED (owner-authorized retired-DB removal)
 
 - Owner cannot use the Oracle Cloud console (permanent): SSH-only remedies.
 - Retired `kalshi-ai-trading-bot/data/signals_monitor.db` removed after every check passed (full source re-hash 05:23Z

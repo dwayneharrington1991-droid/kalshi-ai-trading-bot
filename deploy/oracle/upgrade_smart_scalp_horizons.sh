@@ -117,7 +117,7 @@ git -C "$repo" merge-base --is-ancestor "$prior" "$sha"
 stage=$(mktemp -d "$root/.scalp_horizons.XXXXXXXX")
 mkdir "$stage/scripts"
 chmod 0755 "$stage" "$stage/scripts"
-for f in smart_scalp_service.py smart_scalp_page.html research_scalp.py scalp_alert_preview.py scalp_notify.py scalp_account.py scalp_live.py scalp_horizons.py scalp_opportunity.py scalp_chart2.py scalp_master.py scalp_bidshadow.py scalp_relay.py sledgehammer_panel.py telegram_policy.py scalp_targets.py; do
+for f in smart_scalp_service.py smart_scalp_page.html research_scalp.py scalp_alert_preview.py scalp_notify.py scalp_account.py scalp_live.py scalp_horizons.py scalp_opportunity.py scalp_chart2.py scalp_master.py scalp_bidshadow.py scalp_bidshadow_v2.py scalp_bidshadow_study.py scalp_relay.py sledgehammer_panel.py telegram_policy.py scalp_targets.py; do
     git -C "$repo" show "$sha:scripts/$f" > "$stage/scripts/$f"
 done
 git -C "$repo" show "$sha:research_artifacts/scalp2/logistic_target_hit.json" > "$stage/scripts/logistic_target_hit.json"
@@ -125,6 +125,7 @@ git -C "$repo" show "$sha:research_artifacts/hznp/xex_tox_model.json" > "$stage/
 git -C "$repo" show "$sha:research_artifacts/hznp/xex_chart2_model.json" > "$stage/scripts/xex_chart2_model.json"
 git -C "$repo" show "$sha:research_artifacts/hznp/target_table_v1.json" > "$stage/scripts/target_table_v1.json"
 git -C "$repo" show "$sha:research_artifacts/master/master_v0.json" > "$stage/scripts/master_v0.json"
+git -C "$repo" show "$sha:research_artifacts/bidshadow2/bidshadow2-study-20261212.json" > "$stage/scripts/bidshadow2-study-20261212.json"
 printf '%s\n' "$sha" > "$stage/INSTALLED_COMMIT"
 "$py" -P -c 'import sys; sys.path.insert(0,sys.argv[1]); import smart_scalp_service, scalp_account, scalp_notify' "$stage/scripts"
 backup=$root/scalp_code.prev-${stage##*.}

@@ -87,6 +87,12 @@ My fixes on top:
 - The flow scans were not changed: exact parity would depend on trade-time ordering, which isn't guaranteed.
 - Installing the 8768 change is a separate guarded upgrade with parity checks. It is not scheduled.
 
+**Open items at the end of the sprint (19:00Z):**
+- **Full `learning_readiness` parity, old 363a4af vs new:** still running detached on Oracle. The result will be in `/tmp/sledgehammer-ops-par3/RESULT.json` (fields `parity` and `diff_keys`). The `dataset_coverage` component already matches exactly. Read that file before any 8768 upgrade.
+- **Engine C at r3 scale:** a synthetic memory probe of the pinned compare (6,000/5,000 × 100 × 10 × 5, torch CPU) ran about 11 CPU-min on the desktop. Claude Code stopped it during critical desktop memory pressure (about 1.2 GB free), so no peak was recorded.
+  - Practical conclusion: with today's desktop load, the r3 Engine C comparison will not run. Its 4 GB gate correctly holds it, and it will be recorded as MISSED at Dec 10 10:00Z. It is a calibration diagnostic only and does not affect the bid/joint freezes.
+  - Codex is asked to measure the peak on Linux. Freeing desktop RAM (closing Edge/Word) is the owner's call.
+
 **Production opening accuracy (journal readiness, past official outcomes):** 448/829 = 54.0% (Wilson 50.6–57.4%) on directional openings. This is the live model's real record and is far from 85%.
 
 **Engines A–K and MASTER, as observed 2026-12-06.** "Training" means a real scheduled fit on eligible data, not code that exists.

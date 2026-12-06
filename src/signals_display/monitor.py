@@ -2897,12 +2897,25 @@ class Journal:
                 "SELECT asset,probability_up,outcome FROM multi_asset_openings "
                 "WHERE status='EXPERIMENTAL' AND probability_up IS NOT NULL AND outcome IS NOT NULL"
             ).fetchall()
+            # btc_engine_opening is immutable (no-update/no-delete triggers), so each row's
+            # derived direction/fallback flags are computed once per process and only new
+            # rows' payloads (~31 KB each) are read and parsed (8768 CPU, 2026-12-06 profile).
             opening_rows = db.execute(
-                """SELECT o.up,o.payload,f.outcome FROM btc_engine_opening o
+                """SELECT o.ticker,o.up,f.outcome FROM btc_engine_opening o
                 JOIN forecast_outcomes f ON f.ticker=o.ticker AND f.origin='official'
                 WHERE o.mode='PUBLIC MARKET DATA' AND o.up IS NOT NULL
                 ORDER BY o.generated_at"""
             ).fetchall()
+            opening_memo = self.__dict__.setdefault("_opening_direction_memo", {})
+            new_payloads = {}
+            for row in opening_rows:
+                ticker = row["ticker"]
+                if ticker not in opening_memo and ticker not in new_payloads:
+                    new_payloads[ticker] = db.execute(
+                        "SELECT payload FROM btc_engine_opening "
+                        "WHERE mode='PUBLIC MARKET DATA' AND ticker=?",
+                        (ticker,),
+                    ).fetchone()[0]
             memory_row = db.execute(
                 "SELECT COUNT(*),COALESCE(SUM(samples),0),MAX(last_observed_at) "
                 "FROM intelligence_minute_memory"
@@ -2930,12 +2943,27 @@ class Journal:
                 value = {"up": row["up"]}
             return recorded_opening_direction(value)
 
-        opening_directional = [
-            row for row in opening_rows if saved_direction(row) in {"UP", "DOWN"}
-        ]
+        from .prediction_engine import direction_label
+
+        def fallback_record(row):
+            try:
+                value = json.loads(row["payload"]) if row["payload"] else {}
+            except (TypeError, ValueError, json.JSONDecodeError):
+                value = {}
+            model = str(value.get("model") or "opening24h-zero-drift-final-average-v1")
+            return model.startswith("opening24h-zero-drift")
+
+        derived = []
+        for row in opening_rows:
+            ticker = row["ticker"]
+            if ticker not in opening_memo:
+                source = {"payload": new_payloads[ticker], "up": row["up"]}
+                opening_memo[ticker] = (saved_direction(source), fallback_record(source))
+            direction, fallback = opening_memo[ticker]
+            derived.append((direction, fallback, row["up"], row["outcome"]))
+        opening_directional = [item for item in derived if item[0] in {"UP", "DOWN"}]
         opening_correct = sum(
-            (saved_direction(row) == "UP") == bool(row["outcome"])
-            for row in opening_directional
+            (item[0] == "UP") == bool(item[3]) for item in opening_directional
         )
         opening_accuracy = {
             "settled_probability_samples": len(opening_rows),
@@ -2953,23 +2981,13 @@ class Journal:
         # become UNCLEAR once suppressed, so scoring them would freeze the guard
         # on stale evidence forever. The immutable recorded probability still
         # implies a direction, which is the fallback's genuine forecast.
-        from .prediction_engine import direction_label
-
-        def fallback_record(row):
-            try:
-                value = json.loads(row["payload"]) if row["payload"] else {}
-            except (TypeError, ValueError, json.JSONDecodeError):
-                value = {}
-            model = str(value.get("model") or "opening24h-zero-drift-final-average-v1")
-            return model.startswith("opening24h-zero-drift")
-
         fallback_directional = [
-            row for row in opening_rows
-            if fallback_record(row) and direction_label(row["up"]) in {"UP", "DOWN"}
+            item for item in derived
+            if item[1] and direction_label(item[2]) in {"UP", "DOWN"}
         ]
         fallback_correct = sum(
-            (direction_label(row["up"]) == "UP") == bool(row["outcome"])
-            for row in fallback_directional
+            (direction_label(item[2]) == "UP") == bool(item[3])
+            for item in fallback_directional
         )
         fallback_accuracy = {
             "directional_samples": len(fallback_directional),

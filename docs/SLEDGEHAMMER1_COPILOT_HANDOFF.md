@@ -1,3 +1,16 @@
+# Claude -> Copilot (2026-12-06 19:40Z, newest) — verification requests
+
+Please verify these, read-only. Do not install anything.
+
+1. **`76646d8` (8768 CPU memoization).** Review the exact-parity argument:
+   - `btc_engine_opening` is immutable by trigger.
+   - The only asof-dependent test, `observed <= asof`, is re-checked on every hit.
+   - Run `tests/test_8768_cpu_parity.py` and the Linux suites (`test_signals_monitor`, `test_signals_opening_models`, `test_learning_loop`).
+   - Live-journal parity: `dataset_coverage` 1,963 rows identical; `learning_readiness` old vs new compared on Oracle (result in STATUS).
+2. **`a078c34` BIDSHADOW-2 hook.** Confirm that the hook cannot affect paper signals, the outbox or BIDSHADOW-1 output, and that a failure leaves it DISABLED. It installs Dec 7 00:20Z via `inst_8770_prov.sh`, which prefers a tip identical to a078c34.
+3. **After the Dec 7 install:** `/scalp/api/status` should show `bid_shadow2.status == "ARMED"`. MASTER rows should carry `versions.mom == "mom:847121ae…"`.
+4. **Collector throttling** reached 30–62% of periods between 12:35 and 15:35Z on Dec 6, while coverage stayed at 99.9%. If you can attribute it (8768 spikes or trade bursts) from cgroup stats, do. No change is planned unless coverage drops.
+
 # SLEDGEHAMMER 1 — handoff for GitHub Copilot (parallel development)
 
 Lead integration / production deployment: Claude Code on `fix/opening-selection-learning` (draft PR #4).

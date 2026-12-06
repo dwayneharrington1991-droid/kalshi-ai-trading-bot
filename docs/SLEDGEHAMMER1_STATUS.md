@@ -21,7 +21,22 @@ Production baseline at start (2026-12-02 05:20Z): Smart Scalp 8770 `8a40887`, or
 | K Last-minute flip | SHADOW flip monitor on 8770 (`23a9267`): final 120 s trailing contract ask/size + Kalshi-implied flip probability (labelled market price). RESEARCH + prospective study FLIP1 (FLIP-G, proxy BRTI) running since 2026-11-30 | 2026-12-02: 174/300 markets; FLIP-G beats constant-rate Brier at all checkpoints but **Kalshi's own trailing-side price is better calibrated at every checkpoint** (significantly at 90 s and 15 s; FLIP1-K, `scripts/research_flip_kalshi_compare.py`); pre-declared economics: few signals, no edge. FLIP WARNING stays shadow. FLIP-K2 (Kalshi trailing mid + FLIP-G + 30 s Coinbase/Kraken flow, train first 60% of 162 FLIP1 markets): validation Brier 0.0606 vs Kalshi mid 0.0601 (CI of difference spans 0) - order flow adds nothing yet; Kalshi price stays the reference. Re-test when FLIP1 completes. |
 | Master decision layer | SHADOW RECORDER INSTALLED 2026-12-02 19:37Z (8770 `cfbf1e5`, CI green; includes Copilot stale-quote fix `a5baf2b`): 30 s rows with tox/chart2/mom/flow scores, Kalshi bid/ask/mid only when fresh, agreement/disagreement -> `scalp/master_shadow.jsonl`. `research_master.py` now includes Copilot's calibrated selective stack (train/calibration/test with purge, Platt, disagreement gate, leave-one-engine-out) | Run ablation after >= 2 days of rows (~2026-12-04 20:00Z); Kalshi price remains the baseline. |
 
-## 2026-12-06 04:50Z — final readiness before owner absence (RESUME HERE — newest)
+## 2026-12-06 05:50Z — STORAGE RECOVERED (owner-authorized retired-DB removal) (RESUME HERE — newest)
+
+- Owner cannot use the Oracle Cloud console (permanent): SSH-only remedies.
+- Retired `kalshi-ai-trading-bot/data/signals_monitor.db` removed after every check passed (full source re-hash 05:23Z
+  = archived `a2b2e0f1...6178`; archive `80f42c71...5504`; two full decompression verifications; WAL 0 bytes; no handles;
+  no active dependants). Retired `kalshi-learning.timer` disabled (it would have copied the file after a reboot).
+  Free 14.39 -> **58.43 GB (+44.04 GB)**. All services active, 8768/8770 APIs 200, 12/12 sources fresh, Telegram recovery
+  notice SENT. Desktop archive set read-only. Details: `docs/SLEDGEHAMMER1_STORAGE_PLAN.md` ("EXECUTED").
+- Runway ~25 days at ~2.0-2.5 GB/day. `predictions` payloads (~31 KB/row) are ~29 GB of the journal: journal retention
+  (archive-then-slim/delete > 60 days, after an 8768 read-path review + owner authorization) needed before ~Dec 20.
+- Ops monitor `c69593c` deployed (CI + Deploy green): growth history resets after authorized cleanups; one-time state fix
+  dropped pre-deletion samples (backup `ops_state.json.bak-20261206`).
+- DJ can submit ROAD TO EIGHTY-FIVE from any agent session: everything above runs through SSH, GitHub and the installed
+  timers; no console step exists anywhere in the workflow.
+
+## 2026-12-06 04:50Z — final readiness before owner absence
 
 - **Codex PR #14 (`9137409`) + Copilot recovery doc merged** (`44c3610`). Its `research_registered_runner.py` is a second
   scheduler for a Linux off-box worker that does not exist; NOT scheduled (one coordinated workflow = the installed Oracle

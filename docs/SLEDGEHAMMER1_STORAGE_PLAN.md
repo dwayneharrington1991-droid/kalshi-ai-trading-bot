@@ -63,3 +63,48 @@ Recommended order: 1 (or 2) now, 3 optional, 4 as the long-term fix.
 `~/dual-ai-alerts/ops/STORAGE_BLOCK`) / EMERGENCY 5 GB, one Telegram notice per level change plus a 12-hour reminder
 at CRITICAL or worse, 1 GB hysteresis. Automatic mitigation removes only `/tmp/sledgehammer-ops-*` scratch files older
 than 2 days. It never deletes databases, journals, exports, archives or research records.
+
+## Update 2026-12-06 04:45Z — projection, expansion steps, test folders, retention
+
+### Projection (measured journal growth 2.03 GB/day + collectors; planning rate 2.3-2.6 GB/day)
+| Date (UTC) | Free (approx.) | Consequence |
+|---|---|---|
+| Dec 6 04:40 | 14.5 GB | CRITICAL alert sent |
+| Dec 7-8 | ~10 GB | installer gate (10 GB) blocks 8768/collector installs; BLOCK alert |
+| Dec 10 | ~5 GB | EMERGENCY alert; freeze window (exports ~0.3 GB each, OK) |
+| Dec 11 | ~2-3 GB (minus ~1 GB lifecycle temp swings) | prospective export at 14:10Z still fits (floor lowered to 1 GB) |
+| Dec 11 late - Dec 12 | ~0 | **disk full: journal writes, collectors and 8768 fail** |
+No training runs on Oracle; desktop training needs < 1 GB on the desktop (12.8 GB free).
+
+### Option A — grow the boot volume to 200 GB (owner, OCI console, ~5 minutes)
+Not verifiable from the server (no OCI API credentials on either machine), so please check eligibility first:
+1. cloud.oracle.com -> region **US West (Phoenix)**.
+2. Eligibility: *Billing & Cost Management -> Subscriptions*: "Free Tier" accounts cannot create charges at all (a resize
+   beyond the free limit is refused, not billed). On "Pay As You Go", open *Storage -> Block Storage* and add up, in every
+   compartment, **Boot Volumes + Block Volumes** (also glance at Backups, which have their own limited free allowance). Always Free covers **200 GB of boot + block volume storage in total** (check the current terms in the console); this instance's
+   boot volume is 150 GB today, so 200 GB is free only if nothing else uses the remaining 50 GB. If the total would exceed
+   200 GB, stop: that is a paid change.
+3. *Compute -> Instances -> instance-20261029-2241 -> Boot volume -> (open it) -> Edit*: **Volume size 200 GB**, leave
+   performance unchanged, **Save**. Online; no reboot; data untouched.
+4. Tell DJ/an agent "resized". Server side (online, already verified installed): `sudo /usr/libexec/oci-growfs -y`
+   (rescans the disk, grows partition sda3 -> LVM PV -> root LV -> XFS). Expected free space ~+50 GB. The monitor then
+   sends one "STORAGE RECOVERED" message.
+
+### Option B — delete the retired 44 GB database (owner approval required)
+Fully verified twice (see above). Frees 44 GB (~2.5 weeks). Single verified copy on the desktop unless a USB/cloud
+second copy is provided first.
+
+### Old test folders (4.2 GB) — NOT recommended for deletion yet
+`lifecycle-isolated-test/20261119T182939Z` and `opening-baseline/20261119T194858Z`: a code copy, result/status JSON and a
+2.1-2.2 GB `snapshot.db.gz` each (Nov 19 isolated lifecycle test and opening baseline). Not open by any process, not in
+cron or systemd. Whether the snapshots hold rows absent from the retired DB / live journal cannot be proven without
+decompressing ~10 GB each, which neither machine has room for now. Revisit after option A or B.
+
+### Sustainable journal retention (proposal; first run needs owner approval)
+1. Monthly, archive closed-market `predictions` rows older than 60 days to a checksummed off-box file (same export ->
+   SHA-256 -> full re-read verification procedure as the retired DB), keeping all settled outcomes and model registries.
+2. Delete those rows in batches of <= 10,000 at nice 19 between quarter-hour openings; let SQLite reuse freed pages (no
+   VACUUM: it needs 2x space). Growth then plateaus at ~60 days x 2 GB = ~120 GB, so option A or a retention period of
+   ~30 days is needed for long-term fit on a 200 GB volume.
+3. Requires an 8768 read-path review (market-history and learning jobs must not need the archived rows) and a guarded,
+   reversible first run.

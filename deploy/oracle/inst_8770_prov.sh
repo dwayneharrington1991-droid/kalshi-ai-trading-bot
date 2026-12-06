@@ -3,7 +3,10 @@
 # sealed window ends, before the r3 fit window). Same guards as inst_8770.sh: exact-SHA hosted CI (CI + Deploy), branch
 # ancestry, minute 3-7 of a market, no open position (waits and retries), installer soak + automatic rollback.
 # Every outcome is reported once via the ops Telegram path. Gives up at 2026-12-07T23:00Z.
-S=81635c5bd5eabba2fad78ec3883a38c4bcc819ca
+# Either SHA installs byte-identical 8770 files (only scalp_master.py differs from the running e5e429f); use the first
+# whose CI AND Deploy runs both succeeded (a later push can cancel an older queued Deploy run).
+CANDIDATES="c2eeae9e6400d7327182d0069fd1cf9b6259da76 81635c5bd5eabba2fad78ec3883a38c4bcc819ca"
+S=""
 DEADLINE=$(date -u -d "2026-12-07T23:00:00Z" +%s)
 say(){ python3 - "$1" <<'PY'
 import sys, time
@@ -16,6 +19,7 @@ PY
 }
 st=WAIT
 for c in $(seq 1 40); do
+ for S in $CANDIDATES; do
   st=$(curl -fsS --max-time 20 "https://api.github.com/repos/dwayneharrington1991-droid/kalshi-ai-trading-bot/actions/runs?head_sha=$S&per_page=10" | python3 -c '
 import sys, json
 rs = json.load(sys.stdin).get("workflow_runs", [])
@@ -24,12 +28,12 @@ ci, dep = names.get("CI"), names.get("Deploy Oracle production")
 if any(x and x[0] == "completed" and x[1] != "success" for x in (ci, dep)): print("FAILED")
 elif ci == ("completed", "success") and dep == ("completed", "success"): print("GREEN")
 else: print("WAIT")' 2>/dev/null || echo WAIT)
-  echo "$(date -u +%T) ci=$st"
-  [ "$st" = GREEN ] && break
-  [ "$st" = FAILED ] && { say "NOT installed: hosted CI failed for ${S:0:7}. Owner action: none"; exit 4; }
-  sleep 150
+  echo "$(date -u +%T) ${S:0:7} ci=$st"
+  [ "$st" = GREEN ] && break 2
+ done
+ sleep 150
 done
-[ "$st" = GREEN ] || { say "NOT installed: CI result unavailable. Owner action: none"; exit 4; }
+[ "$st" = GREEN ] || { say "NOT installed: no candidate SHA has both hosted CI and Deploy green. Owner action: none"; exit 4; }
 attempt=0
 while [ $(date +%s) -lt $DEADLINE ]; do
   attempt=$((attempt+1))

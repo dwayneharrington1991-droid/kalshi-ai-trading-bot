@@ -40,6 +40,10 @@ REGISTRY_SHA = os.environ.get("SLEDGEHAMMER_REGISTRY_SHA", "63e32d7379bb0cf06b84
 REGISTRY_FILE = Path(os.environ.get("SLEDGEHAMMER_REGISTRY_FILE", REPO / "research_artifacts" / "cohorts" / "sledgehammer-cohort-20261208-r3.json"))
 DELAYS = (3, 5, 10, 15)
 MIN_FREE_GB, MIN_MEM_GB = 3.0, 1.5
+# Available-RAM floor per job family (GB). Measured 2026-12-06 on the desktop: a pinned-r3 bid/joint freeze peaks at
+# 34 MB working set for a 32-market phase (r3 phases are ~112 markets -> ~0.1 GB), so 0.6 GB keeps >5x headroom while
+# not letting a browser's normal footprint void the registered freeze window. Engine C comparisons keep the 4 GB gate.
+JOB_MEM_GB = (("freeze-", 0.6), ("eval-", 0.6), ("enginec-compare-", 4.0))
 MAX_PHASE_TRANSFER_BYTES = 1024 ** 3
 STATE = DATA / "pipeline_state.json"
 LOG = DATA / "pipeline.log"
@@ -312,7 +316,7 @@ def run_job(st, code, name, argv, out, deadline=None):
         message(st, f"🚨 Desktop job {name} has an unverified output; preserved for review.")
         return
     free, mem = resources()
-    memory_floor = 4 if name.startswith("enginec-compare-") else MIN_MEM_GB
+    memory_floor = next((gb for prefix, gb in JOB_MEM_GB if name.startswith(prefix)), MIN_MEM_GB)
     if free < MIN_FREE_GB or mem is None or mem < memory_floor:
         rec.update(status="WAITING_RESOURCES", at=now_iso(), free_gb=free, mem_gb=mem)
         if not rec.get("warned"):

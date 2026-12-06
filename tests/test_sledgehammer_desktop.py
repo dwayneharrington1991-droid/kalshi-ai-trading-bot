@@ -142,3 +142,10 @@ def test_desktop_ticks_end_to_end_on_only_synthetic_quotes(tmp_path, monkeypatch
     picked.write_bytes(b"tampered")
     dp.tick()
     assert any("file mismatch" in error for error in dp.load_state()["errors"])
+
+
+def test_memory_floors_match_measured_job_needs():
+    floor = lambda name: next((gb for p, gb in dp.JOB_MEM_GB if name.startswith(p)), dp.MIN_MEM_GB)
+    assert floor("freeze-bid-d3") == floor("eval-joint-d5") == 0.6
+    assert floor("enginec-compare-kraken") == 4.0
+    assert floor("enginec-examples-coinbase-fit") == dp.MIN_MEM_GB

@@ -1,5 +1,6 @@
 """Opening model identity, display neutrality, immutable as-of features and learning."""
 from copy import deepcopy
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 import json
 import math
@@ -302,6 +303,106 @@ def test_opening_coverage_accounts_for_settlement_without_frozen_opening(tmp_pat
     assert coverage["eligible_frozen_openings"] == 0
     assert coverage["exclusion_reasons"] == {"NO_FROZEN_OPENING_RECORD": 1}
     assert coverage["remaining_to_first_shadow_evaluation"] == 170
+
+
+def test_opening_coverage_preserves_legacy_metrics_for_late_and_concurrent_rows(tmp_path):
+    from src.signals_display import opening_models
+
+    journal = Journal(tmp_path / "j.db")
+    saved = opening()
+    journal.opening_record(
+        saved["ticker"], "PUBLIC MARKET DATA", saved, NOW + timedelta(seconds=2)
+    )
+    journal.settle(
+        saved["ticker"],
+        "yes",
+        "PUBLIC MARKET DATA",
+        (NOW + timedelta(minutes=16)).isoformat(),
+    )
+    with journal.connect() as db:
+        db.execute(
+            "INSERT INTO forecast_outcomes VALUES (?,?,?,?)",
+            (
+                "KXBTC15M-FUTURE-LABEL",
+                "official",
+                (NOW + timedelta(minutes=18)).isoformat(),
+                0,
+            ),
+        )
+
+    asof = NOW + timedelta(minutes=17)
+    with journal.read() as db:
+        before = opening_models.dataset_coverage(db, asof)
+        assert before["official_settled_contracts"] == 1
+        assert before["eligible_frozen_openings"] == 1
+        assert before["newest_eligible_contract"] == saved["ticker"]
+
+    def read_coverage():
+        with journal.read() as db:
+            return opening_models.dataset_coverage(db, asof)
+
+    with ThreadPoolExecutor(max_workers=5) as pool:
+        readers = [pool.submit(read_coverage) for _ in range(4)]
+        with journal.connect() as db:
+            db.execute(
+                "INSERT INTO forecast_outcomes VALUES (?,?,?,?)",
+                (
+                    "KXBTC15M-NEW-LABEL",
+                    "official",
+                    (NOW + timedelta(minutes=16, seconds=30)).isoformat(),
+                    1,
+                ),
+            )
+        concurrent = [future.result(timeout=10) for future in readers]
+
+    assert all(
+        result["official_settled_contracts"] in {1, 2}
+        and result["eligible_frozen_openings"] == 1
+        for result in concurrent
+    )
+    with journal.read() as db:
+        after = opening_models.dataset_coverage(db, asof)
+        rows = list(opening_models._opening_rows(db, asof))
+        counts = {}
+        eligible = []
+        recent = []
+        for raw in rows:
+            row, reason = opening_models._assess_opening(raw, asof)
+            counts[reason] = counts.get(reason, 0) + 1
+            recent.append(
+                {"ticker": raw[0], "label_available_at": raw[6], "status": reason}
+            )
+            if row is not None:
+                eligible.append(row)
+        expected = {
+            "official_settled_contracts": sum(counts.values()),
+            "eligible_frozen_openings": len(eligible),
+            "excluded_contracts": sum(counts.values()) - len(eligible),
+            "exclusion_reasons": {
+                key: value for key, value in sorted(counts.items()) if key != "ELIGIBLE"
+            },
+            "eligibility_rate": len(eligible) / sum(counts.values()),
+            "safe_historical_repairs_applied": 0,
+            "repair_policy": (
+                "No missing opening features are backfilled from later observations. "
+                "Only opening-time receipt-proven snapshots may train the opening model."
+            ),
+            "minimum_for_first_shadow_evaluation": opening_models.MIN_CONTRACTS,
+            "remaining_to_first_shadow_evaluation": max(
+                0, opening_models.MIN_CONTRACTS - len(eligible)
+            ),
+            "edge_status": "edge unverified",
+            "recent_official_eligibility": recent[-20:],
+            "newest_eligible_contract": eligible[-1]["ticker"] if eligible else None,
+            "newest_eligible_label_available_at": (
+                eligible[-1]["label_available_at"] if eligible else None
+            ),
+        }
+
+    assert after == expected
+    assert after["official_settled_contracts"] == 2
+    assert after["eligible_frozen_openings"] == 1
+    assert after["exclusion_reasons"] == {"NO_FROZEN_OPENING_RECORD": 1}
 
 
 def synthetic_rows(n=200):

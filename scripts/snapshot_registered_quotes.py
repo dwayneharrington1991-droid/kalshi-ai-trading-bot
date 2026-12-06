@@ -19,7 +19,7 @@ from pathlib import Path
 
 import research_scalp as sc
 from research_sledgehammer_cohort import MARKET_SECONDS, registry
-from export_sledgehammer_development import MARKET, iso
+from export_sledgehammer_development import MARKET, iso, rows
 
 MAX_MARKETS = 119
 MAX_ROWS_PER_MARKET = 2700
@@ -50,8 +50,9 @@ def slim(payload):
     ref = {k: r[k] for k in ("price", "observed_at") if k in r}
     if ref:
         out["reference"] = ref
-    vals = (((p.get("model") or {}).get("candidate_features") or {}).get("values")
-            if isinstance(p.get("model"), dict) else None)
+    model = p.get("model")
+    candidates = model.get("candidate_features") if isinstance(model, dict) else None
+    vals = candidates.get("values") if isinstance(candidates, dict) else None
     if isinstance(vals, dict):
         keep = {f: vals[f] for f in sc.FEATURES if f in vals}
         if keep:
@@ -71,8 +72,12 @@ def phase_window(plan, phase, now):
 def build(journal, out, lo, hi, pause=0.02):
     src = sqlite3.connect(Path(journal).resolve().as_uri() + "?mode=ro", uri=True, timeout=2)
     src.execute("PRAGMA query_only=ON")
-    catalog = src.execute("SELECT mode,ticker,closes_at FROM btc_engine_contracts WHERE closes_at>? AND closes_at<=? "
-                          "AND mode=? ORDER BY closes_at LIMIT ?", (iso(lo), iso(hi), sc.MODE, MAX_MARKETS + 1)).fetchall()
+    if "btc_engine_contracts_close" not in {r[1] for r in src.execute("PRAGMA index_list(btc_engine_contracts)")}:
+        src.close()
+        raise ValueError("required SQLite range index is unavailable")
+    catalog = rows(src, "SELECT mode,ticker,closes_at FROM btc_engine_contracts INDEXED BY btc_engine_contracts_close "
+                   "WHERE closes_at>? AND closes_at<=? AND mode=? ORDER BY closes_at LIMIT ?", (iso(lo), iso(hi), sc.MODE, MAX_MARKETS + 1),
+                   range_column="closes_at")
     if len(catalog) > MAX_MARKETS:
         raise SystemExit("phase exceeds the per-snapshot market budget")
     out = Path(out)
@@ -93,9 +98,9 @@ def build(journal, out, lo, hi, pause=0.02):
         opened = end - MARKET_SECONDS
         if not (lo <= opened < end <= hi):
             continue
-        recs = src.execute("SELECT id,mode,ticker,timestamp,probability_up,payload FROM predictions WHERE mode=? AND "
-                           "ticker=? AND timestamp>=? AND timestamp<=? ORDER BY timestamp LIMIT ?",
-                           (mode, ticker, iso(opened), iso(end - 0.000001), MAX_ROWS_PER_MARKET)).fetchall()
+        recs = rows(src, "SELECT id,mode,ticker,timestamp,probability_up,payload FROM predictions WHERE mode=? AND "
+                    "ticker=? AND timestamp>=? AND timestamp<=? ORDER BY timestamp LIMIT ?",
+                    (mode, ticker, iso(opened), iso(end - 0.000001), MAX_ROWS_PER_MARKET), range_column="timestamp")
         if len(recs) == MAX_ROWS_PER_MARKET:
             raise SystemExit(f"{ticker} exceeds the quote-row budget")
         dst.execute("INSERT INTO btc_engine_contracts VALUES (?,?,?)", (mode, ticker, closes))

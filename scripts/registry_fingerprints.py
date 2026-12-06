@@ -18,6 +18,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / "scripts"
+TARGET_TABLE = "research_artifacts/hznp/target_table_v1.json"
+POLICY = ("SCALP_MIN_BUY", "SCALP_PREFERRED_MAX_BUY", "SCALP_MAX_BUY", "SCALP_HIGH_PRICE_MIN_NET",
+          "SCALP_VALIDATED_BELOW_MIN", "SCALP_VALIDATED_HIGH_BAND")
 
 
 def canonical_sha256(path):
@@ -69,9 +72,19 @@ def verify(plan):
         raise SystemExit(f"code drift since registration: {drift}")
     sys.path.insert(0, str(SCRIPTS))
     for key, module in (("bid_protocol_sha256", "research_bid_intervals"), ("exit_protocol_sha256", "research_exit_confirmation"),
-                        ("joint_bid_protocol_sha256", "research_joint_bid")):
+                        ("joint_bid_protocol_sha256", "research_joint_bid"),
+                        ("master_v1_candidate_protocol_sha256", "research_master_v1_frozen")):
         if key in plan and __import__(module).protocol_sha256() != plan[key]:
             raise SystemExit(f"{key} mismatch (CRLF checkout? see .gitattributes)")
+    if "artifact_sha256" in plan:
+        artifact = ROOT / TARGET_TABLE
+        actual = hashlib.sha256(artifact.read_bytes()).hexdigest()
+        if plan["artifact_sha256"] != {TARGET_TABLE: actual}:
+            raise SystemExit("registered target-table bytes differ")
+    if "entry_policy" in plan:
+        import telegram_policy
+        if plan["entry_policy"] != {key: getattr(telegram_policy, key) for key in POLICY}:
+            raise SystemExit("registered entry policy differs")
     return len(now)
 
 

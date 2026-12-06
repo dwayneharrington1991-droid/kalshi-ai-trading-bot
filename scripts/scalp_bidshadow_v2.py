@@ -12,6 +12,8 @@ from scripts import scalp_bidshadow as v1
 
 
 VERSION = 2
+MAX_LEDGER_BYTES = 64 * 1024 * 1024
+MAX_QUOTE_AGE = 5.0
 OUT_PATH = Path.home() / "dual-ai-alerts" / "scalp" / "bid_shadow_v2.sqlite3"
 
 
@@ -38,6 +40,9 @@ class DurableBidShadow:
             db.row_factory = sqlite3.Row
             try:
                 db.execute("PRAGMA synchronous=FULL")
+                if self.out.is_file():
+                    page_size = db.execute("PRAGMA page_size").fetchone()[0]
+                    db.execute(f"PRAGMA max_page_count={MAX_LEDGER_BYTES // page_size}")
                 yield db
                 db.commit()
             except Exception:
@@ -51,6 +56,14 @@ class DurableBidShadow:
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version not in (0, VERSION):
                 raise ValueError(f"Unsupported BIDSHADOW ledger version: {version}")
+            tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            expected = {"bidshadow_meta", "bidshadow_decisions", "bidshadow_slots"}
+            if (version == 0 and tables) or (version == VERSION and tables != expected):
+                raise ValueError("BIDSHADOW v2 refuses an unrelated database")
+            if version == VERSION:
+                saved = db.execute("SELECT value FROM bidshadow_meta WHERE key='artifact_sha256'").fetchone()
+                if saved is None or saved["value"] != self.sha:
+                    raise ValueError("BIDSHADOW v2 ledger is pinned to a different artifact")
             db.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS bidshadow_meta(
@@ -76,8 +89,11 @@ class DurableBidShadow:
                         'PENDING','OBSERVED','MISSED_ENTRY','UNOBSERVED'
                     )),
                     future_bid REAL,
+                    entry_price_moved INTEGER NOT NULL DEFAULT 0,
+                    outcome_reason TEXT,
                     UNIQUE(ticker,side,d)
                 );
+                CREATE INDEX IF NOT EXISTS bidshadow_pending_idx ON bidshadow_decisions(id) WHERE status='PENDING';
                 CREATE TABLE IF NOT EXISTS bidshadow_slots(
                     id INTEGER PRIMARY KEY,
                     ticker TEXT NOT NULL,
@@ -87,6 +103,15 @@ class DurableBidShadow:
                 );
                 """
             )
+            for column, data_type in (("entry_price_moved", "INTEGER NOT NULL DEFAULT 0"),
+                                      ("outcome_reason", "TEXT")):
+                if column not in {r["name"] for r in db.execute("PRAGMA table_info(bidshadow_decisions)")}:
+                    db.execute(f"ALTER TABLE bidshadow_decisions ADD COLUMN {column} {data_type}")
+            page_size = db.execute("PRAGMA page_size").fetchone()[0]
+            limit = MAX_LEDGER_BYTES // page_size
+            if db.execute("PRAGMA page_count").fetchone()[0] > limit:
+                raise ValueError("BIDSHADOW v2 ledger exceeds its size budget")
+            db.execute(f"PRAGMA max_page_count={limit}")
             db.execute(f"PRAGMA user_version={VERSION}")
             saved = db.execute(
                 "SELECT value FROM bidshadow_meta WHERE key='artifact_sha256'"
@@ -122,19 +147,31 @@ class DurableBidShadow:
                 raise RuntimeError("BIDSHADOW v2 entry state changed unexpectedly")
         decision.update(entry=ask, entry_t=quote_t, deadline=deadline)
 
+    def _remember_price_moved(self, decision):
+        if not decision["entry_price_moved"]:
+            with self._connect() as db:
+                db.execute("UPDATE bidshadow_decisions SET entry_price_moved=1 WHERE id=? AND status='PENDING'",
+                           (decision["id"],))
+            decision["entry_price_moved"] = 1
+
     def _close(self, decision, status, bid=None):
+        reason = {
+            "MISSED_ENTRY": "price_above_limit" if decision["entry_price_moved"] else "no_fresh_executable_ask",
+            "UNOBSERVED": "no_fresh_executable_bid",
+            "OBSERVED": "executable_bid_observed",
+        }[status]
         with self._connect() as db:
             cursor = db.execute(
-                """UPDATE bidshadow_decisions SET status=?,future_bid=?
+                """UPDATE bidshadow_decisions SET status=?,future_bid=?,outcome_reason=?
                    WHERE id=? AND status='PENDING'""",
-                (status, bid, decision["id"]),
+                (status, bid, reason, decision["id"]),
             )
             if cursor.rowcount != 1:
                 raise RuntimeError("BIDSHADOW v2 outcome state changed unexpectedly")
         self.pending.remove(decision)
 
-    def _record_predictions(self, market, ts, quote_t, slot, candidates):
-        deadline = quote_t + v1.DELAY_S + v1.FILL_WINDOW_S
+    def _record_predictions(self, market, ts, slot, candidates):
+        deadline = ts - market["opens"] + v1.DELAY_S + v1.FILL_WINDOW_S
         ids = []
         with self._connect() as db:
             slot_cursor = db.execute(
@@ -178,10 +215,16 @@ class DurableBidShadow:
         self.last_slot = slot
 
     def step(self, ts, market, row, fresh):
+        with self.lock:
+            self._step(ts, market, row, fresh)
+
+    def _step(self, ts, market, row, fresh):
         if self.table is None or market is None:
             return
         t = ts - market["opens"]
-        quote_t = v1._num((row or {}).get("quote_t"), -1e9) if row is not None else None
+        if v1._num(t, 0, 900) is None:
+            return
+        quote_t = v1._num((row or {}).get("quote_t"), max(0, t - MAX_QUOTE_AGE), t) if fresh else None
         for decision in list(self.pending):
             if decision["ticker"] != market["ticker"] or t > decision["deadline"]:
                 self._close(
@@ -196,8 +239,11 @@ class DurableBidShadow:
                 entry_end = entry_start + v1.FILL_WINDOW_S
                 if entry_start <= quote_t <= entry_end:
                     ask = v1._quote(row, decision["side"], True)
-                    if ask is not None and ask <= decision["ask"] + 1e-9:
-                        self._save_entry(decision, ask, quote_t)
+                    if ask is not None:
+                        if ask <= decision["ask"] + 1e-9:
+                            self._save_entry(decision, ask, quote_t)
+                        else:
+                            self._remember_price_moved(decision)
                 elif quote_t > entry_end:
                     self._close(decision, "MISSED_ENTRY")
             else:
@@ -214,7 +260,7 @@ class DurableBidShadow:
         if slot == self.last_slot or not fresh or row is None or quote_t is None:
             return
         if t + v1.DELAY_S + v1.FILL_WINDOW_S + v1.HORIZON_S + v1.DELAY_S + v1.FILL_WINDOW_S >= v1.CLOSE_S:
-            self._record_predictions(market, ts, quote_t, slot, [])
+            self._record_predictions(market, ts, slot, [])
             return
         candidates = []
         for side in v1.SIDES:
@@ -225,7 +271,7 @@ class DurableBidShadow:
             candidates.append(
                 {
                     "side": side,
-                    "d": round(quote_t, 3),
+                    "d": t,
                     "ts": round(ts, 3),
                     "bid": bid,
                     "ask": ask,
@@ -234,7 +280,7 @@ class DurableBidShadow:
                     "q90": round(quantiles["0.9"], 4),
                 }
             )
-        self._record_predictions(market, ts, quote_t, slot, candidates)
+        self._record_predictions(market, ts, slot, candidates)
 
     def summary(self):
         if self.table is None:

@@ -104,3 +104,16 @@ def test_slim_keeps_types_and_tolerates_bad_payloads():
     assert snap.slim("not json") == "{}" and snap.slim(None) == "{}" and snap.slim("[1]") == "{}"
     s = json.loads(snap.slim(json.dumps({"market": {"strike": 1, "quotes": {"up": {"bid": None}}}, "x": 1})))
     assert s == {"market": {"strike": 1, "quotes": {"up": {"bid": None}}}}
+
+
+
+def test_nonindexed_catalog_is_refused_and_malformed_features_are_ignored(tmp_path):
+    src = tmp_path / "journal.db"
+    journal(src)
+    with sqlite3.connect(src) as db:
+        db.execute("DROP INDEX btc_engine_contracts_close")
+    out = tmp_path / "snapshot.db"
+    with pytest.raises(ValueError, match="range index"):
+        snap.build(src, out, LO, HI, pause=0)
+    assert not out.exists()
+    assert snap.slim('{"model":{"candidate_features":[1]},"market":{"strike":42}}') == '{"market":{"strike":42}}'

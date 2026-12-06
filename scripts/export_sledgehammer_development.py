@@ -58,12 +58,16 @@ def reader(path):
         yield db
 
 
-def rows(db, sql, args, *, require_search=True):
+def rows(db, sql, args, *, require_search=True, range_column=None):
     deadline = monotonic() + QUERY_SECONDS
     db.set_progress_handler(lambda: int(monotonic() > deadline), 1000)
     try:
         plan = [r[-1] for r in db.execute("EXPLAIN QUERY PLAN " + sql, args)]
-        if require_search and not any("SEARCH " in r for r in plan):
+        if require_search and not any(
+            "SEARCH " in detail and
+            (range_column is None or (range_column + ">?" in detail and range_column + "<?" in detail))
+            for detail in plan
+        ):
             raise ValueError("required SQLite range index is unavailable")
         return db.execute(sql, args).fetchall()
     finally:

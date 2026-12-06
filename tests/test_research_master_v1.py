@@ -89,3 +89,40 @@ def test_reused_opening_under_a_second_ticker_is_not_a_second_market():
     plan = Registry("test", {"fit": (900, 2700)}, 0)
     with pytest.raises(ValueError, match="conflicting market identity"):
         master.parse_rows(payload, plan, "fit", "first6_btc", {"A": "a1"})
+
+
+def test_frozen_models_survive_json_exactly_and_keep_paired_samples():
+    import research_master_v1_frozen as frozen
+
+    def rows(prefix):
+        return [(f"{prefix}{i}", .32 + i / 100, .33 + i / 100, [i / 12], int(i % 3 != 0)) for i in range(30)]
+
+    training, cal = rows("fit"), rows("cal")
+    artifact = frozen.train(training, cal, "opening_settlement", {"A": "a1"})
+    restored = json.loads(json.dumps(artifact, allow_nan=False))
+    assert frozen.predict(restored, .38, .39, [.5]) == frozen.predict(artifact, .38, .39, [.5])
+    report = frozen.score(restored, rows("test"))
+    assert report["observed_rows"] == report["markets"] == 30
+    assert report["metric"] == "brier"
+    assert tuple(report["models"]["price_only"]["delta95_vs_price_only"]) == (0., 0.)
+    with pytest.raises(ValueError, match="input"):
+        frozen.predict(restored, .38, .39, [float("nan")])
+
+
+def test_frozen_cli_refuses_to_open_prospective_inputs_early(tmp_path, monkeypatch, capsys):
+    import research_master_v1_frozen as frozen
+
+    reg = tmp_path / "plan.json"
+    reg.write_text(json.dumps({"master_v1": {"frozen_protocol_sha256": "bound",
+                                             "versions_by_head": {"first6_btc": {"A": "pinned"}}}}))
+    monkeypatch.setattr(frozen, "registry", lambda path, digest: Registry(
+        digest, {"calibration": (0, 2), "prospective": (3, 9)}, 0))
+    monkeypatch.setattr(frozen, "protocol_sha256", lambda: "bound")
+    monkeypatch.setattr(frozen, "utc_now", lambda: 8)
+    monkeypatch.setattr(sys, "argv", ["master", "evaluate", "--head", "first6_btc", "--registry", str(reg),
+                                     "--registry-sha256", hashlib.sha256(reg.read_bytes()).hexdigest(),
+                                     "--artifact", str(tmp_path / "missing-artifact"), "--artifact-sha256", "none",
+                                     "--prospective", str(tmp_path / "missing-labels"), "--prospective-sha256", "none"])
+    with pytest.raises(SystemExit):
+        frozen.main()
+    assert "prospective phase is still sealed" in capsys.readouterr().err

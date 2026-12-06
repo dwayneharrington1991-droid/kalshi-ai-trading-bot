@@ -54,6 +54,7 @@ BRANCH = "fix/opening-selection-learning"
 
 LEVELS = ((5, "EMERGENCY"), (10, "BLOCK"), (15, "CRITICAL"), (20, "WARN"))
 RANK = {"OK": 0, "WARN": 1, "CRITICAL": 2, "BLOCK": 3, "EMERGENCY": 4}
+MAX_EXPORT_SOURCE_AGE_S = 7 * 24 * 3600
 EXPORT_MIN_FREE_GB = 1.0                # a phase export writes ~0.3 GB (measured in the dress rehearsal)
 RESTART_LIMIT, RESTART_WINDOW_S, RESTART_GAP_S = 3, 6 * 3600, 900
 REPORT_HOURS_UTC = (1, 13)
@@ -365,7 +366,7 @@ def phase_due(plan, phase, now, done):
         return False
     lo, hi = (epoch(x) for x in plan["windows"][phase])
     pro = epoch(plan["windows"]["prospective"][0])
-    if now < hi + 600:
+    if now < hi + 600 or now >= lo + MAX_EXPORT_SOURCE_AGE_S:
         return False
     return phase == "prospective" or now < pro
 
@@ -410,10 +411,10 @@ def table_snapshot(src, out, tables, lo, hi):
         venues = [v for (v,) in s.execute(f"SELECT DISTINCT venue FROM {table}")] if per_venue else [None]
         for v in venues:
             q = f"SELECT * FROM {table} WHERE " + ("venue=? AND " if v else "") + f"{col}>=? AND {col}<? ORDER BY {col}"
-            rows = s.execute(q, ((v, lo, hi) if v else (lo, hi))).fetchall()
-            if rows:
-                d.executemany(f"INSERT INTO {table} VALUES ({','.join('?' * len(rows[0]))})", rows)
-                n += len(rows)
+            cursor = s.execute(q, ((v, lo, hi) if v else (lo, hi)))
+            while batch := cursor.fetchmany(1024):
+                d.executemany(f"INSERT INTO {table} VALUES ({','.join('?' * len(batch[0]))})", batch)
+                n += len(batch)
         if col in ("ts",):
             d.execute(f"CREATE INDEX {table}_ts ON {table}(ts)")
         counts[table] = n
@@ -426,6 +427,8 @@ def table_snapshot(src, out, tables, lo, hi):
 def run_export(plan, phase, st, now):
     lo, hi = (epoch(x) for x in plan["windows"][phase])
     out = EXPORTS / phase
+    if (out / "DONE").exists():
+        raise RuntimeError("existing completion marker requires verification; export preserved")
     if out.exists():
         shutil.rmtree(out)                      # only an incomplete previous attempt (no DONE marker) reaches here
     out.mkdir(parents=True, mode=0o700)
@@ -460,8 +463,34 @@ def run_export(plan, phase, st, now):
                 "until_exclusive": plan["windows"][phase][1], "exported_at": now_iso(), "steps": steps, "files": files}
     raw = (json.dumps(manifest, indent=1, sort_keys=True) + "\n").encode()
     (out / "phase_manifest.json").write_bytes(raw)
-    (out / "DONE").write_text(hashlib.sha256(raw).hexdigest() + "\n")
+    tmp = out / ".DONE.tmp"
+    tmp.write_text(hashlib.sha256(raw).hexdigest() + "\n")
+    os.replace(tmp, out / "DONE")
     return manifest
+
+
+def completed_phase(plan, phase):
+    folder = EXPORTS / phase
+    if not (folder / "DONE").exists():
+        return False
+    raw = (folder / "phase_manifest.json").read_bytes()
+    if (folder / "DONE").read_text().split() != [hashlib.sha256(raw).hexdigest()]:
+        raise ValueError("completion marker does not match its manifest")
+    packet = json.loads(raw)
+    if (packet["schema"] != "sledgehammer-phase-export.v1" or packet["phase"] != phase
+            or packet["registry_sha256"] != REGISTRY_SHA or packet["code_commit"] != plan["code_commit"]
+            or [packet["since"], packet["until_exclusive"]] != plan["windows"][phase]):
+        raise ValueError("completed export lies outside its registered phase")
+    if not {"quotes/manifest.json", "quotes/kalshi.jsonl.gz"} <= packet["files"].keys():
+        raise ValueError("completed export is missing quote artifacts")
+    # Check the publication envelope on Oracle. Desktop independently hashes every
+    # file before use, without rereading hundreds of MB on Oracle every tick.
+    for rel, item in packet["files"].items():
+        path = folder / rel
+        if (not path.resolve().is_relative_to(folder.resolve()) or path.is_symlink()
+                or not path.is_file() or path.stat().st_size != item["bytes"]):
+            raise ValueError("completed export files are missing or incomplete")
+    return True
 
 
 def exports(st, now, storage_info):
@@ -470,9 +499,22 @@ def exports(st, now, storage_info):
     except Exception as exc:                     # noqa: BLE001 - reported, never fatal to the tick
         log("registry_unavailable", error=str(exc))
         return
-    done = {p for p in ("fit", "calibration", "prospective") if (EXPORTS / p / "DONE").exists()}
+    done, blocked = set(), set()
+    for phase in ("fit", "calibration", "prospective"):
+        try:
+            if completed_phase(plan, phase):
+                done.add(phase)
+        except (OSError, KeyError, ValueError, TypeError) as exc:
+            blocked.add(phase)
+            notify(st, f"export-invalid-{phase}", f"🚨 {phase} export marker invalid: {exc}. Files preserved.", now)
     st["exports_done"] = sorted(done)
     for phase in ("fit", "calibration", "prospective"):
+        if phase in blocked or phase in done:
+            continue
+        if now >= epoch(plan["windows"][phase][0]) + MAX_EXPORT_SOURCE_AGE_S:
+            notify(st, f"export-retention-{phase}",
+                   f"🚨 {phase} export missed the complete source-retention window. No substitute data exported.", now)
+            continue
         if not phase_due(plan, phase, now, done):
             continue
         tries = st.setdefault("export_tries", {}).get(phase, 0)

@@ -159,3 +159,8 @@ def test_low_resource_warnings_are_one_notice_not_one_per_job(monkeypatch, tmp_p
         dp.run_job(st, tmp_path, name, ["x.py"], tmp_path / f"{name}.npz")
     assert [j["status"] for j in st["jobs"].values()] == ["WAITING_RESOURCES"] * 3
     assert len(st["messages"]) == 1
+
+
+def test_engine_c_comparison_uses_the_torch_interpreter():
+    assert dp.interpreter("enginec-compare-kraken") == dp.PY_TORCH
+    assert dp.interpreter("freeze-bid-d3") == dp.interpreter("enginec-examples-kraken-fit") == dp.PY

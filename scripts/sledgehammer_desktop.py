@@ -32,6 +32,13 @@ ROOT = Path(__file__).resolve().parents[2]                  # C:\Users\dj_he\kal
 REPO = ROOT / "repo"
 DATA = Path(os.environ.get("SLEDGEHAMMER_DATA", ROOT / "research_r3"))
 PY = ROOT / "venv" / "Scripts" / "python.exe"
+# Engine C (research_engine_c.train_eval) imports torch, which the main venv lacks; research-venv-d has torch 2.15 CPU
+# with the same numpy 2.5.5 / scikit-learn 1.9.1. Interpreter choice only; the registered code and inputs are unchanged.
+PY_TORCH = Path(os.environ.get("SLEDGEHAMMER_TORCH_PY", ROOT / "research-venv-d" / "Scripts" / "python.exe"))
+
+
+def interpreter(name):
+    return PY_TORCH if name.startswith("enginec-compare-") else PY
 GIT_BIN = Path(r"C:\Program Files\Git\usr\bin")
 KEY = Path.home() / ".ssh" / "oracle-codespace-deploy"
 HOST = "opc@129.146.120.195"
@@ -335,7 +342,7 @@ def run_job(st, code, name, argv, out, deadline=None):
     try:
         with tempfile.TemporaryDirectory(prefix=f".{name}-", dir=out.parent) as folder:
             target = Path(folder) / out.name
-            command = [str(PY), str(code / "scripts" / args[0]),
+            command = [str(interpreter(name)), str(code / "scripts" / args[0]),
                        *(str(target) if arg == str(out) else arg for arg in args[1:])]
             env = dict(os.environ, OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", MKL_NUM_THREADS="1")
             r = subprocess.run(command, capture_output=True, text=True, cwd=str(code / "scripts"),

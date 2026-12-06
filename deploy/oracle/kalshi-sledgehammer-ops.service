@@ -1,0 +1,13 @@
+# SLEDGEHAMMER unattended monitoring: storage thresholds, data freshness + bounded self-healing, twice-daily report.
+# Read-only on market data; restarts only kalshi collector/scalp units with backoff; never deletes data; no orders.
+[Unit]
+Description=SLEDGEHAMMER ops monitor (storage, data health, self-healing, health report; signals only)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=opc
+Nice=5
+ExecStart=/usr/bin/python3 /home/opc/dual-ai-alerts/ops/sledgehammer_ops.py tick
+TimeoutStartSec=600
+MemoryMax=200M

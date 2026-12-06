@@ -1,0 +1,14 @@
+# SLEDGEHAMMER registered-phase exports (r3). Runs each phase once, only when that phase has ended; pinned,
+# fingerprint-verified code; nice 19 / idle I/O; read-only on sources; never exports a phase early.
+[Unit]
+Description=SLEDGEHAMMER registered research exports (signals only, read-only sources)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=opc
+Nice=19
+IOSchedulingClass=idle
+ExecStart=/usr/bin/python3 /home/opc/dual-ai-alerts/ops/sledgehammer_ops.py exports
+TimeoutStartSec=4h
+MemoryMax=700M

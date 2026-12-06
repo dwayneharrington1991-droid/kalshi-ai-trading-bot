@@ -46,6 +46,7 @@ def parse_rows(payload, plan, phase, head, versions):
     lo, hi = plan.spans[phase]
     minimum, maximum, target_type, horizon = HEADS[head]
     opens = {}
+    market_by_open = {}
     used = set()
     rows = []
     counts = Counter()
@@ -58,15 +59,18 @@ def parse_rows(payload, plan, phase, head, versions):
                 or not minimum <= decision - opening <= maximum
                 or side not in (("UP", "DOWN") if contract_head else ("UP",))):
             raise ValueError("invalid contract or decision clock")
-        if opens.setdefault(ticker, opening) != opening or (ticker, side, decision) in used:
+        if (opens.setdefault(ticker, opening) != opening or market_by_open.setdefault(opening, ticker) != ticker
+                or (ticker, side, decision) in used):
             raise ValueError("conflicting market identity or duplicate decision")
         used.add((ticker, side, decision))
         counts["eligible"] += 1
         ask = num(row.get("ask"), .20, .65) if contract_head else num(row.get("ask"), .0001, .9999)
         bid = num(row.get("bid"), .0001, .9999)
+        quote_at = row.get("quote_at")
         if (bid is None or ask is None or ask < bid
                 or (contract_head and (num(row.get("bid_size"), 1) is None or num(row.get("ask_size"), 1) is None))
-                or not _on_time(row.get("quote_at"), decision, minimum == maximum == 0, 5)):
+                or not _on_time(quote_at, decision, minimum == maximum == 0, 5)
+                or num(row.get("quote_event_at"), decision - 5, quote_at) is None):
             counts["quote_unavailable"] += 1
             continue
         values = []

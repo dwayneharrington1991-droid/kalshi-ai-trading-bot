@@ -4,12 +4,12 @@ This branch integrates Claude's `46150a5` and reviews Copilot's `08a0324`. The l
 
 ## One proposed adoption
 
-r1 could not freeze. r2 fixes the schedule but its three executable-bid/exit protocol fingerprints still fail on the integrated source. The older Codex four-hour proposal is withdrawn in favor of r2's six-hour schedule. r3 preserves r2's windows and protected inventory, records r2's original checksum, and pins the current fingerprints plus recursive local source hashes, the target-table artifact and the explicit 20¢/65¢/70¢ entry policy. Git retains all three originals/proposals. Run the verifier below on the exact adopted source revision before export, freeze and evaluation:
+r1 could not freeze. r2 fixes the schedule but its three executable-bid/exit protocol fingerprints still fail on the integrated source. The older Codex four-hour proposal is withdrawn in favor of r2's six-hour schedule. r3 preserves r2's windows and protected inventory, records r2's original checksum, and pins the current fingerprints plus recursive local source hashes, the target-table artifact and the explicit 20¢/65¢/70¢ entry policy. Git retains all three originals/proposals. Claude independently confirmed the mismatches originated in a Windows CRLF checkout. The proposal uses Claude's LF-canonical verifier and adds target-table byte verification and explicit policy checks. Run it on the exact adopted source before export, freeze and evaluation:
 
 ```bash
 plan=research_artifacts/cohorts/sledgehammer-cohort-20261208-r3.json
 read -r plan_sha _ < "$plan.sha256"
-python scripts/verify_sledgehammer_protocols.py "$plan" "$plan_sha"
+python scripts/registry_fingerprints.py verify --registry "$plan" --registry-sha256 "$plan_sha"
 ```
 
 Claude should adopt exactly one manifest before fit data exist. This PR does not declare an operational study change. MASTER v1 has a candidate freeze fingerprint in the audit manifest and still needs a separate `master_v1` input/head/version declaration and independently verified labels. No automatically added heads or model promotion.

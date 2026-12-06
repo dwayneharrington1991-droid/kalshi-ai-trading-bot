@@ -29,3 +29,28 @@ def test_closure_is_transitive_and_line_ending_independent(tmp_path, monkeypatch
 def test_real_registered_tools_reach_the_policy_module():
     files = rf.closure(["research_joint_bid"])
     assert "scripts/telegram_policy.py" in files and "scripts/research_bid_intervals.py" in files
+
+
+def test_verifier_checks_non_code_artifact_and_policy(tmp_path, monkeypatch):
+    import hashlib
+    import telegram_policy
+
+    scripts = tmp_path / "scripts"
+    scripts.mkdir()
+    (scripts / "a.py").write_text("x = 1\n")
+    table = tmp_path / rf.TARGET_TABLE
+    table.parent.mkdir(parents=True)
+    table.write_bytes(b"table bytes")
+    monkeypatch.setattr(rf, "ROOT", tmp_path)
+    monkeypatch.setattr(rf, "SCRIPTS", scripts)
+    plan = {"dependency_fingerprints": {"entries": ["a"], "files": rf.closure(["a"])},
+            "artifact_sha256": {rf.TARGET_TABLE: hashlib.sha256(table.read_bytes()).hexdigest()},
+            "entry_policy": {key: getattr(telegram_policy, key) for key in rf.POLICY}}
+    assert rf.verify(plan) == 1
+    plan["entry_policy"]["SCALP_MAX_BUY"] = .71
+    with pytest.raises(SystemExit, match="entry policy"):
+        rf.verify(plan)
+    plan["entry_policy"]["SCALP_MAX_BUY"] = .70
+    table.write_bytes(b"different table")
+    with pytest.raises(SystemExit, match="target-table"):
+        rf.verify(plan)

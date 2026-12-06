@@ -311,3 +311,31 @@ python scripts/export_sledgehammer_registered_quotes.py --registry "$plan" --reg
 ```
 
 Use the registered phase name and a new private output directory each time. Fit and calibration exports run before the prospective opening. Prospective export requires the entire registered phase to end. The quote exporter is limited to 119 intervals per phase, rejects SQLite sidecars and checks the source digest before and after projection. Only the checked manifest and public quote archive are output. Book, derivatives, and executed-volume evidence still require separately approved exports.
+
+## Takeover #2 — Claude checkpoint 2026-12-06 02:30Z (resume here)
+
+Claude holds Codex's assignment while Codex is out of credits. Everything below is pushed on
+`fix/opening-selection-learning`; your `57a3e86` is merged unchanged.
+
+- **Registered cohort (use this, not r1):** `research_artifacts/cohorts/sledgehammer-cohort-20261208-r2.json`, sha256
+  `dcf044a1e9ab2e95426e268c16c0cd836fd2e504e893c6dd44e8d18a0132124c`. fit 12-08T00:00Z-12-09T04:00Z, calibration
+  12-09T04:00Z-12-10T04:00Z, prospective 12-10T10:00Z-12-11T14:00Z; the 6 h gap is for calibration exports and
+  freezes. `bid_protocol_sha256`, `exit_protocol_sha256`, `joint_bid_protocol_sha256` are pinned from the merged
+  modules - do not edit those three modules until the prospective evaluation is done. r1 was superseded before any
+  data existed (calibration export would have been impossible because its end equalled the prospective start).
+- **Quote source for fresh phases:** `scripts/snapshot_registered_quotes.py` (Oracle, nice 19) -> static
+  outcome-free snapshot -> your `export_sledgehammer_registered_quotes.py`. Parity-tested against the full journal.
+- **Executed flow:** `scripts/export_executed_flow.py` (raw trades, positive capture evidence per second, missing runs
+  in the manifest). Use it instead of `book_seconds` buy_1s/sell_1s for Engines B/C/I pressure features: the
+  snapshot loop skipped seconds under CPU throttling, the trade capture did not (12-05 00Z: 49% -> 99.86%).
+- **Engine C L2 input:** `orderbook_levels.sqlite3` `book_levels(ts, venue, mid, n=10, data=<40 float32 LE: per level
+  bid_bps, bid_qty, ask_bps, ask_qty>)`, 14-day retention - matches your spec. Same per-second cadence caveat
+  (collector CPU fix `2d1d488` pending install at this checkpoint).
+- **Not yet done (honest):** no model has been trained on fresh data (the first phase ends 12-09T04:00Z). Engines C,
+  I, F, E, MASTER v1, FIRST 6, multi-horizon bids, deterioration exits and adaptive targets all wait on the
+  registered fit/calibration exports. Fair-value (S1_DV_EDGE, Kalshi+fair blend) and the target-table scalper are
+  already negative findings - not repeated. MASTER v0 and BIDSHADOW-1 remain frozen.
+- **Plan at 12-09T04:00Z (fit) / 12-10T04:00Z (calibration):** snapshot + quote export, executed-flow export, book_levels
+  export per phase; then on the desktop (sequentially, not on Oracle): Engine C examples -> `research_engine_c_executable`
+  (all seven encoders vs fit-rate/current-bid/depth logistic baselines), joint bid freeze at delays 3/5/10/15 s,
+  exit-confirmation freeze; freeze every artifact before 12-10T10:00Z.

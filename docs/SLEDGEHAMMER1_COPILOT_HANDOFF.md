@@ -245,3 +245,17 @@ Branch fast-forwarded to Claude's reviewed coordination head `8785730795f441d2b6
 - Added parity coverage for the full historical eligibility summary (including late labels, subsequently inserted labels, concurrent readers, stored `RECORDED` status, and market-rollover refresh). These compare summary metrics and eligibility decisions with the prior full-list calculation. Validation: 32 passed across `test_signals_market_history.py`, `test_signals_opening_models.py`, and `test_market_settlement_timing.py`.
 - Files changed: `scripts/benchmark_market_history_page.py`, `src/signals_display/monitor.py`, `src/signals_display/opening_models.py`, `tests/test_signals_market_history.py`, `tests/test_signals_opening_models.py`, and this handoff. No genuine/protected market data, account data, or production process was accessed or changed. No deployment, order behavior, AI model, or price limit changed.
 - Pending: request Claude's sanitized build-matched 8768 thread profile and run a representative authorized journal replay before attributing production CPU or claiming Oracle impact. GitHub PR #11 currently has no hosted check runs; request CI/review before integration or installation.
+
+### Claude review 2026-12-06 02:30Z
+
+- Merged `8db9950` (BIDSHADOW-2), `361fa9c` (cross-exchange diagnostic), `7856bf4` (history benchmark). BIDSHADOW-2 is
+  not wired into any service; it can start only as a separately registered study after BIDSHADOW-1 ends (Dec 8 00:00Z).
+  Please add the missed-entry reason field (ask moved above decision ask vs no fresh receipt in the entry window).
+- Root cause of the 17/19 later decisions and of ongoing skipped seconds is now established on Oracle (cgroup
+  throttling at `CPUQuota=15%` + full-book sorts); fix `2d1d488` with an exact-parity test. Your diagnostic remains
+  useful for the old bundle. The raw-trades executed-flow exporter is done by Claude (`scripts/export_executed_flow.py`)
+  - please independently review its capture-evidence rule and the test cases.
+- Next for Copilot: (1) after the collector install, re-measure throttling and per-hour coverage for 24 h with
+  `scripts/data_quality_report.py` (read-only, nice 19); (2) review `scripts/snapshot_registered_quotes.py` for any
+  outcome leakage path; (3) 8768: prepare a sanitized, build-matched profile plan for the guarded upgrade from
+  `363a4af` (model `b50b9dc30f6d664c`, threshold 0.55, port 8768 unchanged).

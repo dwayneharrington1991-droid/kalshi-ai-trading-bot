@@ -4,7 +4,7 @@
   1. STORAGE: disk free, journal/database/WAL sizes and growth, projected days to the 10 GB installer gate and to
      full. Levels OK > 20 GB, WARN <= 20, CRITICAL <= 15, BLOCK <= 10 (writes ops/STORAGE_BLOCK so installers and
      nonessential jobs stop), EMERGENCY <= 5. One Telegram notice per level change (and a reminder every 12 h while at
-     CRITICAL or worse). Safe mitigation deletes ONLY this tool's own expendable scratch files (`/tmp/sledgehammer-*`
+     CRITICAL or worse). Safe mitigation deletes ONLY this tool's own expendable scratch files (`/tmp/sledgehammer-ops-*`
      older than 2 days). It never deletes databases, journals, exports, archives or research records.
   2. DATA HEALTH + SELF-HEALING: newest-row age per source (Coinbase/Kraken book seconds and raw trades, 10-level
      depth, extra venues, derivatives, cross-market, Kalshi quotes via 8770, MASTER v0 / BIDSHADOW shadow files,
@@ -218,7 +218,7 @@ def storage(st, now):
         st["storage_alert_at"] = now
     st["storage_level"] = level
     if RANK[level] >= RANK["CRITICAL"]:
-        for f in Path("/tmp").glob("sledgehammer-*"):
+        for f in Path("/tmp").glob("sledgehammer-ops-*"):
             try:
                 if now - f.stat().st_mtime > 2 * 86400:
                     shutil.rmtree(f) if f.is_dir() else f.unlink()

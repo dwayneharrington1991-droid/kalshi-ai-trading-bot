@@ -35,7 +35,7 @@ Originals r1, r2 and the Codex amendment are kept unchanged and marked supersede
 **Installed unattended workflows**
 - Oracle `kalshi-sledgehammer-ops.timer` -> `~/dual-ai-alerts/ops/sledgehammer_ops.py tick` (8x/hour, outside opening
   windows): storage levels 20/15/10/5 GB with one Telegram notice per change (1 GB hysteresis, 12 h reminder at
-  CRITICAL+), BLOCK flag at 10 GB, only `/tmp/sledgehammer-*` scratch auto-removed; freshness of 12 sources with
+  CRITICAL+), BLOCK flag at 10 GB, only `/tmp/sledgehammer-ops-*` scratch auto-removed; freshness of 12 sources with
   bounded self-healing restarts (3 per unit per 6 h, >= 15 min apart, then alert); CPU throttling, lock bursts, low
   memory; desktop status forwarding + desktop-silent alert; health report 01:00 and 13:00 UTC. Telegram = kind
   WATCHDOG through the 8770 outbox (WATCHDOG added to telegram.json kinds; backup `telegram.json.bak-20261206T033716Z`;

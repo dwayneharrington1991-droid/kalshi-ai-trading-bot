@@ -61,5 +61,5 @@ Recommended order: 1 (or 2) now, 3 optional, 4 as the long-term fix.
 
 `kalshi-sledgehammer-ops.timer` (8 runs/hour): thresholds WARN 20 GB / CRITICAL 15 GB / BLOCK 10 GB (writes
 `~/dual-ai-alerts/ops/STORAGE_BLOCK`) / EMERGENCY 5 GB, one Telegram notice per level change plus a 12-hour reminder
-at CRITICAL or worse, 1 GB hysteresis. Automatic mitigation removes only `/tmp/sledgehammer-*` scratch files older
+at CRITICAL or worse, 1 GB hysteresis. Automatic mitigation removes only `/tmp/sledgehammer-ops-*` scratch files older
 than 2 days. It never deletes databases, journals, exports, archives or research records.

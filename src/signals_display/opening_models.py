@@ -14,6 +14,7 @@ import math
 import re
 from pathlib import Path
 import sqlite3
+import threading
 from time import perf_counter
 
 from . import learning
@@ -103,12 +104,35 @@ def _opening_rows(db, asof):
 # identical to a full recomputation. Reasons decided before that test never depend on asof.
 _ASSESS_MEMO = {}
 _ASSESS_MEMO_MAX = 200_000
+_ASSESS_MEMO_LOCK = threading.Lock()
 _REASONS_BEFORE_CHRONOLOGY = {
     "NO_FROZEN_OPENING_RECORD",
     "OPENING_PROBABILITY_UNAVAILABLE",
     "INCOMPATIBLE_FEATURE_VERSION",
     "INVALID_OFFICIAL_OUTCOME",
 }
+
+
+def opening_memo_identity(db):
+    """Memoization is safe only on a file-backed main journal with immutable openings."""
+    attached = db.execute("PRAGMA database_list").fetchall()
+    if len(attached) != 1 or attached[0][1] != "main" or not attached[0][2]:
+        return None
+    protection = db.execute(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND tbl_name='btc_engine_opening' "
+        "AND name IN ('btc_engine_opening_no_update','btc_engine_opening_no_delete')"
+    ).fetchone()[0]
+    if protection != 2:
+        return None
+    try:
+        path = Path(attached[0][2]).resolve()
+        info = path.stat()
+    except OSError:
+        return None
+    if not info.st_ino:
+        return None
+    schema = db.execute("PRAGMA main.schema_version").fetchone()[0]
+    return str(path), info.st_dev, info.st_ino, schema
 
 
 def _opening_keys(db, asof):
@@ -123,9 +147,11 @@ def _opening_keys(db, asof):
     )
 
 
-def _assess_memoized(db, key, asof):
+def _assess_memoized(db, key, asof, scope):
     """(reason, eligible ticker, eligible label_available_at) exactly as _assess_opening decides."""
-    cached = _ASSESS_MEMO.get(key)
+    memo_key = (scope, *key)
+    with _ASSESS_MEMO_LOCK:
+        cached = _ASSESS_MEMO.get(memo_key)
     if cached is not None:
         reason, ticker, label, observed = cached
         if reason in _REASONS_BEFORE_CHRONOLOGY or (observed is not None and observed <= asof):
@@ -139,12 +165,14 @@ def _assess_memoized(db, key, asof):
     raw = (*key[:5], payload, key[6], key[7])
     row, reason = _assess_opening(raw, asof)
     ticker, label = (row["ticker"], row["label_available_at"]) if row is not None else (None, None)
-    if reason != "INVALID_PREDICTION_LABEL_CHRONOLOGY" and len(_ASSESS_MEMO) < _ASSESS_MEMO_MAX:
+    if reason != "INVALID_PREDICTION_LABEL_CHRONOLOGY":
         try:
             observed = timestamp(key[6])
         except (ValueError, TypeError, AttributeError, OverflowError):
             observed = None
-        _ASSESS_MEMO[key] = (reason, ticker, label, observed)
+        with _ASSESS_MEMO_LOCK:
+            if len(_ASSESS_MEMO) < _ASSESS_MEMO_MAX:
+                _ASSESS_MEMO[memo_key] = (reason, ticker, label, observed)
     return reason, ticker, label
 
 
@@ -240,8 +268,14 @@ def dataset_coverage(db, asof=None):
     newest_eligible = None
     newest_eligible_label = None
     recent = deque(maxlen=20)
-    for key in _opening_keys(db, asof).fetchall():
-        reason, ticker, label = _assess_memoized(db, tuple(key), asof)
+    scope = opening_memo_identity(db)
+    rows = _opening_keys(db, asof) if scope is not None else _opening_rows(db, asof)
+    for key in rows:
+        if scope is None:
+            row, reason = _assess_opening(key, asof)
+            ticker, label = (row["ticker"], row["label_available_at"]) if row is not None else (None, None)
+        else:
+            reason, ticker, label = _assess_memoized(db, tuple(key), asof, scope)
         counts[reason] = counts.get(reason, 0) + 1
         recent.append({"ticker": key[0], "label_available_at": key[6], "status": reason})
         if ticker is not None or reason == "ELIGIBLE":

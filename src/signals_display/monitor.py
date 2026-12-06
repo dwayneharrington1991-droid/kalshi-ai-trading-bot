@@ -1501,6 +1501,8 @@ class Journal:
         self._last_learning_sample = {}
         self._strategy_cache = None
         self._strategy_cache_lock = threading.Lock()
+        self._opening_direction_memo = {}
+        self._opening_direction_lock = threading.Lock()
         try:
             existing_size = Path(self.path).stat().st_size
         except FileNotFoundError:
@@ -2895,42 +2897,66 @@ class Journal:
             },
         }
 
-    def learning_readiness(self):
+    def learning_readiness(self, asof=None):
+        from .opening_models import dataset_coverage, opening_memo_identity
+        from .prediction_engine import direction_label, recorded_opening_direction
+
+        asof = asof or utcnow()
+        cutoff = asof.isoformat()
+
+        def opening_flags(payload, probability):
+            try:
+                value = json.loads(payload) if payload else None
+            except (TypeError, ValueError):
+                value = None
+            if not isinstance(value, dict):
+                value = {"up": probability}
+            if "model_selection" in value and not isinstance(value["model_selection"], dict):
+                value = {**value, "model_selection": {}}
+            model = str(value.get("model") or "opening24h-zero-drift-final-average-v1")
+            return recorded_opening_direction(value), model.startswith("opening24h-zero-drift")
+
         with self.read() as db:
             count = db.execute(
-                "SELECT COUNT(*) FROM forecast_outcomes WHERE origin='official'"
+                "SELECT COUNT(*) FROM forecast_outcomes WHERE origin='official' AND julianday(observed_at)<=julianday(?)",
+                (cutoff,),
             ).fetchone()[0]
             reviews = db.execute("SELECT payload FROM learning_contract_reviews").fetchall()
             multi_rows = db.execute(
                 "SELECT asset,probability_up,outcome FROM multi_asset_openings "
                 "WHERE status='EXPERIMENTAL' AND probability_up IS NOT NULL AND outcome IS NOT NULL"
             ).fetchall()
-            # btc_engine_opening is immutable (no-update/no-delete triggers), so each row's
-            # derived direction/fallback flags are computed once per process and only new
-            # rows' payloads (~31 KB each) are read and parsed (8768 CPU, 2026-12-06 profile).
+            scope = opening_memo_identity(db)
+            fields = "o.payload" if scope is None else "NULL AS payload"
             opening_rows = db.execute(
-                """SELECT o.ticker,o.up,f.outcome FROM btc_engine_opening o
+                f"""SELECT o.ticker,o.up,f.outcome,o.generated_at,{fields} FROM btc_engine_opening o
                 JOIN forecast_outcomes f ON f.ticker=o.ticker AND f.origin='official'
                 WHERE o.mode='PUBLIC MARKET DATA' AND o.up IS NOT NULL
-                ORDER BY o.generated_at"""
+                AND julianday(f.observed_at)<=julianday(?)
+                ORDER BY o.generated_at""",
+                (cutoff,),
             ).fetchall()
-            opening_memo = self.__dict__.setdefault("_opening_direction_memo", {})
-            new_payloads = {}
+            derived = []
             for row in opening_rows:
-                ticker = row["ticker"]
-                if ticker not in opening_memo and ticker not in new_payloads:
-                    new_payloads[ticker] = db.execute(
-                        "SELECT payload FROM btc_engine_opening "
-                        "WHERE mode='PUBLIC MARKET DATA' AND ticker=?",
-                        (ticker,),
+                key = (scope, row["ticker"], row["generated_at"], row["up"])
+                with self._opening_direction_lock:
+                    flags = self._opening_direction_memo.get(key) if scope is not None else None
+                if flags is None:
+                    payload = row["payload"] if scope is None else db.execute(
+                        "SELECT payload FROM btc_engine_opening WHERE mode='PUBLIC MARKET DATA' AND ticker=?",
+                        (row["ticker"],),
                     ).fetchone()[0]
+                    flags = opening_flags(payload, row["up"])
+                    if scope is not None:
+                        with self._opening_direction_lock:
+                            if len(self._opening_direction_memo) < 200_000:
+                                self._opening_direction_memo[key] = flags
+                derived.append((*flags, row["up"], row["outcome"]))
             memory_row = db.execute(
                 "SELECT COUNT(*),COALESCE(SUM(samples),0),MAX(last_observed_at) "
                 "FROM intelligence_minute_memory"
             ).fetchone()
-            from .opening_models import dataset_coverage
-
-            opening_coverage = dataset_coverage(db)
+            opening_coverage = dataset_coverage(db, asof)
         opening_mistakes = sum(
             json.loads(row[0]).get("opening", {}).get("correct") is False for row in reviews
         )
@@ -2942,33 +2968,6 @@ class Journal:
         for group in multi_asset.values():
             group["brier"] /= group["settled_samples"]
             group["status"] = "INSUFFICIENT_FOR_ASSET_MODEL_PROMOTION"
-        from .prediction_engine import recorded_opening_direction
-
-        def saved_direction(row):
-            try:
-                value = json.loads(row["payload"]) if row["payload"] else {"up": row["up"]}
-            except (TypeError, ValueError, json.JSONDecodeError):
-                value = {"up": row["up"]}
-            return recorded_opening_direction(value)
-
-        from .prediction_engine import direction_label
-
-        def fallback_record(row):
-            try:
-                value = json.loads(row["payload"]) if row["payload"] else {}
-            except (TypeError, ValueError, json.JSONDecodeError):
-                value = {}
-            model = str(value.get("model") or "opening24h-zero-drift-final-average-v1")
-            return model.startswith("opening24h-zero-drift")
-
-        derived = []
-        for row in opening_rows:
-            ticker = row["ticker"]
-            if ticker not in opening_memo:
-                source = {"payload": new_payloads[ticker], "up": row["up"]}
-                opening_memo[ticker] = (saved_direction(source), fallback_record(source))
-            direction, fallback = opening_memo[ticker]
-            derived.append((direction, fallback, row["up"], row["outcome"]))
         opening_directional = [item for item in derived if item[0] in {"UP", "DOWN"}]
         opening_correct = sum(
             (item[0] == "UP") == bool(item[3]) for item in opening_directional

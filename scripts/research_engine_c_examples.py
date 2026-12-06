@@ -59,8 +59,8 @@ def main():
         lo, hi = plan.spans[args.phase]
         if not hi <= utc_now() < plan.spans["prospective"][0]:
             raise ValueError("prepare a mature development phase before the prospective opening")
-        if args.window < 15 or args.window % 5:
-            raise ValueError("depth window must be at least 15 seconds and divisible by five")
+        if not 20 <= args.window <= 300 or args.window % 10:
+            raise ValueError("depth window must be 20–300 seconds and divisible by ten")
         if args.depth.is_symlink() or not args.depth.is_file() or any(
             Path(str(args.depth) + suffix).exists() for suffix in ("-wal", "-shm", "-journal")
         ):
@@ -73,7 +73,8 @@ def main():
                                 args.delay, args.horizon, args.window)
         metadata = {"schema": "engine-c-executable.v1", "counts": counts, "phase": args.phase, "venue": args.venue,
                     "registry_sha256": plan.digest, "quotes_manifest_sha256": args.quotes_sha256,
-                    "depth_sha256": args.depth_sha256, "horizon": args.horizon, "delay": args.delay}
+                    "depth_sha256": args.depth_sha256, "horizon": args.horizon, "delay": args.delay,
+                    "window": args.window}
         if rows:
             tensors, records = zip(*rows)
             with args.out.open("xb") as stream:

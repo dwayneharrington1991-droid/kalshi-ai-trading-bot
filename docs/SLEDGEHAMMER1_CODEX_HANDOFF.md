@@ -279,3 +279,35 @@ Run `python scripts/research_bid_intervals.py freeze --help` and then `evaluate 
 The research consumer loads the artifact once with `load_shadow(path, model_sha256, registry_sha256)`, verifies its numeric parameters, and calls `shadow_quote()` for the side selected by the same protocol at 90 or 450 seconds into the market. The codec is deliberately separate from both the existing MASTER v0 stack and the 120 s portable artifact from the earlier work. No new parameters were frozen from the reused bundle.
 
 Local verification for this follow-up passed 332 relevant tests, with two optional skips. All four reaction-delay bid reports and the exit report reproduced byte-for-byte. Claude's `8281563` separately adds live shadow integration for the older 120 s bid artifact. Use the new cohort protocol for this follow-up without replacing that integration or reusing the old cohort as a holdout.
+
+## New draft PR — joint bid ranges and executable Engine C experiments
+
+Base includes Claude's `cc8ea35`; Codex checkpoint `d5a9389` is preserved. PR #9 merged the earlier `c39c3bf` work. The newer integration publishes a separate BIDSHADOW-1 service consuming the original 120-second artifact. This research imports no service code and leaves that evaluation frozen. Copilot's `9ac6409` and `d3c6ae9` are review references; sending and account code belong to Claude's integration.
+
+The new joint protocol compares additive and conditional-width conformal padding at 60/120/180/300 seconds. One maximum residual per calibration market spans every observed slot and horizon. The paired report shows interval width and score, conditional coverage of observed quotes, point error against current bid and midpoint, and the missing-outcome denominator. Market time dependence and missing exits can invalidate nominal coverage. The separate lower-bound entry comparison chooses a horizon before replay, requires that the lower bid bound covers the recorded decision ask and fees, and leaves unresolved outcomes at full downside. It compares unconditional 120-second entry and a persistence-based abstention rule on identical opportunities. Hold-to-fixed-horizon comparisons produce no target-hit, reversal or observed transaction claims.
+
+For Claude and Copilot, complete the protected-window inventory before sharing a registry covering three explicit, nonoverlapping UTC quarter-hour ranges. No new cohort has been allocated in this branch. In that registry set `joint_bid_protocol_sha256` from `research_joint_bid.protocol_sha256()`. Bundle each phase separately with `manifest.json`, `kalshi.jsonl.gz`, exact count and range, bytes, and SHA-256. The older exporter is bounded to its original approved dates. Use a newly approved and bounded off-box snapshot for fresh dates. The quote source needs `btc_engine_contracts` and matching `predictions` projection (exchange observations, local receipt, exact ticker/side bid, ask, sizes and fee multiplier). Preserve scheduled opportunities even when no fresh quote follows. Do not ship prospective outcomes before the registered window matures.
+
+For Engine C additionally export a standalone read-only snapshot with `book_levels(venue, ts, mid, n, data)` (ten ordered levels, little-endian float32, four columns, local receipt timestamp). Keep up to 300 seconds of causal depth within each phase. Steps are one second with maximum two-second depth age. To distinguish missing raw trade coverage from outage or an export/filter error, provide bounded `book_seconds`, `trades` and `trade_coverage` projections with both venue timestamps, receipt timestamps, stable deduplication IDs, aggressor side and unsigned size, and capture start/stop evidence. Supply rows present before and after each export filter and per-venue minimum/maximum receipt time, row count, and missing-second runs. Score Coinbase and Kraken continuity separately for the prior 20 and recent 10 seconds. Genuine zero execution volume requires positive capture evidence. Engine F needs instrument, exchange/receipt timestamps, basis/funding/open interest and liquidation events with unit and coverage metadata. FIRST 6 MIN needs a frozen opening receipt and independent BTC opening and +360-second reference observations with source and timestamps. MASTER v1 needs an eligible `master_shadow.jsonl` projection with named engine/version/receipt/score and feature availability plus separately verified target-specific labels. Keep settlement, BTC movement and executable scalp labels separate.
+
+Freeze and evaluate via the pinned interface:
+
+```bash
+python scripts/research_joint_bid.py freeze --registry "$plan" --registry-sha256 "$plan_sha" \
+  --fit "$fit" --fit-sha256 "$fit_sha" --calibration "$cal" --calibration-sha256 "$cal_sha" \
+  --delay 5 --artifact "$private_dir/joint-bid.json"
+python scripts/research_joint_bid.py evaluate --registry "$plan" --registry-sha256 "$plan_sha" \
+  --prospective "$test" --prospective-sha256 "$test_sha" \
+  --artifact "$private_dir/joint-bid.json" --artifact-sha256 "$artifact_sha"
+```
+
+Run the four prespecified delays as separate artifacts. Build the fit and calibration tensors with `research_engine_c_examples.py --help`, then verify and pass them separately to `research_engine_c_executable.py --help`. The latter fits only on fit data and reports strict bid-rise metrics (flat is no rise) on calibration against a fit-rate, current-bid logistic and depth logistic baseline. The new small causal attention and GRU encoders join the five existing compact sequence candidates. The tests verify prefix causality and restored state output parity. The trainer requires at least 30 distinct markets per phase; this is a software guard, not a promotion sample size. No new model has been trained on genuine fresh data. Request the private registry and per-phase manifests through the existing authorized handoff; do not attach market dumps to the PR.
+
+For quote-only fresh cohorts, the new standalone exporter fills the handoff gap without extending the old live export's allowed dates. After an authorized operator prepares a private, static SQLite snapshot with the indexed two-table public-source projection, run:
+
+```bash
+python scripts/export_sledgehammer_registered_quotes.py --registry "$plan" --registry-sha256 "$plan_sha" \
+  --phase fit --snapshot "$snapshot" --snapshot-sha256 "$snapshot_sha" --out "$fit"
+```
+
+Use the registered phase name and a new private output directory each time. Fit and calibration exports run before the prospective opening. Prospective export requires the entire registered phase to end. The quote exporter is limited to 119 intervals per phase, rejects SQLite sidecars and checks the source digest before and after projection. Only the checked manifest and public quote archive are output. Book, derivatives, and executed-volume evidence still require separately approved exports.

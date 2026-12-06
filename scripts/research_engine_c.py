@@ -11,6 +11,8 @@ Architectures (small, CPU-trainable; ideas from the literature, not reproduction
   causal_tcn     dilated causal temporal conv baseline on level-flattened features
   lit_lite       structured temporal/level patches, spatial self-attention, then temporal LSTM
   lobert_lite    causal Transformer over per-second book-state tokens
+  gated_gru      small shared level encoder followed by a gated recurrent model
+  causal_attn    single causal attention block with learned time positions
 Each is compared with a logistic model on hand-made depth features (imbalance at 1/5/10 levels, change over 10 s)
 on a chronological split. The LiT/LOBERT labels describe compact,
 research-only architecture analogues; they are not reproductions of published implementations or pretrained
@@ -209,8 +211,40 @@ def build_models(W):
         def forward(self, x):
             return self.head(self.encode(x)[:, -1]).squeeze(-1)
 
+    class GatedGRU(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.level = nn.Linear(5, 8)
+            self.gru = nn.GRU(N_LEVELS * 8, 16, batch_first=True)
+            self.head = nn.Linear(16, 1)
+
+        def encode(self, x):
+            states = torch.tanh(self.level(x)).flatten(2)
+            return self.gru(states)[0]
+
+        def forward(self, x):
+            return self.head(self.encode(x)[:, -1]).squeeze(-1)
+
+    class CausalAttention(nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.book = nn.Linear(N_LEVELS * 5, 16)
+            self.position = nn.Parameter(torch.zeros(W, 16))
+            self.layer = nn.TransformerEncoderLayer(16, 2, 32, dropout=0.1, batch_first=True)
+            self.head = nn.Linear(16, 1)
+            self.register_buffer("mask", torch.ones(W, W, dtype=torch.bool).triu(1), persistent=False)
+
+        def encode(self, x):
+            length = x.shape[1]
+            tokens = self.book(x.flatten(2)) + self.position[:length]
+            return self.layer(tokens, src_mask=self.mask[:length, :length])
+
+        def forward(self, x):
+            return self.head(self.encode(x)[:, -1]).squeeze(-1)
+
     return {"deeplob_lite": DeepLOBLite, "tlob_lite": TLOBLite, "causal_tcn": CausalTCN,
-            "lit_lite": LiTLite, "lobert_lite": LOBERTLite}
+            "lit_lite": LiTLite, "lobert_lite": LOBERTLite,
+            "gated_gru": GatedGRU, "causal_attn": CausalAttention}
 
 
 def train_eval(name, Xtr, ytr, Xva, yva, epochs=8, seed=0):

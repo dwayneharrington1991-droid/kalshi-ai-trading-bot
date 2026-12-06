@@ -189,3 +189,36 @@ def test_registered_study_records_only_during_its_own_window(tmp_path, monkeypat
     assert restarted.recorder.summary()["missed_entry"] == 2
     restarted.step(1830., market, _row(30.), True)
     assert restarted.recorder.summary()["predictions"] == 2
+
+
+def test_sealed_evaluation_and_matched_persistence_replay(tmp_path):
+    import sys
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import research_bidshadow2_evaluate as evaluate
+    from scripts import scalp_bidshadow_study as adapter, scalp_bidshadow_v2 as v2
+
+    artifact, sha = _artifact(tmp_path)
+    snapshot = tmp_path / "bid-shadow-v2.sqlite3"
+    spec = {"schema": "bidshadow2-study.v1", "mode": "shadow_only", "artifact_sha256": sha,
+            "start": "1970-01-01T00:00:00Z", "end": "1970-01-01T00:15:00Z",
+            "registered_at": "1969-12-31T23:55:00+00:00",
+            "protected_windows": {"other": ["1970-01-01T00:15:00Z", "1970-01-01T00:30:00Z"]},
+            "code_sha256": {k: evaluate.sha(m.__file__) for k,m in
+                            (("adapter", adapter), ("recorder", v2), ("bid_logic", v1))}}
+    with pytest.raises(ValueError, match="still sealed"):
+        evaluate.evaluate(snapshot, "not read", spec, now=lambda: 899)
+    book = {"ticker": "KXBTC15M-TEST", "opens": 0.}
+    worker = DurableBidShadow(artifact, snapshot, sha)
+    worker.step(30.5, book, _row(30.), True)
+    worker.step(36., book, _row(36.), True)
+    worker.step(161.5, book, _row(161., up_bid=.51, up_ask=.53), True)
+    digest = evaluate.sha(snapshot)
+    report = evaluate.evaluate(snapshot, digest, spec, now=lambda: 900)
+    assert report["prediction_outcomes"]["OBSERVED"] == 2
+    assert report["observed_markets"] == 1
+    assert report["matched_bid_persistence_mae"] == pytest.approx(.11)
+    assert evaluate.sha(snapshot) == digest
+    invalid = {**spec, "protected_windows": {"overlap": ["1970-01-01T00:00:00Z", "1970-01-01T00:15:00Z"]}}
+    with pytest.raises(ValueError, match="overlaps protected"):
+        evaluate.evaluate(snapshot, "not read", invalid, now=lambda: 900)

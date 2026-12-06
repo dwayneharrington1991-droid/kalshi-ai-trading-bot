@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from research_master_v1 import HEADS, MIN_MARKETS, parse_rows
+from research_master_v1 import EXCHANGE_QUOTE_CLOCK, HEADS, MIN_MARKETS, parse_rows
 from research_scalp import num
 from research_sledgehammer_cohort import pinned_json, protocol_digest, registry, utc_now
 from research_xex import cluster_ci
@@ -106,8 +106,8 @@ def score(artifact, rows):
                               "delta95_vs_price_only": cluster_ci(by_market[mode])} for mode, values in losses.items()}}
 
 
-def read_rows(payload, plan, phase, head, versions):
-    return parse_rows(payload, plan, phase, head, versions, permit_prospective=True)
+def read_rows(payload, plan, phase, head, versions, clock):
+    return parse_rows(payload, plan, phase, head, versions, permit_prospective=True, quote_clock=clock)
 
 
 def main():
@@ -136,13 +136,14 @@ def main():
             raise ValueError("invalid master engine/version declaration")
         start, end = plan.spans["prospective"]
         earliest = max(plan.frozen, plan.spans["calibration"][1])
-        provenance = {"head": args.head, "versions": [list(item) for item in source.items()],
+        clock = declaration.get("quote_clock", EXCHANGE_QUOTE_CLOCK)
+        provenance = {"head": args.head, "quote_clock": clock, "versions": [list(item) for item in source.items()],
                       "registry_sha256": plan.digest, "protocol_sha256": protocol}
         if args.mode == "freeze":
             if not earliest <= utc_now() < start:
                 raise ValueError("freeze after calibration maturity and before prospective opening")
             data = [read_rows(pinned_json(getattr(args, phase), getattr(args, phase + "_sha256")),
-                              plan, phase, args.head, source) for phase in ("fit", "calibration")]
+                              plan, phase, args.head, source, clock) for phase in ("fit", "calibration")]
             artifact = train(data[0][0], data[1][0], args.head, source)
             frozen = utc_now()
             if not earliest <= frozen < start:
@@ -161,7 +162,7 @@ def main():
                     or artifact["mode"] != "shadow_only" or not earliest <= artifact["frozen_at"] < start):
                 raise ValueError("invalid frozen artifact provenance")
             rows, counts = read_rows(pinned_json(args.prospective, args.prospective_sha256),
-                                     plan, "prospective", args.head, source)
+                                     plan, "prospective", args.head, source, clock)
             report = {"status": "PROSPECTIVE_EVALUATED", "counts": counts, **score(artifact, rows)}
         print(json.dumps(report, allow_nan=False))
     except (KeyError, OSError, ValueError, TypeError) as exc:

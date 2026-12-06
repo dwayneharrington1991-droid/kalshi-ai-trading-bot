@@ -13,11 +13,14 @@ Each `tick`:
   4. Pushes a small status (disk, memory, job states, errors, new messages) to Oracle, whose ops timer turns new
      messages and problems into Telegram notices. No orders, no account data, no Oracle training.
 """
+from contextlib import contextmanager
 import hashlib
 import io
 import json
 import os
 import shutil
+import shlex
+import tempfile
 import subprocess
 import sys
 import tarfile
@@ -37,6 +40,7 @@ REGISTRY_SHA = os.environ.get("SLEDGEHAMMER_REGISTRY_SHA", "63e32d7379bb0cf06b84
 REGISTRY_FILE = Path(os.environ.get("SLEDGEHAMMER_REGISTRY_FILE", REPO / "research_artifacts" / "cohorts" / "sledgehammer-cohort-20261208-r3.json"))
 DELAYS = (3, 5, 10, 15)
 MIN_FREE_GB, MIN_MEM_GB = 3.0, 1.5
+MAX_PHASE_TRANSFER_BYTES = 1024 ** 3
 STATE = DATA / "pipeline_state.json"
 LOG = DATA / "pipeline.log"
 
@@ -46,7 +50,10 @@ def now_iso():
 
 
 def epoch(text):
-    return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+    stamp = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    if stamp.utcoffset() is None:
+        raise ValueError("explicit timezone required")
+    return stamp.timestamp()
 
 
 def log(event, **kw):
@@ -74,9 +81,10 @@ def message(st, text):
     log("message", text=text)
 
 
-def ssh(cmd, stdin=None, timeout=120):
+def ssh(cmd, stdin=None, timeout=120, stdout=None):
     return subprocess.run([str(GIT_BIN / "ssh.exe"), "-i", str(KEY), "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes",
-                           "-o", "ConnectTimeout=20", HOST, cmd], input=stdin, capture_output=True, timeout=timeout)
+                           "-o", "ConnectTimeout=20", HOST, cmd], input=stdin, stdout=subprocess.PIPE if stdout is None else stdout,
+                          stderr=subprocess.PIPE, timeout=timeout)
 
 
 def sha_file(p):
@@ -95,7 +103,7 @@ def plan():
 
 
 def resources():
-    free = shutil.disk_usage(ROOT).free / 1e9
+    free = shutil.disk_usage(DATA).free / 1e9
     mem = None
     try:
         import ctypes
@@ -106,50 +114,96 @@ def resources():
                         ("tv", ctypes.c_ulonglong), ("av", ctypes.c_ulonglong), ("ae", ctypes.c_ulonglong)]
         m = MS()
         m.l = ctypes.sizeof(MS)
-        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
-        mem = m.avail / 1e9
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):
+            mem = m.avail / 1e9
     except Exception:                            # noqa: BLE001
         pass
     return round(free, 2), None if mem is None else round(mem, 2)
 
 
 # ------------------------------------------------------------------------------------------------ pull + verify
-def verify_phase(d):
-    raw = (d / "phase_manifest.json").read_bytes()
-    if (d / "DONE").read_text().split()[0] != hashlib.sha256(raw).hexdigest():
+def verify_phase(directory, phase, p):
+    raw = (directory / "phase_manifest.json").read_bytes()
+    marker = (directory / "DONE").read_text().split()
+    if marker != [hashlib.sha256(raw).hexdigest()]:
         raise RuntimeError("DONE digest does not match the phase manifest")
-    m = json.loads(raw)
-    if m["registry_sha256"] != REGISTRY_SHA:
-        raise RuntimeError("export bound to another registry")
-    for rel, info in m["files"].items():
-        p = d / rel
-        if not p.is_file() or p.stat().st_size != info["bytes"] or sha_file(p) != info["sha256"]:
+    manifest = json.loads(raw)
+    if (manifest["schema"] != "sledgehammer-phase-export.v1" or manifest["registry_sha256"] != REGISTRY_SHA
+            or manifest["phase"] != phase or manifest["code_commit"] != p["code_commit"]
+            or [manifest["since"], manifest["until_exclusive"]] != p["windows"][phase]):
+        raise RuntimeError("export bound to another registered phase")
+    files = manifest["files"]
+    if not {"quotes/manifest.json", "quotes/kalshi.jsonl.gz"} <= files.keys():
+        raise RuntimeError("phase export lacks quote inputs")
+    for rel, info in files.items():
+        path = Path(rel)
+        candidate = directory / path
+        if (path.is_absolute() or ".." in path.parts or not candidate.resolve().is_relative_to(directory.resolve())
+                or candidate.is_symlink() or not candidate.is_file()
+                or candidate.stat().st_size != info["bytes"] or sha_file(candidate) != info["sha256"]):
             raise RuntimeError(f"file mismatch: {rel}")
-    return m
+    return manifest
 
 
-def pull(st, phase):
+def pull(st, phase, p):
     dest = DATA / phase
-    if (dest / "VERIFIED").exists():
+    if dest.exists():
+        verify_phase(dest, phase, p)
         return True
-    r = ssh(f"test -f {REMOTE}/{phase}/DONE && echo READY")
-    if b"READY" not in r.stdout:
+    remote_path = shlex.quote(f"{REMOTE}/{phase}")
+    r = ssh(f"test -f {remote_path}/DONE && du -sb -- {remote_path}")
+    if r.returncode != 0:
         return False
-    tmp = DATA / f".{phase}.partial"
-    shutil.rmtree(tmp, ignore_errors=True)
-    tmp.mkdir(parents=True)
-    r = ssh(f"cd {REMOTE}/{phase} && tar -cf - .", timeout=1800)
-    if r.returncode:
-        raise RuntimeError(f"pull failed: {r.stderr[-200:]!r}")
-    with tarfile.open(fileobj=io.BytesIO(r.stdout)) as tf:
-        tf.extractall(tmp, filter="data")
-    m = verify_phase(tmp)
-    shutil.rmtree(dest, ignore_errors=True)
-    os.replace(tmp, dest)
-    (dest / "VERIFIED").write_text(now_iso())
-    log("pulled", phase=phase, files=len(m["files"]))
-    message(st, f"✅ Desktop received and verified the {phase} export ({len(m['files'])} files).")
+    expected = int(r.stdout.split()[0])
+    if not 0 < expected <= MAX_PHASE_TRANSFER_BYTES:
+        raise RuntimeError("registered phase exceeds transfer size budget")
+    if shutil.disk_usage(DATA).free < max(MIN_FREE_GB * 1e9, 2 * expected + 300_000_000):
+        raise RuntimeError("insufficient disk for transfer and extracted bundle")
+    with tempfile.TemporaryDirectory(prefix=f".{phase}-", dir=DATA) as staging:
+        tmp = Path(staging) / "bundle"
+        tmp.mkdir()
+        # Spool to local disk instead of holding the entire export in RAM.
+        with tempfile.TemporaryFile(dir=DATA) as archived:
+            # A bounded stream is enough to carry the allowed export plus tar
+            # headers. A truncated archive will fail extraction or verification.
+            r = ssh(f"cd {remote_path} && tar -cf - . | head -c {MAX_PHASE_TRANSFER_BYTES + 65536}",
+                    timeout=1800, stdout=archived)
+            if r.returncode or archived.tell() >= MAX_PHASE_TRANSFER_BYTES + 65536:
+                raise RuntimeError(f"pull failed or exceeded size budget: {r.stderr[-200:]!r}")
+            archived.seek(0)
+            with tarfile.open(fileobj=archived) as tf:
+                members = tf.getmembers()
+                if (any(not (m.isfile() or m.isdir()) for m in members)
+                        or sum(m.size for m in members) + 300_000_000 > shutil.disk_usage(DATA).free):
+                    raise RuntimeError("archive has unexpected files or insufficient extraction space")
+                tf.extractall(tmp, filter="data")
+        manifest = verify_phase(tmp, phase, p)
+        (tmp / "VERIFIED").write_text(now_iso())
+        os.replace(tmp, dest)
+    log("pulled", phase=phase, files=len(manifest["files"]))
+    message(st, f"✅ Desktop received and verified the {phase} export ({len(manifest['files'])} files).")
     return True
+
+
+@contextmanager
+def scheduler_lock():
+    DATA.mkdir(parents=True, exist_ok=True)
+    with (DATA / ".pipeline.lock").open("a+b") as lock:
+        if lock.tell() == 0:
+            lock.write(b"0")
+            lock.flush()
+        lock.seek(0)
+        try:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            yield False
+            return
+        yield True
 
 
 # ------------------------------------------------------------------------------------------------ jobs
@@ -212,76 +266,151 @@ def job_specs(p, stage):
     return jobs
 
 
+def receipt_path(out):
+    return out.with_name(out.name + ".receipt.json")
+
+
+def artifact_done(rec, out):
+    if rec.get("status") != "DONE" or not out.is_file() or not receipt_path(out).is_file():
+        return False
+    try:
+        receipt = json.loads(receipt_path(out).read_text())
+        return (receipt.get("registry_sha256") == REGISTRY_SHA
+                and receipt.get("artifact_sha256") == rec.get("artifact_sha256") == sha_file(out))
+    except (OSError, ValueError):
+        return False
+
+
 def run_job(st, code, name, argv, out, deadline=None):
     rec = st["jobs"].setdefault(name, {})
-    if rec.get("status") in ("DONE", "MISSED", "FAILED_FINAL", "SKIPPED_NO_INPUT"):
+    if rec.get("status") in ("MISSED", "FAILED_FINAL", "SKIPPED_NO_INPUT"):
         return
-    if deadline and time.time() >= deadline:
+    if deadline and time.time() >= deadline and not out.is_file():
         rec.update(status="MISSED", at=now_iso())
         message(st, f"⛔ {name}: freeze deadline missed - this model is void for the cohort (no late freeze).")
         return
+    args = []
+    for arg in argv:
+        if arg.startswith("@sha:"):
+            path = Path(arg[5:])
+            if not path.is_file():
+                rec.update(status="WAITING_INPUT", at=now_iso(), missing=str(path))
+                return
+            arg = sha_file(path)
+        args.append(arg)
+    evidence = {"job": name, "registry_sha256": REGISTRY_SHA, "argv": args}
+    if out.exists():
+        try:
+            receipt = json.loads(receipt_path(out).read_text())
+            if (all(receipt.get(k) == value for k, value in evidence.items())
+                    and receipt.get("artifact_sha256") == sha_file(out)):
+                rec.update(status="DONE", at=now_iso(), out=str(out), artifact_sha256=receipt["artifact_sha256"])
+                return
+        except (OSError, ValueError):
+            pass
+        rec.update(status="FAILED_FINAL", at=now_iso(), error="output missing a matching receipt")
+        message(st, f"🚨 Desktop job {name} has an unverified output; preserved for review.")
+        return
     free, mem = resources()
-    if free < MIN_FREE_GB or (mem is not None and mem < MIN_MEM_GB):
+    memory_floor = 4 if name.startswith("enginec-compare-") else MIN_MEM_GB
+    if free < MIN_FREE_GB or mem is None or mem < memory_floor:
         rec.update(status="WAITING_RESOURCES", at=now_iso(), free_gb=free, mem_gb=mem)
         if not rec.get("warned"):
             rec["warned"] = True
             message(st, f"⚠️ Desktop resources low for {name} (disk {free} GB, memory {mem} GB free); waiting.")
         return
-    args = []
-    for a in argv:
-        if a.startswith("@sha:"):
-            p = Path(a[5:])
-            if not p.exists():
-                rec.update(status="SKIPPED_NO_INPUT", at=now_iso(), missing=str(p))
-                return
-            a = sha_file(p)
-        args.append(a)
     out.parent.mkdir(parents=True, exist_ok=True)
     started = time.time()
-    r = subprocess.run([str(PY), str(code / "scripts" / args[0]), *args[1:]], capture_output=True, text=True,
-                       cwd=str(code / "scripts"), timeout=4 * 3600)
-    (DATA / "logs").mkdir(exist_ok=True)
-    (DATA / "logs" / f"{name}.log").write_text(r.stdout + "\n--- stderr ---\n" + r.stderr)
-    if r.returncode == 0:
-        if not name.startswith(("freeze-", "enginec-examples-")):   # those tools write their own artifact
-            out.write_text(r.stdout)
-        rec.update(status="DONE", at=now_iso(), seconds=round(time.time() - started), out=str(out))
-        log("job_done", job=name, seconds=rec["seconds"])
-    else:
+    if deadline and started >= deadline:
+        rec.update(status="MISSED", at=now_iso())
+        return
+    timeout = min(4 * 3600, deadline - started) if deadline else 4 * 3600
+    try:
+        with tempfile.TemporaryDirectory(prefix=f".{name}-", dir=out.parent) as folder:
+            target = Path(folder) / out.name
+            command = [str(PY), str(code / "scripts" / args[0]),
+                       *(str(target) if arg == str(out) else arg for arg in args[1:])]
+            env = dict(os.environ, OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", MKL_NUM_THREADS="1")
+            r = subprocess.run(command, capture_output=True, text=True, cwd=str(code / "scripts"),
+                               timeout=timeout, env=env)
+            (DATA / "logs").mkdir(exist_ok=True)
+            (DATA / "logs" / f"{name}.log").write_text(r.stdout + "\n--- stderr ---\n" + r.stderr, encoding="utf-8")
+            if r.returncode:
+                raise RuntimeError(r.stderr.strip() or f"worker exited {r.returncode}")
+            report = json.loads(r.stdout)
+            if name.startswith("freeze-"):
+                if (report.get("status") != "SHADOW_FROZEN" or not target.is_file()
+                        or sha_file(target) != report.get("sha256")):
+                    raise ValueError("frozen artifact missing or does not match the worker receipt")
+            elif name.startswith("enginec-examples-"):
+                if report.get("status") == "NO_ELIGIBLE_EXAMPLES":
+                    rec.update(status="SKIPPED_NO_INPUT", at=now_iso())
+                    return
+                if report.get("status") != "EXAMPLES_WRITTEN" or not target.is_file() or not target.stat().st_size:
+                    raise ValueError("Engine C examples missing or unverified")
+            else:
+                expected = "PROSPECTIVE_EVALUATED" if name.startswith("eval-") else "DEVELOPMENT_CALIBRATION_DIAGNOSTIC"
+                if report.get("status") != expected:
+                    raise ValueError("unexpected worker report status")
+                target.write_text(r.stdout, encoding="utf-8")
+            if deadline and time.time() >= deadline:
+                rec.update(status="MISSED", at=now_iso())
+                return
+            sha = sha_file(target)
+            receipt = target.with_name("receipt.json")
+            receipt.write_text(json.dumps({**evidence, "artifact_sha256": sha}, allow_nan=False), encoding="utf-8")
+            os.replace(receipt, receipt_path(out))
+            os.replace(target, out)
+            rec.update(status="DONE", at=now_iso(), seconds=round(time.time() - started), out=str(out), artifact_sha256=sha)
+            log("job_done", job=name, seconds=rec["seconds"])
+    except (RuntimeError, OSError, ValueError, AttributeError, subprocess.TimeoutExpired) as exc:
         rec["tries"] = rec.get("tries", 0) + 1
-        rec.update(status="FAILED_FINAL" if rec["tries"] >= 2 else "FAILED", at=now_iso(), error=r.stderr[-400:])
-        log("job_failed", job=name, error=r.stderr[-400:])
+        rec.update(status="FAILED_FINAL" if rec["tries"] >= 2 else "FAILED", at=now_iso(), error=str(exc)[-400:])
+        log("job_failed", job=name, error=rec["error"])
         if rec["status"] == "FAILED_FINAL":
-            message(st, f"🚨 Desktop job {name} failed twice: {r.stderr.strip().splitlines()[-1][:160] if r.stderr.strip() else 'see log'}")
+            message(st, f"🚨 Desktop job {name} failed twice: {rec['error'][-160:]}")
 
 
 def summarize(st):
+    results = DATA / "results"
+    results.mkdir(exist_ok=True)
     res = {}
-    for f in sorted((DATA / "results").glob("*.json")):
-        try:
-            res[f.stem] = json.loads(f.read_text())
-        except ValueError:
-            res[f.stem] = {"unparsed": f.read_text()[:500]}
+    for name, rec in st["jobs"].items():
+        if name.startswith("eval-") and rec.get("out"):
+            out = Path(rec["out"])
+            if out.parent == results and artifact_done(rec, out):
+                res[out.stem] = json.loads(out.read_text())
     summary = {"generated_at": now_iso(), "registry_sha256": REGISTRY_SHA, "jobs": st["jobs"], "results": res,
                "note": "Prospective, registered, shadow-only results. No model is promoted or delivered by this pipeline."}
-    (DATA / "results" / "summary.json").write_text(json.dumps(summary, indent=1, default=str))
+    tmp = results / ".summary.tmp"
+    tmp.write_text(json.dumps(summary, indent=1, default=str))
+    os.replace(tmp, results / "summary.json")
     return summary
 
 
 def tick():
+    with scheduler_lock() as acquired:
+        if acquired:
+            run_tick()
+
+
+def run_tick():
     st = load_state()
     st["errors"] = []
     try:
         p = plan()
         w = {k: tuple(epoch(x) for x in v) for k, v in p["windows"].items()}
         now = time.time()
+        inputs = set()
         for phase in ("fit", "calibration", "prospective"):
+            if now < w[phase][1]:
+                continue
             try:
-                pull(st, phase)
+                if pull(st, phase, p):
+                    inputs.add(phase)
             except Exception as exc:             # noqa: BLE001
                 st["errors"].append(f"pull {phase}: {exc}")
-        if (DATA / "fit" / "VERIFIED").exists() and (DATA / "calibration" / "VERIFIED").exists() \
-                and w["calibration"][1] <= now:
+        if {"fit", "calibration"} <= inputs and w["calibration"][1] <= now:
             code = code_dir(p)
             for name, argv, out in job_specs(p, "freeze"):
                 run_job(st, code, name, argv, out, deadline=w["prospective"][0])
@@ -289,16 +418,25 @@ def tick():
         elif now >= w["prospective"][0] and not st.get("freeze_absent_noted"):
             st["freeze_absent_noted"] = True
             message(st, "⛔ Prospective opened without verified fit+calibration exports on the desktop: no models frozen.")
-        if (DATA / "prospective" / "VERIFIED").exists():
+        if "prospective" in inputs and w["prospective"][1] <= now:
             code = code_dir(p)
-            for name, argv, out in job_specs(p, "evaluate"):
-                if name.startswith("eval-exit") or (DATA / "artifacts" / f"{name.split('-', 1)[1]}.json").exists():
-                    run_job(st, code, name, argv, out)
-                    save_state(st)
-            if not st.get("results_noted"):
+            specs = job_specs(p, "evaluate")
+            for name, argv, out in specs:
+                if not name.startswith("eval-exit"):
+                    freeze = st["jobs"].get("freeze-" + name.split("-", 1)[1], {})
+                    path = DATA / "artifacts" / f"{name.split('-', 1)[1]}.json"
+                    if not artifact_done(freeze, path):
+                        st["jobs"][name] = {"status": "NO_FROZEN_ARTIFACT", "at": now_iso()}
+                        continue
+                run_job(st, code, name, argv, out)
+                save_state(st)
+            states = [st["jobs"].get(name, {}).get("status") for name, _, _ in specs]
+            terminal = {"DONE", "FAILED_FINAL", "NO_FROZEN_ARTIFACT"}
+            if all(status in terminal for status in states) and not st.get("results_noted"):
                 summarize(st)
                 st["results_noted"] = True
-                message(st, "📊 Registered prospective evaluation finished on the desktop: results/summary.json ready for the report.")
+                done_count = states.count("DONE")
+                message(st, f"📊 Prospective evaluation terminal: {done_count}/{len(states)} validated jobs. See results/summary.json.")
     except Exception as exc:                     # noqa: BLE001
         st["errors"].append(f"{type(exc).__name__}: {exc}")
         log("tick_failed", error=str(exc))

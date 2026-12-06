@@ -55,7 +55,7 @@ BRANCH = "fix/opening-selection-learning"
 LEVELS = ((5, "EMERGENCY"), (10, "BLOCK"), (15, "CRITICAL"), (20, "WARN"))
 RANK = {"OK": 0, "WARN": 1, "CRITICAL": 2, "BLOCK": 3, "EMERGENCY": 4}
 MAX_EXPORT_SOURCE_AGE_S = 7 * 24 * 3600
-EXPORT_MIN_FREE_GB = 1.0                # a phase export writes ~0.3 GB (measured in the dress rehearsal)
+EXPORT_MIN_FREE_GB = 5.0                # a phase export writes ~0.2 GB; keep the 5 GB EMERGENCY reserve for live services
 RESTART_LIMIT, RESTART_WINDOW_S, RESTART_GAP_S = 3, 6 * 3600, 900
 REPORT_HOURS_UTC = (1, 13)
 

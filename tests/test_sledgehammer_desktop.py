@@ -142,3 +142,26 @@ def test_desktop_ticks_end_to_end_on_only_synthetic_quotes(tmp_path, monkeypatch
     picked.write_bytes(b"tampered")
     dp.tick()
     assert any("file mismatch" in error for error in dp.load_state()["errors"])
+
+
+def test_memory_floors_match_measured_job_needs():
+    floor = lambda name: next((gb for p, gb in dp.JOB_MEM_GB if name.startswith(p)), dp.MIN_MEM_GB)
+    assert floor("freeze-bid-d3") == floor("eval-joint-d5") == 0.6
+    assert floor("enginec-compare-kraken") == 4.0
+    assert floor("enginec-examples-coinbase-fit") == dp.MIN_MEM_GB
+
+
+def test_low_resource_warnings_are_one_notice_not_one_per_job(monkeypatch, tmp_path):
+    monkeypatch.setattr(dp, "DATA", tmp_path)
+    monkeypatch.setattr(dp, "LOG", tmp_path / "pipeline.log")
+    monkeypatch.setattr(dp, "resources", lambda: (50.0, 1.0))
+    st = {"jobs": {}, "messages": []}
+    for name in ("enginec-examples-coinbase-fit", "enginec-examples-kraken-fit", "enginec-examples-kraken-calibration"):
+        dp.run_job(st, tmp_path, name, ["x.py"], tmp_path / f"{name}.npz")
+    assert [j["status"] for j in st["jobs"].values()] == ["WAITING_RESOURCES"] * 3
+    assert len(st["messages"]) == 1
+
+
+def test_engine_c_comparison_uses_the_torch_interpreter():
+    assert dp.interpreter("enginec-compare-kraken") == dp.PY_TORCH
+    assert dp.interpreter("freeze-bid-d3") == dp.interpreter("enginec-examples-kraken-fit") == dp.PY

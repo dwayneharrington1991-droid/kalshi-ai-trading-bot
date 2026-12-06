@@ -1000,3 +1000,57 @@ def test_high_water_cursor_never_skips_rows_written_between_chunks(tmp_path, mon
     assert len(first) == 7 and cache["last_id"] == 8               # bounded by the high water read first
     second = ss._new_rows(led, cache, "'PAPER_SIGNAL'", "id")
     assert [r[0] for r in second] == added                        # the late row is read next time, never skipped
+
+
+def _bidshadow2_registration(tmp_path, monkeypatch):
+    import hashlib
+    from scripts import scalp_bidshadow as v1, scalp_bidshadow_study as adapter, scalp_bidshadow_v2 as v2
+    monkeypatch.setattr(adapter, "EARLIEST_OPEN", 0)
+    art = {"schema": "sledgehammer.shadow.v1", "mode": "shadow_only", "delay": 5, "targets": {},
+           "bids": {"120": {q: {"kind": "anchored_change", "fallback": f, "buckets": {"0|0": -0.08}}
+                            for q, f in (("0.1", -0.25), ("0.5", -0.01), ("0.9", 0.18))}}}
+    artifact = tmp_path / "artifact.json"
+    artifact.write_bytes(json.dumps(art).encode())
+
+    def digest(path):
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps({
+        "schema": "bidshadow2-study.v1", "mode": "shadow_only", "registered_at": "1970-01-01T00:00:01Z",
+        "start": "1970-01-01T00:15:00Z", "end": "1970-01-01T00:30:00Z", "artifact_sha256": digest(artifact),
+        "protected_windows": {"earlier": ["1970-01-01T00:00:00Z", "1970-01-01T00:15:00Z"]},
+        "code_sha256": {k: digest(m.__file__) for k, m in (("adapter", adapter), ("recorder", v2), ("bid_logic", v1))}}))
+    return plan, digest(plan), artifact
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="private-directory mode check is POSIX-only")
+def test_bidshadow2_hook_arms_only_with_exact_registration(tmp_path, monkeypatch):
+    plan, sha, artifact = _bidshadow2_registration(tmp_path, monkeypatch)
+    study, status = ss.start_bidshadow2(plan, sha, tmp_path / "private", artifact)
+    assert status == "ARMED" and study is not None and (tmp_path / "private").stat().st_mode & 0o077 == 0
+    study.step(800., {"ticker": "KXBTC15M-TEST", "opens": 900.}, None, False)   # before its start: nothing recorded
+    assert not study.ledger.exists()
+    e = engine(tmp_path)
+    e.bidshadow2, e.bidshadow2_status = study, status
+    assert ss.bidshadow2_summary(e)["status"] == "ARMED" and ss.bidshadow2_summary(e)["pending"] is None
+    bad, why = ss.start_bidshadow2(plan, "0" * 64, tmp_path / "private2", artifact)
+    assert bad is None and why.startswith("DISABLED") and "digest mismatch" in why
+
+
+def test_bidshadow2_hook_fails_closed_without_registration(tmp_path):
+    study, status = ss.start_bidshadow2(tmp_path / "missing.json", ss.BIDSHADOW2_SHA, tmp_path / "p", tmp_path / "a.json")
+    assert study is None and status.startswith("DISABLED")
+    e = engine(tmp_path)
+    assert ss.bidshadow2_summary(e)["status"] == "NOT STARTED"
+
+
+def test_registered_bidshadow2_plan_pins_current_code():
+    import hashlib
+    root = Path(__file__).resolve().parents[1]
+    raw = (root / "research_artifacts/bidshadow2/bidshadow2-study-20261212.json").read_bytes().replace(b"\r\n", b"\n")
+    assert hashlib.sha256(raw).hexdigest() == ss.BIDSHADOW2_SHA
+    spec = json.loads(raw)
+    for key, name in (("adapter", "scalp_bidshadow_study.py"), ("recorder", "scalp_bidshadow_v2.py"),
+                      ("bid_logic", "scalp_bidshadow.py")):
+        code = (root / "scripts" / name).read_bytes().replace(b"\r\n", b"\n")
+        assert hashlib.sha256(code).hexdigest() == spec["code_sha256"][key], name

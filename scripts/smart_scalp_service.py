@@ -1754,6 +1754,41 @@ def performance(ledger):
             "excluded_for_data_defects": sorted(f"{b} {t}" for b, t in excluded)}
 
 
+# BIDSHADOW-2: independently registered shadow study (2026-12-12 00:00Z - 12-14 00:00Z, research only: no alerts, no
+# orders, no effect on any signal). The adapter (scalp_bidshadow_study.py) re-verifies the registration digest, clock,
+# protected-window inventory, exact code and artifact hashes, and refuses anything else; it records nothing before its
+# start. Any failure leaves it disabled; it never disturbs the paper service.
+BIDSHADOW2_PLAN = Path(__file__).resolve().parent / "bidshadow2-study-20261212.json"
+BIDSHADOW2_SHA = "f758b867d191534f973801134a344cb6af050b7630a298d5a19fc32944aba07e"
+BIDSHADOW2_DIR = HOME / "bidshadow2"
+BIDSHADOW2_MAX_ERRORS = 5
+
+
+def start_bidshadow2(plan=BIDSHADOW2_PLAN, sha=BIDSHADOW2_SHA, directory=BIDSHADOW2_DIR, artifact=None):
+    """(adapter or None, status text). The adapter imports `scripts.*`, so the code root goes on sys.path (python -P)."""
+    try:
+        root = str(Path(__file__).resolve().parents[1])
+        if root not in sys.path:
+            sys.path.append(root)
+        from scripts import scalp_bidshadow as bid_v1, scalp_bidshadow_study as adapter
+        Path(directory).mkdir(mode=0o700, exist_ok=True)
+        study = adapter.RegisteredBidShadow(plan, sha, bid_v1.ARTIFACT_PATH if artifact is None else artifact, directory)
+        return study, "ARMED"
+    except Exception as exc:  # noqa: BLE001 - fail closed: the study simply does not run
+        return None, f"DISABLED: {type(exc).__name__}: {exc}"[:200]
+
+
+def bidshadow2_summary(engine):
+    b = getattr(engine, "bidshadow2", None)
+    out = {"status": getattr(engine, "bidshadow2_status", "NOT STARTED"), "registry_sha256": BIDSHADOW2_SHA,
+           "label": "SHADOW · BIDSHADOW-2 registered study · 120 s executable-bid quantiles · no alerts, no orders"}
+    if b is not None:
+        rec = b.recorder
+        out.update(start=iso(b.start), end=iso(b.end), finished=b.finished,
+                   pending=None if rec is None else len(rec.pending))
+    return out
+
+
 def kalshi_mom120(engine, ts):
     """Per contract: executable bid change over the last 120 s in cents (as research_xex k_mom120)."""
     m = engine.market
@@ -2084,6 +2119,8 @@ def main():
     engine.cb_history = CoinbaseHistory()
     engine.master = MasterShadow()
     engine.bidshadow = BidShadow()
+    engine.bidshadow2, engine.bidshadow2_status = start_bidshadow2()
+    engine.bidshadow2_errors = 0
     def _delivered(key):
         try:
             r = engine.outbox.db.execute("SELECT status FROM notices WHERE dedup_key=?", (key,)).fetchone()
@@ -2192,6 +2229,16 @@ def main():
             except Exception as exc:  # noqa: BLE001 - research recorder never disturbs the paper service
                 engine.errors = (engine.errors + [f"{iso(ts)} bid shadow {type(exc).__name__}"])[-5:]
             try:
+                if engine.bidshadow2 is not None:
+                    engine.bidshadow2.step(ts, engine.market, engine.rows[-1] if engine.rows else None, fresh)
+                    engine.bidshadow2_errors = 0
+            except Exception as exc:  # noqa: BLE001 - registered shadow study never disturbs the paper service
+                engine.bidshadow2_errors += 1
+                engine.errors = (engine.errors + [f"{iso(ts)} bid shadow 2 {type(exc).__name__}"])[-5:]
+                if engine.bidshadow2_errors >= BIDSHADOW2_MAX_ERRORS:
+                    engine.bidshadow2 = None
+                    engine.bidshadow2_status = f"STOPPED after {BIDSHADOW2_MAX_ERRORS} errors: {type(exc).__name__}: {exc}"[:200]
+            try:
                 tg = json.loads((HOME / "scalp_telegram_status.json").read_text())
             except (OSError, ValueError):
                 tg = {"enabled": False, "note": "sender not running"}
@@ -2215,6 +2262,7 @@ def main():
                 "opportunity_scanner_chart2": engine.chart_summary,
                 "master_shadow": engine.master.summary() if engine.master is not None else None,
                 "bid_shadow": engine.bidshadow.summary() if engine.bidshadow is not None else None,
+                "bid_shadow2": bidshadow2_summary(engine),
                 "target_scalper": engine.targets_summary,
                 "flip_monitor": flip_monitor(engine, ts),
                 "sledgehammer": sledgehammer_panel.safe_build(iso(ts), engine.tox_summary, engine.chart_summary,

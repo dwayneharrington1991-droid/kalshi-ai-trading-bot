@@ -137,3 +137,27 @@ destination (the desktop has ~12.8 GB free), and owner authorization for the fir
 `scalp_book_observations` 1.7 GB; `btc_engine_predictions` 1.4 GB; the rest < 0.5 GB each (remaining file size = indexes and
 overflow pages). Retention design input: archive-then-slim or archive-then-delete `predictions` payloads older than 60 days
 (r3/BIDSHADOW-2 windows and anything newer must be untouched), after an 8768 read-path review and owner authorization.
+
+## 2026-12-06 19:30Z — journal retention design: read-path inventory (no deletion performed)
+
+Runway: about 57 GB free at about 2.0–2.5 GB/day, so the 20 GB warning arrives around Dec 21–25.
+
+**What blocks the obvious remedy:**
+- `VACUUM` of the 61 GB journal needs roughly the database's size in temporary space, and only 57 GB is free. It is not possible.
+- Deleting or slimming rows without VACUUM still stops growth: SQLite puts the freed pages on its freelist and reuses them for new rows. The file stops growing instead of shrinking.
+
+**8768 code that reads old `predictions` rows** (`src/signals_display`), so plain deletion would change production outputs:
+- `reliability.py:78,143`: every official settled prediction's payload (reliability diagrams).
+- `learning.py:128,173,252`: learning datasets built from prediction payload projections.
+- `monitor.py:3467,3489`: accuracy statistics over all UP/DOWN predictions (`json_extract(payload,'$.estimate')`).
+- `monitor.py:3866–3873`: first prediction per (mode, ticker) and its payload.
+- `opening_research.py:226,924`, `research_slice.py:116,125`: per-ticker research reads.
+- Only recent rows: `monitor.py:2489,2659,3542,3564`, `scalp_paper.py:198`.
+
+**Proposed procedure** (needs owner authorization for the first run; nothing has been run):
+1. Archive: stream `predictions` rows older than 60 days, with full payloads, to a compressed, checksummed off-box archive on the desktop. Verify it by full decompression and a row-count and hash comparison.
+2. Inventory: list the payload fields each reader above uses. Run a parity test that runs every reader on a journal copy before and after slimming; outputs must be identical.
+3. Slim in place: replace each archived row's payload with the reader-field projection, in small batches at night outside the opening windows. Payloads average about 31 KB; an estimated ≥90% of the bytes become reusable freelist pages. There is no VACUUM and no table rebuild.
+4. Monitor: the ops timer shows journal growth flattening while the free space stays unchanged (pages are reused).
+
+**Owner decision needed** (when convenient, before about Dec 20): authorize steps 1–3 once the parity test passes. Until then the ops monitor keeps warning at 20/15/10/5 GB, and no automatic deletion exists.

@@ -96,6 +96,58 @@ def _opening_rows(db, asof):
     )
 
 
+# Per-process memo of _assess_opening results (8768 CPU, 2026-12-06 profile: the 60 s readiness
+# job re-read and re-parsed every historical ~31 KB opening payload). btc_engine_opening rows are
+# immutable (no-update/no-delete triggers); the key also holds every forecast_outcomes column used.
+# The only asof-dependent test is `observed <= asof`, re-checked on every hit, so results are
+# identical to a full recomputation. Reasons decided before that test never depend on asof.
+_ASSESS_MEMO = {}
+_ASSESS_MEMO_MAX = 200_000
+_REASONS_BEFORE_CHRONOLOGY = {
+    "NO_FROZEN_OPENING_RECORD",
+    "OPENING_PROBABILITY_UNAVAILABLE",
+    "INCOMPATIBLE_FEATURE_VERSION",
+    "INVALID_OFFICIAL_OUTCOME",
+}
+
+
+def _opening_keys(db, asof):
+    return db.execute(
+        """SELECT o.ticker,b.generated_at,b.cutoff,b.closes_at,b.up,
+          b.payload IS NOT NULL,o.observed_at,o.outcome FROM forecast_outcomes o
+          LEFT JOIN btc_engine_opening b ON b.ticker=o.ticker
+            AND b.mode='PUBLIC MARKET DATA'
+          WHERE o.origin='official' AND julianday(o.observed_at)<=julianday(?)
+          ORDER BY o.observed_at,o.ticker""",
+        (asof.isoformat(),),
+    )
+
+
+def _assess_memoized(db, key, asof):
+    """(reason, eligible ticker, eligible label_available_at) exactly as _assess_opening decides."""
+    cached = _ASSESS_MEMO.get(key)
+    if cached is not None:
+        reason, ticker, label, observed = cached
+        if reason in _REASONS_BEFORE_CHRONOLOGY or (observed is not None and observed <= asof):
+            return reason, ticker, label
+    payload = None
+    if key[5]:
+        payload = db.execute(
+            "SELECT payload FROM btc_engine_opening WHERE mode='PUBLIC MARKET DATA' AND ticker=?",
+            (key[0],),
+        ).fetchone()[0]
+    raw = (*key[:5], payload, key[6], key[7])
+    row, reason = _assess_opening(raw, asof)
+    ticker, label = (row["ticker"], row["label_available_at"]) if row is not None else (None, None)
+    if reason != "INVALID_PREDICTION_LABEL_CHRONOLOGY" and len(_ASSESS_MEMO) < _ASSESS_MEMO_MAX:
+        try:
+            observed = timestamp(key[6])
+        except (ValueError, TypeError, AttributeError, OverflowError):
+            observed = None
+        _ASSESS_MEMO[key] = (reason, ticker, label, observed)
+    return reason, ticker, label
+
+
 def _assess_opening(raw, asof):
     """Return an eligible row or one explicit, non-overlapping exclusion reason."""
     if raw[5] is None:
@@ -188,14 +240,14 @@ def dataset_coverage(db, asof=None):
     newest_eligible = None
     newest_eligible_label = None
     recent = deque(maxlen=20)
-    for raw in _opening_rows(db, asof):
-        row, reason = _assess_opening(raw, asof)
+    for key in _opening_keys(db, asof).fetchall():
+        reason, ticker, label = _assess_memoized(db, tuple(key), asof)
         counts[reason] = counts.get(reason, 0) + 1
-        recent.append({"ticker": raw[0], "label_available_at": raw[6], "status": reason})
-        if row is not None:
+        recent.append({"ticker": key[0], "label_available_at": key[6], "status": reason})
+        if ticker is not None or reason == "ELIGIBLE":
             eligible_count += 1
-            newest_eligible = row["ticker"]
-            newest_eligible_label = row["label_available_at"]
+            newest_eligible = ticker
+            newest_eligible_label = label
     total = sum(counts.values())
     return {
         "official_settled_contracts": total,

@@ -32,6 +32,13 @@ ROOT = Path(__file__).resolve().parents[2]                  # C:\Users\dj_he\kal
 REPO = ROOT / "repo"
 DATA = Path(os.environ.get("SLEDGEHAMMER_DATA", ROOT / "research_r3"))
 PY = ROOT / "venv" / "Scripts" / "python.exe"
+# Engine C (research_engine_c.train_eval) imports torch, which the main venv lacks; research-venv-d has torch 2.15 CPU
+# with the same numpy 2.5.5 / scikit-learn 1.9.1. Interpreter choice only; the registered code and inputs are unchanged.
+PY_TORCH = Path(os.environ.get("SLEDGEHAMMER_TORCH_PY", ROOT / "research-venv-d" / "Scripts" / "python.exe"))
+
+
+def interpreter(name):
+    return PY_TORCH if name.startswith("enginec-compare-") else PY
 GIT_BIN = Path(r"C:\Program Files\Git\usr\bin")
 KEY = Path.home() / ".ssh" / "oracle-codespace-deploy"
 HOST = "opc@129.146.120.195"
@@ -40,6 +47,10 @@ REGISTRY_SHA = os.environ.get("SLEDGEHAMMER_REGISTRY_SHA", "63e32d7379bb0cf06b84
 REGISTRY_FILE = Path(os.environ.get("SLEDGEHAMMER_REGISTRY_FILE", REPO / "research_artifacts" / "cohorts" / "sledgehammer-cohort-20261208-r3.json"))
 DELAYS = (3, 5, 10, 15)
 MIN_FREE_GB, MIN_MEM_GB = 3.0, 1.5
+# Available-RAM floor per job family (GB). Measured 2026-12-06 on the desktop: a pinned-r3 bid/joint freeze peaks at
+# 34 MB working set for a 32-market phase (r3 phases are ~112 markets -> ~0.1 GB), so 0.6 GB keeps >5x headroom while
+# not letting a browser's normal footprint void the registered freeze window. Engine C comparisons keep the 4 GB gate.
+JOB_MEM_GB = (("freeze-", 0.6), ("eval-", 0.6), ("enginec-compare-", 4.0))
 MAX_PHASE_TRANSFER_BYTES = 1024 ** 3
 STATE = DATA / "pipeline_state.json"
 LOG = DATA / "pipeline.log"
@@ -312,12 +323,15 @@ def run_job(st, code, name, argv, out, deadline=None):
         message(st, f"🚨 Desktop job {name} has an unverified output; preserved for review.")
         return
     free, mem = resources()
-    memory_floor = 4 if name.startswith("enginec-compare-") else MIN_MEM_GB
+    memory_floor = next((gb for prefix, gb in JOB_MEM_GB if name.startswith(prefix)), MIN_MEM_GB)
     if free < MIN_FREE_GB or mem is None or mem < memory_floor:
         rec.update(status="WAITING_RESOURCES", at=now_iso(), free_gb=free, mem_gb=mem)
-        if not rec.get("warned"):
-            rec["warned"] = True
-            message(st, f"⚠️ Desktop resources low for {name} (disk {free} GB, memory {mem} GB free); waiting.")
+        waiting = sorted(k for k, v in st["jobs"].items() if v.get("status") == "WAITING_RESOURCES")
+        if not rec.get("warned") and time.time() - st.get("resource_warned_at", 0) > 6 * 3600:
+            st["resource_warned_at"] = time.time()          # one owner notice per 6 h, not one per job
+            message(st, f"⚠️ Desktop resources low (disk {free} GB, memory {mem} GB available); "
+                        f"waiting: {', '.join(waiting)[:300]}. Jobs resume automatically when resources free up.")
+        rec["warned"] = True
         return
     out.parent.mkdir(parents=True, exist_ok=True)
     started = time.time()
@@ -328,7 +342,7 @@ def run_job(st, code, name, argv, out, deadline=None):
     try:
         with tempfile.TemporaryDirectory(prefix=f".{name}-", dir=out.parent) as folder:
             target = Path(folder) / out.name
-            command = [str(PY), str(code / "scripts" / args[0]),
+            command = [str(interpreter(name)), str(code / "scripts" / args[0]),
                        *(str(target) if arg == str(out) else arg for arg in args[1:])]
             env = dict(os.environ, OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", MKL_NUM_THREADS="1")
             r = subprocess.run(command, capture_output=True, text=True, cwd=str(code / "scripts"),
@@ -433,10 +447,20 @@ def run_tick():
             states = [st["jobs"].get(name, {}).get("status") for name, _, _ in specs]
             terminal = {"DONE", "FAILED_FINAL", "NO_FROZEN_ARTIFACT"}
             if all(status in terminal for status in states) and not st.get("results_noted"):
-                summarize(st)
+                summary = summarize(st)
                 st["results_noted"] = True
                 done_count = states.count("DONE")
-                message(st, f"📊 Prospective evaluation terminal: {done_count}/{len(states)} validated jobs. See results/summary.json.")
+                verdict = "report unavailable"
+                try:                                     # Dec 11 package: registered metrics only, never estimates
+                    import sledgehammer_results_report as report
+                    text, verdict, _, _ = report.render(summary)
+                    tmp = DATA / "results" / ".REPORT.md.tmp"
+                    tmp.write_text(text, encoding="utf-8")
+                    os.replace(tmp, DATA / "results" / "REPORT.md")
+                except Exception as exc:                 # noqa: BLE001 - the summary itself is already saved
+                    st["errors"].append(f"report: {type(exc).__name__}: {exc}")
+                message(st, f"📊 r3 prospective evaluation finished: {done_count}/{len(states)} validated jobs. "
+                            f"85% profitable-scalp target: {verdict}. Report: research_r3/results/REPORT.md")
     except Exception as exc:                     # noqa: BLE001
         st["errors"].append(f"{type(exc).__name__}: {exc}")
         log("tick_failed", error=str(exc))

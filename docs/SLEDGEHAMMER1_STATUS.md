@@ -21,7 +21,7 @@ Production baseline at start (2026-12-02 05:20Z): Smart Scalp 8770 `8a40887`, or
 | K Last-minute flip | SHADOW flip monitor on 8770 (`23a9267`): final 120 s trailing contract ask/size + Kalshi-implied flip probability (labelled market price). RESEARCH + prospective study FLIP1 (FLIP-G, proxy BRTI) running since 2026-11-30 | 2026-12-02: 174/300 markets; FLIP-G beats constant-rate Brier at all checkpoints but **Kalshi's own trailing-side price is better calibrated at every checkpoint** (significantly at 90 s and 15 s; FLIP1-K, `scripts/research_flip_kalshi_compare.py`); pre-declared economics: few signals, no edge. FLIP WARNING stays shadow. FLIP-K2 (Kalshi trailing mid + FLIP-G + 30 s Coinbase/Kraken flow, train first 60% of 162 FLIP1 markets): validation Brier 0.0606 vs Kalshi mid 0.0601 (CI of difference spans 0) - order flow adds nothing yet; Kalshi price stays the reference. Re-test when FLIP1 completes. |
 | Master decision layer | SHADOW RECORDER INSTALLED 2026-12-02 19:37Z (8770 `cfbf1e5`, CI green; includes Copilot stale-quote fix `a5baf2b`): 30 s rows with tox/chart2/mom/flow scores, Kalshi bid/ask/mid only when fresh, agreement/disagreement -> `scalp/master_shadow.jsonl`. `research_master.py` now includes Copilot's calibrated selective stack (train/calibration/test with purge, Platt, disagreement gate, leave-one-engine-out) | Run ablation after >= 2 days of rows (~2026-12-04 20:00Z); Kalshi price remains the baseline. |
 
-## 2026-12-06 02:30Z — CODEX TAKEOVER #2: integrations, fresh cohort registered, executed-flow exporter, collector CPU (RESUME HERE — newest)
+## 2026-12-06 02:50Z — CODEX TAKEOVER #2: integrations, fresh cohort registered, executed-flow exporter, collector CPU (RESUME HERE — newest)
 
 Claude temporarily owns Codex's research/training assignment again (Codex out of credits). Codex resumes from this
 section plus `SLEDGEHAMMER1_CODEX_HANDOFF.md` "Takeover #2".
@@ -61,7 +61,7 @@ cadence (overrun, no outages). `kalshi-orderbook` has `CPUQuota=15%`, `Nice=10` 
 30 s = 11.3% average use but throttled in 157/300 periods (9.8 s throttled); schedstat run-queue wait 12.1 s/30 s.
 The burst was `depth_view` sorting the full Coinbase level2 book three times per second (synthetic 30k levels:
 118.7 ms/call). Fix `2d1d488`: bounded heap top-N + band pre-filter, exact output parity (verbatim old implementation in
-`tests/test_orderbook_live_parity.py`), 118.7 -> 19.1 ms. The quota/nice safeguards are unchanged.
+`tests/test_orderbook_live_parity.py`), 118.7 -> 19.1 ms. The quota/nice safeguards are unchanged. The installer previously copied only orderbook_service.py (library fixes never reached Oracle) - fixed in `b00f079`. INSTALLED 2026-12-06 02:45Z (`b00f079`, hosted CI green, INSTALL_OK, WAL, backups `*.prev-20261206T024520Z`). Measured 120 s before -> after: CPU 10.5% -> 4.6%, throttled periods 47% -> 5%, throttled time 30.7 s -> 0.8 s; 140/140 rows per venue in the first 140 s, 0 errors.
 
 **Archive — VERIFIED:** `ARCHIVE_VERIFIED src=kalshi-ai-trading-bot/data/signals_monitor.db size=44042100736
 archive_bytes=9398986857 source_sha256=a2b2e0f1...6178` (full decompression + SHA-256 equal to the server-side source

@@ -183,6 +183,9 @@ def storage(st, now):
         except OSError:
             pass
     hist = st.setdefault("disk_samples", [])
+    if hist and du.used < hist[-1][1] - 1e9:            # an authorized cleanup freed space: restart the growth history
+        log("disk_history_reset", freed_gb=round((hist[-1][1] - du.used) / 1e9, 2))
+        hist.clear()
     hist.append([now, du.used])
     st["disk_samples"] = [s for s in hist if now - s[0] <= 3 * 86400][-500:]
     jh = st.setdefault("journal_samples", [])
@@ -190,6 +193,9 @@ def storage(st, now):
         jh.append([now, sizes[JOURNAL.name]])
         st["journal_samples"] = [s for s in jh if now - s[0] <= 3 * 86400][-500:]
     used_rate = growth_per_day(st["disk_samples"])
+    journal_rate = growth_per_day(st["journal_samples"])
+    if used_rate is None and journal_rate:              # until the disk history is long enough, project from the journal
+        used_rate = journal_rate * 1.2
     level = storage_level(free_gb)
     info = {"free_gb": round(free_gb, 2), "level": level, "disk_growth_gb_day": round(used_rate / 1e9, 2) if used_rate else None,
             "journal_growth_gb_day": round((growth_per_day(st["journal_samples"]) or 0) / 1e9, 2) or None,

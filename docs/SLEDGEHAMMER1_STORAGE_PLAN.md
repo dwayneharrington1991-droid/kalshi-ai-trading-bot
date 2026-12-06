@@ -108,3 +108,32 @@ decompressing ~10 GB each, which neither machine has room for now. Revisit after
    ~30 days is needed for long-term fit on a 200 GB volume.
 3. Requires an 8768 read-path review (market-history and learning jobs must not need the archived rows) and a guarded,
    reversible first run.
+
+## EXECUTED 2026-12-06 05:24Z — owner-authorized removal of the retired database
+
+Owner constraint (permanent): **no Oracle Cloud console access** - storage remedies must be SSH-only (option A above is void).
+
+Pre-deletion checks (all passed): exact path `/home/opc/kalshi-ai-trading-bot/data/signals_monitor.db`; size 44,042,100,736 and
+mtime 2026-11-19 02:32:30Z unchanged; **full source re-hash 05:23Z = `a2b2e0f1...6178`** (= archived hash); desktop archive
+re-hash `80f42c71...5504` (= recorded); full decompression verified 2026-12-05 and 2026-12-06 03:57Z; `-wal` 0 bytes; no open
+handles; `kalshi-signals.service` disabled/inactive since Nov 19 (no reverse dependencies, no cron/timer references); the retired
+`kalshi-learning.timer` (enabled, OnBootSec=2min, would copy this file into /home/opc after a reboot) was **disabled**; after
+deletion its read-only open can no longer recreate the file. Removed only the database, its empty `-wal` and its `-shm` index.
+A 0-byte `signals_monitor.db.dashboard.lock` (Oct 30) remains.
+
+Result: free **14.39 GB -> 58.43 GB (+44.04 GB)**; all 8 services active, 8768 `/readyz` 200, 8770 200, all 12 sources fresh,
+automatic "STORAGE RECOVERED" Telegram sent. Recorded in `~/dual-ai-alerts/OPS_CHANGES.log` and
+`ops/retired_signals_monitor_20261206.sha256`. Desktop archive files set read-only (not under OneDrive).
+Second independent copy: not made (desktop 12.8 GB free cannot hold a second 9.4 GB copy safely; placing it back on Oracle is
+possible later if the owner wants redundancy at the cost of ~9.4 GB of runway).
+
+Runway: ~58 GB at ~2.0-2.5 GB/day (journal) -> WARN (20 GB) around Dec 21-25, full around Dec 29-Jan 2. Everything except the
+8768 journal is small or self-pruning (collector DBs 14/7-day retention ~3.5 GB, deploy releases 0.5 GB, backups 0.6 GB,
+journald 0.1 GB). **The lasting fix is journal retention** (procedure above): needs an 8768 read-path review, an archive
+destination (the desktop has ~12.8 GB free), and owner authorization for the first run. Must be done before ~Dec 20.
+
+### Journal composition (cheap sampling, 2026-12-06 05:30Z; newest 2,000 rows per table, no scans)
+`predictions` 940k rows x ~31 KB = ~29 GB (the dominant consumer; ~2 GB/day); `feed_observations` 5.0M x 0.7 KB = 3.7 GB;
+`scalp_book_observations` 1.7 GB; `btc_engine_predictions` 1.4 GB; the rest < 0.5 GB each (remaining file size = indexes and
+overflow pages). Retention design input: archive-then-slim or archive-then-delete `predictions` payloads older than 60 days
+(r3/BIDSHADOW-2 windows and anything newer must be untouched), after an 8768 read-path review and owner authorization.

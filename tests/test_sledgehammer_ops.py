@@ -144,3 +144,17 @@ def test_done_marker_needs_matching_phase_and_complete_files(tmp_path, monkeypat
 def test_export_refuses_to_backfill_after_earliest_source_retention_expires():
     lo = ops.epoch(PLAN["windows"]["prospective"][0])
     assert not ops.phase_due(PLAN, "prospective", lo + 7 * 86400, set())
+
+def test_disk_history_resets_after_authorized_cleanup(tmp_path, monkeypatch):
+    import collections
+    monkeypatch.setattr(ops, "OPS", tmp_path)
+    monkeypatch.setattr(ops, "LOG", tmp_path / "log")
+    monkeypatch.setattr(ops, "BLOCK_FLAG", tmp_path / "BLOCK")
+    monkeypatch.setattr(ops, "notify", lambda *a: None)
+    U = collections.namedtuple("U", "total used free")
+    st = {"disk_samples": [[T0 - 7200, 120e9], [T0 - 3600, 120.1e9]], "storage_level": "CRITICAL",
+          "journal_samples": [[T0 - 4 * 3600, 61e9], [T0, 61.4e9]]}
+    monkeypatch.setattr(ops.shutil, "disk_usage", lambda p: U(133e9, 76e9, 57e9))
+    info = ops.storage(st, T0)
+    assert st["disk_samples"] == [[T0, 76e9]] and info["level"] == "OK"
+    assert info["days_to_full"] is not None                  # projected from journal growth meanwhile

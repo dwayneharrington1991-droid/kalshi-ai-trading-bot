@@ -125,3 +125,21 @@ def test_nonfinite_or_out_of_range_flow_is_not_a_master_vote(tmp_path):
     assert row["sides"]["UP"]["flow60"] is None
     assert row["sides"]["UP"]["scores"]["flow"] is None
     assert row["sides"]["UP"]["agreement"]["n"] == 0
+
+
+def test_provenance_fields_are_additive_and_exact(tmp_path):
+    import scalp_opportunity as so
+    m = sm.MasterShadow(tmp_path / "m.jsonl")
+    row = {**ROW, "ubs": 12, "uas": 3, "dbs": 7, "das": 0, "quote_t": 30.4}
+    tox = {"status": "SCANNING", "p_bid_rise": {"UP": .6, "DOWN": .45}}
+    r = m.record(OPEN + 31, MKT, row, True, tox, {"status": "DATA STALE"}, {"UP": 6.0, "DOWN": -6.0}, INTEL)
+    assert r["versions"]["tox"] == f"xex-tox:{so.MODEL_SHA}" and r["versions"]["chart2"] == f"xex-chart2:{so.CHART2_SHA}"
+    assert r["versions"]["mom"].startswith("mom:") and r["versions"]["flow"].startswith("flow:")
+    assert r["quote_received_at"] == OPEN + 30.4
+    up = r["sides"]["UP"]
+    assert (up["bid_size"], up["ask_size"]) == (12, 3) and up["engine_received_at"]["tox"] == OPEN + 31
+    assert up["engine_received_at"]["chart2"] is None                         # stale engine: no receipt claimed
+    for key in ("bid", "ask", "kalshi_mid", "scores", "agreement"):           # existing fields unchanged
+        assert key in up
+    stale = sm.MasterShadow(tmp_path / "n.jsonl").record(OPEN + 31, MKT, row, False, tox, {}, {}, INTEL)
+    assert stale["quote_received_at"] is None and stale["sides"]["UP"]["bid_size"] is None

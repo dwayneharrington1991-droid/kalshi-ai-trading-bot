@@ -99,11 +99,36 @@ def mom_score(cents):
     return None if cents is None else 1 / (1 + math.exp(-cents / 12.0))
 
 
+def _canonical(*names):
+    """SHA-256 of these sibling source files with LF line endings (same on Windows and Linux)."""
+    h = hashlib.sha256()
+    for name in names:
+        try:
+            raw = (Path(__file__).resolve().parent / name).read_bytes().replace(b"\r\n", b"\n")
+            h.update(hashlib.sha256(raw).digest())
+        except OSError:
+            return None
+    return h.hexdigest()
+
+
+def engine_versions():
+    """Exact identity of what produced each recorded score (for MASTER v1 registration): the pinned artifact digest the
+    scanner loads fail-closed, or the digest of the transform code. None when the identity cannot be established."""
+    try:
+        import scalp_opportunity as so
+        tox, chart2 = f"xex-tox:{so.MODEL_SHA}", f"xex-chart2:{so.CHART2_SHA}"
+    except Exception:                                  # noqa: BLE001 - identity unknown -> recorded as unknown
+        tox = chart2 = None
+    mom, flow = _canonical("scalp_master.py", "smart_scalp_service.py"), _canonical("scalp_master.py")
+    return {"tox": tox, "chart2": chart2, "mom": mom and f"mom:{mom}", "flow": flow and f"flow:{flow}"}
+
+
 class MasterShadow:
     def __init__(self, path=PATH):
         self.path, self.last_slot, self.lock = Path(path), None, threading.Lock()
         self.rows_written = 0
         self.master_v0 = load_master_v0()
+        self.versions = engine_versions()
 
     def due(self, ts, market):
         if market is None:
@@ -138,7 +163,12 @@ class MasterShadow:
                 flows.append(one_sided)
         flow = sum(flows) / len(flows) if flows else None
         out = {"ts": round(ts, 3), "ticker": market["ticker"], "t": round(ts - market["opens"], 1),
-               "secs_left": round(market["closes"] - ts, 1), "quote_fresh": quote_fresh, "sides": {}}
+               "secs_left": round(market["closes"] - ts, 1), "quote_fresh": quote_fresh, "sides": {},
+               # provenance (additive, 2026-12-06): engine identities, and the local receipt time of the Kalshi quote
+               # (REST order book: no exchange event time exists, so none is recorded)
+               "versions": self.versions,
+               "quote_received_at": (round(market["opens"] + row["quote_t"], 3)
+                                     if quote_fresh and isinstance(row.get("quote_t"), (int, float)) else None)}
         for side, sg, bid_k, ask_k in (("UP", 1, "ub", "ua"), ("DOWN", -1, "db", "da")):
             bid, ask = ((row or {}).get(bid_k), (row or {}).get(ask_k)) if quote_fresh else (None, None)
             kal = (bid + ask) / 2 if bid is not None and ask is not None else None
@@ -147,7 +177,9 @@ class MasterShadow:
                       "chart2": _probability(ch.get(side)) if ch_ok else None,
                       "mom": _probability(mom_score(m)),
                       "flow": None if flow is None else 0.5 + 0.5 * max(-1.0, min(1.0, sg * flow))}
-            out["sides"][side] = {"bid": bid, "ask": ask, "kalshi_mid": kal, "mom_cents": m,
+            bsz, asz = ((row or {}).get(bid_k + "s"), (row or {}).get(ask_k + "s")) if quote_fresh else (None, None)
+            out["sides"][side] = {"bid": bid, "ask": ask, "bid_size": bsz, "ask_size": asz, "kalshi_mid": kal, "mom_cents": m,
+                                  "engine_received_at": {k: (None if v is None else round(ts, 3)) for k, v in scores.items()},
                                   "flow60": None if flow is None else round(sg * flow, 4),
                                   "scores": {k: (None if v is None else round(v, 4)) for k, v in scores.items()},
                                   "agreement": agreement(scores)}

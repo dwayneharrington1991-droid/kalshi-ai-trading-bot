@@ -153,6 +153,7 @@ def test_memory_floors_match_measured_job_needs():
 
 def test_low_resource_warnings_are_one_notice_not_one_per_job(monkeypatch, tmp_path):
     monkeypatch.setattr(dp, "DATA", tmp_path)
+    monkeypatch.setattr(dp, "LOG", tmp_path / "pipeline.log")
     monkeypatch.setattr(dp, "resources", lambda: (50.0, 1.0))
     st = {"jobs": {}, "messages": []}
     for name in ("enginec-examples-coinbase-fit", "enginec-examples-kraken-fit", "enginec-examples-kraken-calibration"):

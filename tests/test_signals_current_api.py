@@ -117,11 +117,11 @@ def test_all_account_gets_use_same_key_bound_subaccount():
         data = (
             {"api_keys": [{"api_key_id": "mock", "scopes": ["read"], "subaccount": 3}]}
             if url.endswith("/api_keys")
-            else {"market_positions": []}
+            else {"market_positions": [], "cursor": ""}
             if url.endswith("/positions")
-            else {"fills": []}
+            else {"fills": [], "cursor": ""}
             if url.endswith("/fills")
-            else {"orders": []}
+            else {"orders": [], "cursor": ""}
             if url.endswith("/orders")
             else {"balance_dollars": "10.25"}
         )

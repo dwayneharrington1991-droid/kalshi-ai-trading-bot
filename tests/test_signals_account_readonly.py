@@ -441,3 +441,90 @@ def test_strict_permission_gate_precedes_any_account_data_reads():
     client.permissions = lambda: {"read_only_verified": False}
     with pytest.raises(AccountReadError, match="sync withheld"):
         client.snapshot()
+
+
+@pytest.mark.parametrize("metadata,expected", [
+    ({"api_keys": [{"id": "mock", "scopes": ["read"]}, {"id": "mock", "scopes": ["write"]}]}, "AMBIGUOUS"),
+    ({"api_keys": [{"id": "mock", "scopes": ["read"]}], "api_key_region_expiration_ts": 1}, "EXPIRED"),
+])
+def test_ambiguous_or_expired_credentials_cannot_read_account(metadata, expected):
+    calls = []
+
+    def get(url, **kwargs):
+        calls.append(url)
+        return httpx.Response(200, json=metadata)
+
+    client = ReadOnlyKalshi("mock", lambda _: "signature", get)
+    client.require_readonly = True
+    with pytest.raises(AccountReadError, match=expected):
+        client.request("GET", "/trade-api/v2/portfolio/balance")
+    with pytest.raises(AccountReadError):
+        client.websocket_headers()
+    assert len(calls) == 1 and calls[0].endswith("/api_keys")
+
+
+def test_signing_failure_is_redacted_before_any_transport():
+    def sign(_):
+        raise ValueError("private key content")
+
+    def get(*args, **kwargs):
+        pytest.fail("A failed signer must not hit transport")
+
+    client = ReadOnlyKalshi("mock", sign, get)
+    with pytest.raises(AccountReadError, match="signing unavailable") as exc:
+        client.request("GET", "/trade-api/v2/api_keys")
+    assert "private key content" not in str(exc.value)
+
+
+@pytest.mark.parametrize("response", [{}, {"cursor": False}, {"cursor": [1]}])
+def test_incomplete_or_malformed_page_cannot_close_a_confirmed_position(response):
+    def get(url, **kwargs):
+        return httpx.Response(200, json={"market_positions": [], **response})
+
+    with pytest.raises(AccountReadError, match="pagination cursor"):
+        ReadOnlyKalshi("mock", lambda _: "mock", get).snapshot()
+
+
+def test_read_only_http_rate_limit_honors_retry_interval_without_another_request(monkeypatch):
+    from src.signals_display import account_readonly
+
+    tick = [500.0]
+    monkeypatch.setattr(account_readonly.time, "monotonic", lambda: tick[0])
+    calls = []
+
+    def get(url, **kwargs):
+        calls.append(url)
+        if len(calls) == 1:
+            return httpx.Response(429, headers={"Retry-After": "17"})
+        return httpx.Response(200, json={"market_positions": [], "cursor": ""})
+
+    client = ReadOnlyKalshi("mock", lambda _: "mock", get)
+    path = "/trade-api/v2/portfolio/positions"
+    with pytest.raises(AccountReadError, match="rate limited"):
+        client.pages(path, "market_positions")
+    tick[0] += 16
+    with pytest.raises(AccountReadError, match="cooldown"):
+        client.pages(path, "market_positions")
+    assert len(calls) == 1
+    tick[0] += 1
+    assert client.pages(path, "market_positions") == []
+    assert len(calls) == 2
+
+
+def test_direct_private_get_cannot_override_credential_subaccount():
+    calls = []
+
+    def get(url, **kwargs):
+        calls.append(kwargs["params"])
+        return httpx.Response(
+            200, json={"api_keys": [{"id": "mock", "scopes": ["read"], "subaccount": 6}]}
+        ) if url.endswith("/api_keys") else httpx.Response(200, json={"balance": 10})
+
+    client = ReadOnlyKalshi("mock", lambda _: "mock", get)
+    client.require_readonly = True
+    path = "/trade-api/v2/portfolio/balance"
+    with pytest.raises(AccountReadError, match="outside the verified subaccount"):
+        client.request("GET", path, {"subaccount": 0})
+    assert calls == [{}]
+    assert client.request("GET", path) == {"balance": 10}
+    assert calls[-1] == {"subaccount": 6}

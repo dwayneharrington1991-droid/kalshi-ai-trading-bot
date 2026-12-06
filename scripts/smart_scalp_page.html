@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0a101b"><title>BTC Smart Scalp · PAPER</title>
+<style>
+:root{color-scheme:dark;--bg:#0a101b;--card:#111d2c;--line:#263448;--muted:#91a5be;--up:#22c55e;--down:#ef4444;--amber:#f59e0b;--white:#edf5ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--white);font:16px system-ui,sans-serif;padding:max(14px,env(safe-area-inset-top)) 16px 40px}
+main{max-width:720px;margin:auto;display:flex;flex-direction:column;gap:12px}
+.banner{font-size:12px;letter-spacing:.08em;color:var(--amber);border:1px solid #594d2f;background:#26231c;border-radius:10px;padding:8px 12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0}
+.lbl{font-size:12px;letter-spacing:.1em;color:var(--muted)}
+#action{font-size:clamp(30px,9vw,48px);font-weight:800;margin:6px 0}
+.up{color:var(--up)}.down{color:var(--down)}.wait{color:var(--amber)}.dead{color:#f85149}
+.row{display:flex;flex-wrap:wrap;gap:10px 18px}.row div{min-width:120px}.big{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums}
+table{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}td:first-child,th:first-child{text-align:left}
+.scroll{overflow-x:auto}pre{white-space:pre-wrap;font-size:13px;margin:6px 0;padding:10px;background:#0b1420;border-radius:8px}
+form{display:flex;flex-wrap:wrap;gap:8px;align-items:end}label{font-size:12px;color:var(--muted);display:flex;flex-direction:column;gap:4px}
+input,select,button{font:inherit;min-height:44px;border-radius:8px;border:1px solid var(--line);background:#0b1420;color:var(--white);padding:6px 10px;max-width:130px}
+button{background:#1a2c40;cursor:pointer;max-width:none}#msg{font-size:13px;color:var(--amber)}
+.pos{border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:8px}.pos .st{font-size:22px;font-weight:800}
+.risk{color:#f85149}.hold{color:var(--amber)}.exit{color:var(--up)}.stale{color:var(--muted)}
+details summary{cursor:pointer;color:var(--muted);font-size:13px;min-height:44px;display:flex;align-items:center}
+.horizon-action{font-size:clamp(32px,10vw,52px);margin:6px 0;font-weight:800}
+.horizon-meta{margin:8px 0;line-height:1.5}
+.horizon-table td,.horizon-table th{text-align:center}
+.live-mode .legacy-signal,.live-mode:not(.show-research) .research-card{display:none}
+</style></head><body><main>
+<section class="card" aria-labelledby="horizon-title">
+<h1 id="horizon-title" class="lbl">SMART SCALP — NEXT 2–5 MINUTES</h1>
+<div class="lbl">BEST OPPORTUNITY <span id="horizon-best">NONE</span></div><div id="horizon-call" class="horizon-action wait">WAIT</div>
+<div id="horizon-reason" class="lbl">Waiting for fresh quotes.</div>
+<div id="horizon-meta" class="horizon-meta">—</div>
+<div id="horizon-timing" class="lbl">—</div>
+<div class="scroll"><table class="horizon-table"><thead><tr><th>Horizon</th><th>Call</th><th>UP contract</th><th>DOWN contract</th></tr></thead><tbody id="horizon-rows"></tbody></table></div>
+<div class="lbl horizon-meta">RISE and FALL are research forecasts for each contract’s executable bid. The Call column is the actionable decision.</div>
+</section>
+<details class="card" id="sh1box"><summary class="lbl">SLEDGEHAMMER 1 RESEARCH · MASTER AI + engines A–K · TESTING (not validated, dashboard only)</summary>
+<div class="lbl" id="sh1label"></div><div class="scroll"><table id="sh1"></table></div>
+<div class="lbl">RESEARCH SCOREBOARD · each target scored separately · WAIT never counted</div><div class="scroll"><table id="sh1board"></table></div>
+<section class="card" id="intelcard"><div class="lbl">MARKET INTELLIGENCE · live Coinbase / Kraken · walls are displayed resting orders; executed = aggressor trades</div><div class="scroll"><table id="intel"></table></div><div id="intelmeta" class="lbl">—</div></section>
+<section class="card" id="scancard"><div class="lbl">OPPORTUNITY SCANNER · both contracts, every second, whole market · SHADOW (frozen XEX-TOX, not validated, no alerts)</div><div id="scan" class="horizon-meta">—</div><div id="scanlog" class="lbl"></div></section>
+<section class="card" id="scancard2"><div class="lbl">OPPORTUNITY SCANNER 2 · chart intelligence (Engine A) · SHADOW (frozen XEX-CHART2, not validated, no alerts)</div><div id="scan2" class="horizon-meta">—</div><div id="scanlog2" class="lbl"></div></section>
+<section class="card" id="flipcard"><div class="lbl">FLIP MONITOR · final 120 s · shadow (no alerts)</div><div id="flip" class="horizon-meta">—</div></section>
+<details class="card"><summary class="lbl">NEW TELEGRAM FORMATS · synthetic preview (not sent, not signals)</summary><pre id="msgprev" style="white-space:pre-wrap"></pre></details>
+</details>
+<div class="banner legacy-signal">PAPER / SHADOW MODE · no orders are placed · scalp Telegram notices are labelled PAPER / UNVALIDATED and are not trading instructions · no strategy is validated</div>
+<div id="stale" class="banner" style="color:#fff;background:#7f1d1d;border-color:#f85149" hidden>DATA NOT CURRENT — do not act on any recommendation until the feed recovers</div>
+<div id="health" class="lbl">checking…</div><div id="valid" class="banner research-card" style="color:#91a5be;border-color:#263448;background:#0b1420"></div>
+<section class="card" id="livecard" hidden><div class="lbl">LIVE-DATA EXPERIMENTAL SIGNALS · EXP · Unvalidated</div>
+<div id="livesignals"></div><div id="livefinal" class="lbl"></div>
+<div class="lbl">Suggested entries and exits are hypothetical. Manual trading only.</div>
+<button type="button" id="research-toggle">Show research history</button></section>
+<section class="card" id="acctcard"><div class="lbl">OPTIONAL READ-ONLY KALSHI ACCOUNT SYNC (read-only; this system never places, cancels or changes orders)</div>
+<div id="acct" class="lbl" style="margin-top:4px">checking account sync…</div><div id="realpos">No open position detected.</div>
+<div class="lbl" style="margin-top:8px">ENTRY, QUANTITY, FEES AND SALES COME FROM YOUR ACCOUNT FILLS. Current value is an estimate at the executable bid with an estimated exit fee. HOLD / EXIT WATCH states are experimental and unvalidated; RISK / TIME are hard limits. You decide.</div>
+<div class="scroll"><table id="realclosed"></table></div></section>
+<section class="card research-card"><div class="row"><div><div class="lbl">PAPER NET P&amp;L (rule books, after fees)</div><div id="ovnet" class="big">—</div></div><div><div class="lbl">COMPLETED SCALPS</div><div id="ovn" class="big">—</div></div><div><div class="lbl">PROFITABLE</div><div id="ovwin" class="big">—</div></div><div><div class="lbl">vs NON-AI CONTROL (net/trade)</div><div id="ovctl" class="big">—</div></div></div></section>
+<section class="card research-card"><div class="row"><div><div class="lbl">UNREALIZED (open paper, est. net)</div><div id="unreal" class="big">—</div></div><div><div class="lbl">DRAWDOWN (rule books, max)</div><div id="ovdd" class="big">—</div></div><div><div class="lbl">OPEN PAPER POSITIONS</div><div id="nopen" class="big">—</div></div></div></section>
+<section class="card legacy-signal" id="sigcard"><div class="lbl">LATEST PAPER ENTRY SIGNAL (expires 5 s after the signal)</div><div id="sig" class="big">None yet.</div><div id="sigd" class="lbl"></div></section>
+<section class="card"><div class="lbl">CURRENT MARKET</div><div id="market" class="big">—</div>
+<div class="legacy-signal"><div class="lbl" style="margin-top:10px">SMART SCALP (paper)</div><div id="action" class="wait">—</div><div id="why" class="lbl"></div></div>
+<div class="row" style="margin-top:10px"><div><div class="lbl">UP bid / ask</div><div id="upq" class="big">—</div></div>
+<div><div class="lbl">DOWN bid / ask</div><div id="dnq" class="big">—</div></div><div><div class="lbl">TIME LEFT</div><div id="left" class="big">—</div></div>
+<div><div class="lbl">BTC vs strike</div><div id="dist" class="big">—</div></div><div><div class="lbl">Fair UP (model)</div><div id="fair" class="big">—</div></div></div></section>
+<section class="card"><details id="manualbox"><summary>MANUAL FALLBACK — only if the auto-sync above is unavailable (positions typed here are tracked separately)</summary><div class="lbl">MY OPEN MANUAL POSITIONS · HOLD / EXIT</div><div id="manual">None confirmed.</div>
+<form id="buy"><label>Side<select name="side"><option>UP</option><option>DOWN</option></select></label>
+<label>Fill price ¢<input name="price" type="number" min="1" max="99" step="1" required></label>
+<label>Contracts<input name="qty" type="number" min="1" step="1" value="1" required></label>
+<label>Risk limit ¢<input name="risk" type="number" min="1" max="99" step="1" value="10"></label>
+<label>Fill time UTC (optional)<input name="filled_at" type="time" step="1"></label>
+<button>I BOUGHT — track it</button></form><div id="msg"></div></details></section>
+<section class="card"><div class="lbl">TELEGRAM</div><div id="tg" class="lbl">—</div><div id="openings" class="lbl" style="margin-top:6px"></div><div class="scroll"><table id="notices"></table></div></section>
+<section class="card research-card"><div class="lbl">FINAL 5-MINUTE OUTLOOK &amp; MESSAGE TEXT (dashboard copy)</div><div id="previews"></div></section>
+<section class="card research-card"><div class="lbl">THEORETICAL SIGNALS</div><div class="scroll"><table id="score"></table></div>
+<div class="lbl" style="margin-top:6px">A spike assumes entry at the signal ask. It measures whether a later bid within 120 s implied at least +3¢ after modeled fees.</div></section>
+<section class="card"><div class="lbl">CONFIRMED MANUAL FILLS</div><div id="manualper">No confirmed exits.</div></section>
+<section class="card research-card"><div class="lbl">TARGET-HIT PREDICTION ACCURACY (SCALP2-P, frozen model, prospective; measurement only — not a trading signal)</div><div class="scroll"><table id="tp"></table></div><div id="tpn" class="lbl"></div></section>
+<section class="card research-card"><div class="lbl">SHADOW BID MOMENTUM · LAST 24 HOURS OF CLOSED MARKETS</div>
+<div class="scroll"><table id="horizon-scores"></table></div></section>
+<section class="card research-card"><div class="lbl">PAPER DETAIL</div><div class="scroll"><table id="perf"></table></div>
+<div id="f5" class="lbl" style="margin-top:8px"></div>
+<div class="lbl" style="margin-top:10px">BY ENTRY PRICE BAND (closed trades)</div><div class="scroll"><table id="bands"></table></div></section>
+<section class="card research-card"><div class="lbl">OPEN PAPER POSITIONS</div><div class="scroll"><table id="paper"></table></div><div id="err" class="lbl"></div></section>
+</main><script>
+const base=location.pathname.replace(/\/+$/,'')==='/scalp'?'/scalp':'';const $=id=>document.getElementById(id);
+const c=p=>p==null?'—':Math.round(p*100)+'¢';const m=x=>x==null?'—':(x>=0?'+':'-')+'$'+Math.abs(x).toFixed(2);
+async function post(path,body){const r=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
+let activeConfirmation=false, retryConfirmation=null, displayedTicker=null;
+function confirmationId(){
+  if(typeof crypto.randomUUID==='function')return crypto.randomUUID();
+  const bytes=crypto.getRandomValues(new Uint8Array(16));
+  bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
+  const hex=Array.from(bytes,b=>('0'+b.toString(16)).slice(-2)).join('');
+  return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
+}
+async function confirmFill(path,body,format){
+  if(activeConfirmation)return;
+  activeConfirmation=true;
+  try{
+    const key=JSON.stringify([path,body]);
+    if(retryConfirmation?.key!==key)retryConfirmation={key,id:confirmationId()};
+    const result=await post(path,{...body,confirmation_id:retryConfirmation.id});
+    retryConfirmation=null;
+    $('msg').textContent=format(result);
+    load();
+  }catch(err){
+    $('msg').textContent='Confirmation could not be verified. Retry with the same details. '+err.message;
+  }finally{activeConfirmation=false}
+}
+$('buy').onsubmit=e=>{
+  e.preventDefault();
+  if(!displayedTicker){$('msg').textContent='Wait for a current market before confirming a fill.';return}
+  const f=new FormData(e.target);
+  confirmFill('/api/manual/buy',{ticker:displayedTicker,side:f.get('side'),price:+f.get('price')/100,
+    qty:+f.get('qty'),risk_limit:+f.get('risk')/100,filled_at:f.get('filled_at')||null},
+    j=>'Recorded position #'+j.id+' (no order placed).');
+};
+function sell(id){
+  if(activeConfirmation)return;
+  const price=prompt('Your actual SELL fill price in cents?');
+  if(price==null||!price.trim())return;
+  confirmFill('/api/manual/sell',{id,price:Number(price)/100},
+    j=>'Closed #'+id+' net after modeled fees '+m(j.net_after_fees));
+}
+window.sell=sell;
+// Freshness uses the SERVER clock (served_at), so a wrong iPad clock can never fake or hide staleness.
+let skew=0,lastServerSample=0,lastOk=0,sig=null;const now=()=>Date.now()+skew;const hms=ms=>new Date(ms).toISOString().slice(11,19);
+let liveView=null;
+function renderLive(){
+  if(!liveView)return;
+  const state=liveView.positions||{};
+  const current=(now()-liveView.publishedAt)/1000;
+  if(!Number.isFinite(current)||current< -2||current>15){
+    $('livesignals').textContent='Live signal feed unavailable';
+    $('livefinal').textContent='FINAL 5 MIN · unavailable';
+    return;
+  }
+  $('livesignals').textContent=['UP','DOWN'].map(side=>{
+    const p=state[side];
+    if(!p)return side+' · WAIT';
+    const remaining=(p.expires_at*1000-now())/1000;
+    if(p.state==='ENTRY WINDOW'&&remaining>0)return 'BUY '+side+' '+c(p.signal_ask)+' · '+remaining.toFixed(1)+' s';
+    if(p.state==='HYPOTHETICAL ENTRY')return side+' · hypothetical entry tracked';
+    if(p.state==='CLOSED'&&now()<p.exit_expires_at*1000)return 'SELL '+side+' '+c(p.exit_bid)+' · hypothetical exit';
+    return side+' · WAIT';
+  }).join(' | ');
+  $('livefinal').textContent='FINAL 5 MIN · '+(liveView.final5||'PENDING')+(liveView.ticker?' · '+liveView.ticker:'');
+}
+const horizons=[120,180,240,300];
+let horizonView=null,horizonRows=null;
+function fmtNum(x,d){return x==null?'—':Number(x).toFixed(d)}
+function renderIntel(mi){
+  const rows=[['Venue','Status','Mid','Bid wall (BTC @ $)','Ask wall (BTC @ $)','Executed 60 s buy/sell','One-sided 60 s','One-sided 5 min']];
+  for(const [k,v] of Object.entries(mi.venues||{})){
+    const w=x=>x?fmtNum(x.size_btc,2)+' @ '+fmtNum(x.price,0):'—';const e=v.executed||{};const m=e['60s']||{},f=e['300s']||{};
+    rows.push([k,v.status||'—',fmtNum(v.mid,0),w(v.bid_wall),w(v.ask_wall),fmtNum(m.buy_btc,2)+' / '+fmtNum(m.sell_btc,2),
+      m.one_sided==null?'—':Math.round(100*m.one_sided)+'%',f.one_sided==null?'—':Math.round(100*f.one_sided)+'%']);}
+  const escH=x=>String(x).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  $('intel').innerHTML=rows.map((r,i)=>'<tr>'+r.map(c=>(i?'<td>':'<th>')+escH(c)+(i?'</td>':'</th>')).join('')+'</tr>').join('');
+  $('intelmeta').textContent=mi.status?('Snapshot '+mi.status+(mi.snapshot_age_s!=null?' · '+mi.snapshot_age_s+' s old':'')+' · one-sided = (buy − sell) / (buy + sell) of executed BTC'):'—';
+}
+function renderSH1(x){
+  const t=document.getElementById('sh1'), b=document.getElementById('sh1board'), l=document.getElementById('sh1label');
+  if(!t||!b)return;
+  const E=v=>String(v==null?'—':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  if(!x||!x.engines){t.innerHTML='<tr><td>UNAVAILABLE</td></tr>';b.innerHTML='';return;}
+  if(l)l.textContent=x.label||'';
+  t.innerHTML='<tr><th>Engine</th><th>Status</th><th>Prediction</th><th>Target</th><th>Horizon</th><th>Confidence</th><th>Detail</th></tr>'+
+    x.engines.map(r=>`<tr><td>${E(r.engine)} · ${E(r.name)}</td><td>${E(r.status)}</td><td><b>${E(r.prediction)}</b></td><td>${E(r.target)}</td><td>${E(r.horizon)}</td><td>${E(r.confidence)}</td><td>${E(r.detail)}</td></tr>`).join('');
+  b.innerHTML='<tr><th>Engine</th><th>Target</th><th>Correct</th><th>Incorrect</th><th>Pending</th><th>Unscored</th><th>Accuracy</th><th>Evaluated</th><th>Sim. net</th></tr>'+
+    Object.entries(x.scoreboard||{}).map(([k,r])=>`<tr><td>${E(k)}</td><td>${E(r.target)}</td><td>${E(r.correct)}</td><td>${E(r.incorrect)}</td><td>${E(r.pending)}</td><td>${E(r.unscored||0)}</td><td>${r.accuracy==null?'—':E(Math.round(r.accuracy*100)+'%')}</td><td>${E(r.evaluated)}</td><td>${r.simulated_net==null?'—':E('$'+r.simulated_net)}</td></tr>`).join('');
+}
+function renderScan(o,elId,logId){
+  const el=$(elId||'scan');
+  if(!o.status){el.textContent='—';return}
+  const p=o.p_bid_rise||{};
+  let t=o.status+(o.seconds_left!=null?' · '+o.seconds_left+' s left':'');
+  if(o.status==='SCANNING')t+=' · P(bid rises in 5 min) UP '+Math.round(100*(p.UP||0))+'% / DOWN '+Math.round(100*(p.DOWN||0))+'% · shadow entry above '+Math.round(100*o.call_above)+'%';
+  t+=' · open '+((o.open||[]).length||0)+' · signals '+(o.signals||0)+' · scored '+(o.scored||0)+' · net '+(o.net_total==null?'—':(o.net_total>=0?'+$':'-$')+Math.abs(o.net_total).toFixed(2));
+  el.textContent=t;
+  $(logId||'scanlog').textContent=(o.recent||[]).slice(-5).map(r=>r.side+' '+Math.round(100*r.entry)+'¢→'+(r.exit==null?'no bid':Math.round(100*r.exit)+'¢')+(r.net==null?'':' '+(r.net>=0?'+':'')+r.net.toFixed(2))).join(' · ');
+}
+function renderFlip(f){
+  const el=$('flip');
+  if(!f){el.textContent='No live market.';return}
+  if(!f.active){el.textContent='Monitoring starts in the final 120 s ('+f.seconds_left+' s left).';return}
+  if(f.status!=='SHADOW'){el.textContent=f.seconds_left+' s left · '+f.status;return}
+  el.textContent=f.seconds_left+' s left · leader '+f.leader+' · trailing '+f.trailing+' ask '+Math.round(100*f.trailing_ask)+'¢ × '+fmtNum(f.trailing_ask_size,0)
+    +' · Kalshi-implied flip '+Math.round(100*f.kalshi_implied_flip)+'% (market price, not an AI forecast)';
+}
+function renderHorizons(){
+  const t=now()/1000;
+  const h=horizonView;
+  const fresh=h&&Number.isFinite(h.quote_received_at)&&h.quote_received_at<=t&&t<h.quote_expires_at&&t<h.closes_at;
+  $('horizon-call').textContent=fresh?h.primary_call:'WAIT';
+  $('horizon-best').textContent=fresh?(h.best_opportunity||'NONE'):'NONE';
+  $('horizon-reason').textContent=fresh?h.reason:'Waiting for fresh quotes.';
+  const table=$('horizon-rows');
+  const meta=$('horizon-meta');
+  const up=fresh?h.contracts.UP:{},down=fresh?h.contracts.DOWN:{};
+  const line=fresh?h.ticker+' · UP '+c(up.bid)+' bid / '+c(up.ask)+' ask · DOWN '+c(down.bid)+' bid / '+c(down.ask)+' ask'
+    +' · quote '+(t-h.quote_received_at).toFixed(1)+'s old · '+Math.max(0,Math.floor(h.closes_at-t))+'s left':'—';
+  if(meta.textContent!==line)meta.textContent=line;
+  const stamp=x=>Number.isFinite(x)?hms(x*1000)+' UTC':'—';
+  $('horizon-timing').textContent=fresh?'Prediction locked '+stamp(h.prediction_at)+' · Quote expires '+stamp(h.quote_expires_at):'—';
+  const rows=horizons.map(s=>{
+    const call=fresh&&h.calls&&t+s<h.closes_at?h.calls[s]:'WAIT';
+    return '<tr><th scope="row">NEXT '+s/60+' MIN</th><td>'+call+'</td>'+[up,down].map(side=>{
+      const f=side.forecasts&&side.forecasts[s];
+      if(!fresh||!f)return '<td>WAIT</td>';
+      if(!f.prediction_expires_at||t>=f.prediction_expires_at)
+        return '<td>WAIT</td>';
+      const label=f.bid_direction==='RISE'||f.bid_direction==='FALL'?f.bid_direction:'WAIT';
+      return '<td>'+label+'<br><small>Expires '+stamp(f.prediction_expires_at)+'</small></td>';
+    }).join('')+'</tr>';
+  }).join('');
+  if(horizonRows!==rows){table.innerHTML=rows;horizonRows=rows;}
+}
+function tick(){renderLive();renderHorizons();if(!sig){return}const left=(sig.expires_ts*1000-now())/1000;$('sig').innerHTML=`<span class="${sig.side==='UP'?'up':'down'}">PAPER BUY ${sig.side}</span> at ${c(sig.ask)} · `+(left>0?`<span class="wait">expires in ${left.toFixed(1)} s</span>`:`<span class="dead">EXPIRED ${hms(sig.expires_ts*1000)} UTC — do not act</span>`);$('sigd').textContent=`${sig.ticker} · signal ${hms(sig.signal_ts*1000)} UTC · ${sig.books.join(', ')} · PAPER / UNVALIDATED`}
+const esc=x=>String(x==null?'':x).replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+const q2=x=>x==null?'—':(+x).toFixed(2).replace(/\.00$/,'');
+function renderAccount(a){
+  const h=a.health||'NOT_INSTALLED';const ok=a.last_ok||{};
+  const sync=ok.fills?Math.max(0,(now()-ok.fills*1000)/1000):null;
+  const label={CONNECTED:'CONNECTED',STALE:'DATA STALE',NOT_CONFIGURED:'NOT CONNECTED — read-only key not set up',
+    NOT_INSTALLED:'NOT INSTALLED',TRADING_CAPABLE_KEY_REFUSED:'KEY REFUSED — it can trade; a read-only key is required',
+    SCOPE_UNVERIFIED:'KEY NOT VERIFIED READ-ONLY',PERMISSION_DENIED:'PERMISSION DENIED',KEY_UNUSABLE:'KEY UNUSABLE','SERVICE DOWN':'SYNC SERVICE DOWN'}[h]||h;
+  const lat=a.detect_latency_s||{};
+  $('acct').innerHTML=`Account: <b class="${h==='CONNECTED'?'exit':'risk'}">${esc(label)}</b> · last sync ${sync==null?'—':sync.toFixed(1)+' s ago'}`+
+    (lat.n?` · fill detection median ${lat.median.toFixed(1)} s (max ${lat.max.toFixed(1)} s, ${lat.n} fills)`:'')+
+    ((a.reason&&h!=='CONNECTED')?` · ${esc(a.reason)}`:'')+(a.quarantined?` · ${a.quarantined} fill record(s) quarantined`:'');
+  const P=a.positions||[];
+  $('realpos').innerHTML=P.length?P.map(v=>{const cls=['risk','exit','hold','info'].includes(v.level)?v.level:'stale';const left=v.seconds_left==null?'—':Math.floor(v.seconds_left/60)+'m '+String(v.seconds_left%60).padStart(2,'0')+'s';
+    return `<div class="pos"><div class="st ${cls}">${esc(v.state)} <span class="${v.side==='UP'?'up':'down'}">${esc(v.side)}</span></div>`+
+    `<div class="lbl">${esc(v.reason)}</div><div class="row" style="margin-top:6px">`+
+    `<div><div class="lbl">CONTRACTS (confirmed)</div><div class="big">${q2(v.qty)}</div></div>`+
+    `<div><div class="lbl">AVG ENTRY (confirmed)</div><div class="big">${c(v.avg_entry)}</div></div>`+
+    `<div><div class="lbl">ENTRY FEES</div><div class="big">${m(v.open_entry_fees)}</div></div>`+
+    `<div><div class="lbl">BID NOW (shown)</div><div class="big">${c(v.bid)}${v.bid_size==null?'':' ('+q2(v.bid_size)+')'}</div></div>`+
+    `<div><div class="lbl">EST. NET IF SOLD</div><div class="big">${v.net_est==null?'UNKNOWN':m(v.net_est)}</div></div>`+
+    `<div><div class="lbl">REALIZED</div><div class="big">${m(v.realized)}</div></div>`+
+    `<div><div class="lbl">TIME LEFT</div><div class="big">${left}</div></div></div>`+
+    `<div class="lbl" style="margin-top:6px">${esc(v.ticker)} · target ${m(v.target_net)} · risk limit ${m(v.risk_net)} · sync ${esc(v.reconciliation||'—')}</div></div>`}).join('')
+    :(h==='CONNECTED'?'No open BTC 15-minute position in your account.':'Positions unavailable until the account sync is connected.');
+  const C=a.closed||[];
+  $('realclosed').innerHTML=C.length?'<tr><th>Closed (UTC)</th><th>Market</th><th>Side</th><th>Qty</th><th>Avg in</th><th>How</th><th>Net after fees</th></tr>'+
+    C.slice().reverse().map(x=>`<tr><td>${x.closed_at?hms(x.closed_at*1000):'—'}</td><td>${esc(String(x.ticker).slice(-14))}</td><td>${esc(x.side)}</td><td>${q2(x.bought)}</td><td>${c(x.avg_buy_price)}</td><td>${esc(x.close_reason)}</td><td>${m(x.realized)}</td></tr>`).join('')+
+    `<tr><td colspan="6">Realized today (UTC)</td><td>${m(a.realized_today)}</td></tr>`:'';
+}
+let statusInFlight=false;
+async function load(){
+  if(statusInFlight)return;
+  statusInFlight=true;
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),5000);
+  let s;
+  try{
+    const r=await fetch(base+'/api/status',{cache:'no-store',signal:controller.signal});
+    if(!r.ok)throw Error('Status HTTP '+r.status);
+    s=await r.json();
+    if(!s||typeof s!=='object'||Array.isArray(s))throw Error('Invalid status');
+    lastOk=Date.now();
+    const sv=Date.parse(s.served_at);
+    if(Number.isFinite(sv)&&sv>lastServerSample){skew=sv-lastOk;lastServerSample=sv;}
+  }catch(e){s={status:'SYSTEM INACTIVE',fetch_error:String(e&&e.message||e)}}
+  finally{clearTimeout(timeout);statusInFlight=false}
+  renderStatus(s);
+}
+function renderStatus(s){
+const live=s.live_signals||{};
+if(live.enabled)liveView={...live,publishedAt:Date.parse(s.generated_at)};
+else if(s.fetch_error&&liveView)liveView={...liveView,publishedAt:NaN};
+else liveView=null;
+document.body.classList.toggle('live-mode',!!liveView);
+$('livecard').hidden=!liveView;
+sig=liveView?null:s.active_signal||null;
+horizonView=s.scalp_horizons||null;
+renderSH1(s.sledgehammer);renderIntel(s.market_intel||{});renderFlip(s.flip_monitor);renderScan(s.opportunity_scanner||{});renderScan(s.opportunity_scanner_chart2||{},'scan2','scanlog2');
+$('msgprev').textContent=(s.message_previews||[]).join('\n\n');
+const scores=s.scalp_horizon_scores||{};
+$('horizon-scores').innerHTML='<tr><th>Horizon</th><th>Correct</th><th>Wrong</th><th>WAIT</th><th>FLAT</th><th>Unverifiable</th><th>Accuracy</th><th>Coverage</th><th>N</th></tr>'
+  +horizons.map(h=>{const v=scores[h]||{};const col=[v.correct,v.wrong,v.wait,v.flat,v.invalid,v.accuracy==null?'—':Math.round(100*v.accuracy)+'%',v.coverage==null?'—':Math.round(100*v.coverage)+'%',v.eligible];
+  return '<tr><th scope="row">'+h/60+' MIN</th>'+col.map(x=>'<td>'+(x==null?'—':x)+'</td>').join('')+'</tr>';}).join('');
+tick();
+const snapshotAge=(now()-Date.parse(s.generated_at))/1000;
+let st=!Number.isFinite(snapshotAge)||snapshotAge>15||snapshotAge< -2||typeof s.status!=='string'?'SYSTEM INACTIVE':s.status;
+const observed=s.market||{};
+const age=(now()-Date.parse(observed.quote_received_at))/1000;
+if(st.startsWith('BUY')&&(!Number.isFinite(age)||age>10||age< -2))st='SYSTEM INACTIVE';
+const k=st==='SYSTEM INACTIVE'||age>10||age< -2?{}:observed;
+displayedTicker=k.ticker||null;
+const expires=Date.parse(k.signal_expires_at);
+const signalExpired=st.startsWith('BUY')&&(!Number.isFinite(expires)||now()>=expires);
+if(signalExpired)st='WAIT';
+$('action').textContent=st;$('action').className=st.includes('UP')?'up':st.includes('DOWN')?'down':st.includes('INACTIVE')?'dead':'wait';
+$('why').textContent=signalExpired?'Paper signal expired. Waiting for a new signal.':st==='NO TRADE'?'Monitoring is live; no rule fires right now.':st==='INSUFFICIENT DATA'?'Waiting for strike, volatility or fresh quotes.':st==='WAIT'?'Cooldown or position cap.':st.includes('BUY')?'Paper signal only — not validated for real money.':'Waiting for fresh feed data.';
+$('market').textContent=k.ticker||'—';const q=k.quote||{};$('upq').textContent=c(q.ub)+' / '+c(q.ua);$('dnq').textContent=c(q.db)+' / '+c(q.da);
+$('left').textContent=k.seconds_left==null?'—':Math.floor(k.seconds_left/60)+'m '+String(k.seconds_left%60).padStart(2,'0')+'s';
+$('dist').textContent=k.btc==null?'—':(k.btc-k.strike>=0?'+':'-')+'$'+Math.abs(k.btc-k.strike).toFixed(0);$('fair').textContent=c(k.fair_up);
+const man=(s.open_positions||[]).filter(p=>p.manual);const ass={};(k.manual||[]).forEach(a=>ass[a.id]=a);
+$('manual').innerHTML=man.length?man.map(p=>{const a=ass[p.id]||{};return `<pre><b class="${a.action==='HOLD'?'wait':'down'}">${a.action||'—'}</b> #${p.id} ${p.side} ${p.qty} @ ${c(p.entry)} · bid ${c(a.bid)} · est. net ${m(a.net_est)}\n${a.reason||''}</pre><button onclick="sell(${p.id})">I SOLD #${p.id}</button>`}).join(''):'None confirmed.';
+$('previews').innerHTML=(s.previews||[]).slice().reverse().map(p=>`<pre>${p.at.slice(11,19)} UTC\n${p.text.replace(/</g,'&lt;')}</pre>`).join('')||'None yet.';
+const perf=s.performance||{};const S=perf.scoreboards||{};const P=S.paper||{};const O=perf.overall_rule_books||{};
+$('health').textContent=`Updated ${s.generated_at?s.generated_at.slice(11,19):'—'} UTC · Kalshi quote age ${Number.isFinite(age)?age.toFixed(1)+' s':'—'} · version ${s.strategy_version||'—'}`;
+ $('stale').hidden=Number.isFinite(age)&&age<=10;
+if(s.fetch_error)$('health').textContent='Cannot reach the scalp service ('+s.fetch_error+'); last good update '+(lastOk?Math.round((Date.now()-lastOk)/1000)+' s ago':'never')+'. Check that Tailscale is connected on this device.';
+const T=(s.performance||{}).target_hit_prediction||{};const H=T.horizons||{};const f3=x=>x==null?'—':x.toFixed(3);
+$('tp').innerHTML='<tr><th>Horizon</th><th>Labelled</th><th>Observed hit</th><th>Mean predicted</th><th>Brier</th><th>Brier (base rate)</th><th>AUC</th></tr>'+Object.entries(H).map(([h,v])=>`<tr><td>${h} s</td><td>${v.labelled}</td><td>${v.observed_hit_rate==null?'—':Math.round(v.observed_hit_rate*100)+'%'}</td><td>${v.mean_predicted==null?'—':Math.round(v.mean_predicted*100)+'%'}</td><td>${f3(v.brier)}</td><td>${f3(v.brier_train_base_rate)}</td><td>${f3(v.auc)}</td></tr>`).join('');
+$('tpn').textContent=`${T.predictions??0} predictions · ${T.awaiting_label??0} awaiting label · `+Object.entries(T.by_status||{}).map(([k2,v])=>k2+' '+v).join(' · ')
+$('valid').textContent='RESEARCH STATUS: '+((s.validation||{}).label||'—');
+$('ovnet').textContent=m(O.net);$('ovn').textContent=O.completed??'—';$('ovwin').textContent=O.win_rate==null?'—':Math.round(O.win_rate*100)+'%';
+const pc=x=>x==null?'—':Math.round(x*100)+'%';const cc=x=>x==null?'—':(x>=0?'+':'')+(x*100).toFixed(1)+'¢';
+{const ctl=P.S0_CONTROL?.net_per_trade;$('ovctl').textContent=O.completed&&ctl!=null?cc(O.net/O.completed-ctl):'—'}
+$('score').innerHTML='<tr><th>Strategy</th><th>Signals</th><th>Spikes</th><th>Scored</th><th>Unscored</th><th>Hit rate</th></tr>'+Object.entries(S.theoretical_spikes||{}).map(([b,v])=>`<tr><td>${b}</td><td>${v.signals}</td><td>${v.spikes}</td><td>${v.spike_scored}</td><td>${v.spike_unscored}</td><td>${pc(v.spike_scored?v.spikes/v.spike_scored:null)}</td></tr>`).join('');
+const confirmed=S.manual_confirmed;
+$('manualper').textContent=confirmed?.closed?`${confirmed.closed} exits · ${pc(confirmed.win_rate)} profitable · ${m(confirmed.net)} after modeled fees · Max drawdown ${m(confirmed.max_dd)}`:'No confirmed exits.';
+$('perf').innerHTML='<tr><th>Strategy</th><th>Signals</th><th>Filled</th><th>Missed</th><th>Fill%</th><th>Closed</th><th>Win%</th><th>Target%</th><th>Net</th><th>Net/trade</th><th>Avg win</th><th>Avg loss</th><th>Max DD</th></tr>'+Object.entries(P).map(([b,v])=>`<tr><td>${b}</td><td>${v.signals}</td><td>${v.filled}</td><td>${v.missed}</td><td>${pc(v.fill_rate)}</td><td>${v.closed}</td><td>${pc(v.win_rate)}</td><td>${pc(v.target_hit_rate)}</td><td>${m(v.net)}</td><td>${m(v.net_per_trade)}</td><td>${m(v.avg_win)}</td><td>${m(v.avg_loss)}</td><td>${m(v.max_dd)}</td></tr>`).join('');
+$('bands').innerHTML='<tr><th>Strategy</th><th>Band</th><th>Closed</th><th>Win%</th><th>Net</th></tr>'+Object.entries(P).flatMap(([b,v])=>Object.entries(v.by_entry_band||{}).sort().map(([k,x])=>`<tr><td>${b}</td><td>${k}</td><td>${x.closed}</td><td>${pc(x.wins/x.closed)}</td><td>${m(x.net)}</td></tr>`)).join('');
+const f=(s.performance||{}).final5||{};$('f5').textContent=`FINAL 5-MIN: ${f.correct??0}/${f.calls??0} correct calls`+(f.accuracy!=null?` (${Math.round(f.accuracy*100)}%)`:'')+`, ${f.wait??0} WAIT, ${f.scored_markets??0} scored markets`+((f.legacy_unverified||0)?` · ${f.legacy_unverified} older rows lack quote timing proof`:'');
+const pp=(s.open_positions||[]).filter(p=>!p.manual);$('paper').innerHTML='<tr><th>#</th><th>Strategy</th><th>Side</th><th>Entry</th><th>Est. net now</th><th>Status</th></tr>'+pp.map(p=>`<tr><td>${p.id}</td><td>${p.book}</td><td>${p.side}</td><td>${c(p.entry)}</td><td>${m(st==='SYSTEM INACTIVE'?null:p.unrealized_net_est)}</td><td>${p.pending_exit?'EXIT PENDING — '+p.pending_exit[1]:st==='SYSTEM INACTIVE'?'WAIT':'HOLD'}</td></tr>`).join('');
+{const op=(s.open_positions||[]).filter(p=>!p.manual);const u=op.map(p=>p.unrealized_net_est).filter(x=>x!=null);$('unreal').textContent=u.length&&st!=='SYSTEM INACTIVE'?m(u.reduce((a,b)=>a+b,0)):'—';$('nopen').textContent=op.length;$('ovdd').textContent=m(O.max_dd)}
+{const g=s.telegram||{};const L=g.last_hour||{};const B=L.by_status||{};$('tg').textContent=g.updated_at?`Scalp notices: ${g.enabled?'ENABLED':'DISABLED'} · credentials ${g.credentials?'ok':'MISSING'} · last hour sent ${L.sent||0}`+Object.entries(B).filter(([k])=>k!=='SENT').map(([k,v])=>` · ${k.toLowerCase().replace(/_/g,' ')} ${v}`).join('')+` · delivery median ${L.latency_median_s==null?'—':L.latency_median_s.toFixed(2)+' s'} (max ${L.latency_max_s==null?'—':L.latency_max_s.toFixed(2)+' s'}) · last sent ${g.last_sent_at?g.last_sent_at.slice(11,19)+' UTC':'—'}`+(g.last_error?` · last error: ${g.last_error}`:'')+((Date.now()+skew-Date.parse(g.updated_at))>30000?' · SENDER NOT RUNNING':''):'Scalp notices: sender not running';
+const oa=s.opening_alerts||{};$('openings').textContent=oa.opening?`Opening alerts (separate service): last ${oa.opening[0]} ${String(oa.opening[1]).slice(11,19)} UTC ${oa.opening[2]} · minute-6 last ${oa.minute6?oa.minute6[0]+' '+String(oa.minute6[1]).slice(11,19)+' UTC '+oa.minute6[2]:'—'}`:'';
+$('notices').innerHTML='<tr><th>Queued UTC</th><th>Kind</th><th>Status</th><th>Delivery</th></tr>'+(s.notices||[]).map(n=>`<tr><td>${hms(n.created_at*1000)}</td><td>${n.kind}</td><td>${n.status}</td><td>${n.latency_s==null?'—':n.latency_s.toFixed(2)+' s'}</td></tr>`).join('')}
+renderAccount(!Number.isFinite(snapshotAge)||snapshotAge>15||snapshotAge< -2
+  ? {health:'STALE',reason:'Smart Scalp status is unavailable'} : (s.account||{}));
+$('err').textContent=(s.errors||[]).length?'Recent feed errors: '+s.errors.slice(-2).join(' | '):''}
+$('research-toggle').addEventListener('click',()=>{
+  const showing=document.body.classList.toggle('show-research');
+  $('research-toggle').textContent=showing?'Hide research history':'Show research history';
+});
+load();setInterval(load,2000);setInterval(tick,250);
+window.addEventListener('online',load);
+window.addEventListener('pageshow',event=>{if(event.persisted)load()});
+</script></body></html>

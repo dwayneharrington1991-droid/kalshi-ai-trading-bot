@@ -1,0 +1,23 @@
+# AUTO-TRADE TESTING - PAPER MODE ONLY. Reads public Kalshi order books (no credentials), never submits, cancels or
+# modifies an order. Separate from 8768; bounded. Install: copy scripts/paper_trader.py and src/paper_trading/ (+ src/__init__.py)
+# into /home/opc/dual-ai-alerts/paper_code/, then sudo cp this file to /etc/systemd/system/ and enable --now.
+# Emergency stop: touch /home/opc/dual-ai-alerts/paper/EMERGENCY_STOP. Undo: sudo systemctl disable --now kalshi-paper-trader
+[Unit]
+Description=Kalshi BTC 15m AUTO-TRADE TESTING (paper only; no orders, no credentials)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=opc
+WorkingDirectory=/home/opc/dual-ai-alerts/paper_code
+ExecStart=/bin/bash -c "exec /home/opc/kalshi-ai-trading-bot/.venv/bin/python /home/opc/dual-ai-alerts/paper_code/scripts/paper_trader.py"
+Restart=always
+RestartSec=15
+Nice=19
+CPUQuota=5%
+MemoryMax=100M
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

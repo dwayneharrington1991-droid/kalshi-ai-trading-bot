@@ -1,0 +1,26 @@
+{
+ "train_trades": 15569,
+ "train_steps": 98521,
+ "validation_trades": 8744,
+ "validation_markets": 264,
+ "base_policy": [
+  "grid",
+  0.05,
+  0.1,
+  240
+ ],
+ "validation_base_net_per_trade": -0.03805718206770357,
+ "validation_adaptive_net_per_trade": -0.03768664226898445,
+ "adaptive_ci95": [
+  -0.03930026292792974,
+  -0.03612905304053383
+ ],
+ "adaptive_minus_base_per_trade": 0.0003705397987191162,
+ "adaptive_minus_base_ci95": [
+  -0.0008660715312442884,
+  0.0016628440788381794
+ ],
+ "adaptive_early_exits": 5418,
+ "dip_steps_below_minus3c": 6526,
+ "dip_steps_where_model_said_hold": 4076
+}

@@ -1,0 +1,15 @@
+{
+  "study": "SCALP3-PT (prospective, paper only)",
+  "registered_at": "2026-11-30T04:35:00Z",
+  "registered_before_any_test_data": true,
+  "motivation": "Live paper ledger 2026-11-30 00:04-04:20Z (version scalp1-frozen-dev-19cd3361, 17 markets, development/observation only): S1_DV_EDGE signals reached a +3c net executable spike within 120 s in 24/34 cases, yet the frozen thesis exit (no target) lost -4.7c per closed trade (20 closed, 20% wins). Hypothesis formed on these observations; they are NOT test data.",
+  "hypothesis": "Taking profit at the first executable +3c net (both fees) after an S1_DV_EDGE entry, with the frozen S1 stop (-20c) and a 120 s max hold, yields positive net per trade after fees.",
+  "arm": {"name": "S1_PT3", "entry": "identical to S1_DV_EDGE (frozen m=0.12, same causal fill rule, same exposure gate)", "exit": ["grid", 0.03, 0.20, 120]},
+  "comparators": ["S1_DV_EDGE (frozen thesis exit) on the same signals", "S0_CONTROL (non-AI)", "Kalshi-only: same exit rule on S0_CONTROL entries"],
+  "primary_metric": "net per closed trade after both fees, clustered by market",
+  "decision_rule": "SUPPORTED only if the 95% market-clustered bootstrap CI lower bound > 0 AND net per trade beats the S1_DV_EDGE comparator on the same signals; otherwise NOT SUPPORTED. One look at the end; no interim tuning.",
+  "sample": {"markets": 300, "start": "first market opening after the arm is installed", "excludes": "markets with DATA_DEFECT events; nothing before installation"},
+  "secondary": ["fill rate", "target-hit rate", "max drawdown", "results at 3/5/10/15 s human delay (replay of the same live quotes)"],
+  "protected_data": "SCALP1 TEST markets and all earlier holdouts are never used.",
+  "status": "REGISTERED - arm not yet installed; implementation requires a separate paper-service release"
+}

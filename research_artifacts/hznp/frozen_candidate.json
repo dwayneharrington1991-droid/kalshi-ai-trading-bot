@@ -1,0 +1,6 @@
+{"frozen_at_utc": "2026-12-01T21:34:37Z",
+ "candidate": "MOM120_12c: per contract side, predict the executable bid direction = sign of (bid now - bid 120 s ago) when |change| >= 0.12; else WAIT",
+ "baseline": "installed bid-direction-v1 (MOM30, any change)",
+ "evaluation_markets": "the four KXBTC15M markets opening 2026-12-01 21:45, 22:00, 22:15, 22:30 UTC (all open after this freeze)",
+ "scoring": "research_horizon_predictors.py labels (30 s grid, executable bid, 4 s tolerance, FLAT counts as wrong); installed baseline also read from the live horizons.sqlite3 scoreboard",
+ "claim_policy": "one hour is 4 markets: descriptive only, not validation"}

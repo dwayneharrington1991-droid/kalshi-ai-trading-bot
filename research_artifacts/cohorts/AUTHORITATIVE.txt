@@ -1,0 +1,2 @@
+AUTHORITATIVE registry: sledgehammer-cohort-20261208-r3.json (sha256 63e32d7379bb0cf06b84f7f4bbba5b7c114e656d98995b073211ee7668ef47eb, code_commit 38ae6750a590ac5c7002bb9af42848f1cec0bb69).
+Superseded (kept unchanged): r1 (3abd6f12...), r2 (dcf044a1...), Codex amendment (proposed).

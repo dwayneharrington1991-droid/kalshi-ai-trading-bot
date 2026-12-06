@@ -1,0 +1,10 @@
+[Unit]
+Description=SLEDGEHAMMER one-time guarded 8770 install of MASTER recorder provenance (81635c5)
+After=network-online.target
+[Service]
+Type=oneshot
+User=opc
+ExecStart=/bin/bash /home/opc/dual-ai-alerts/ops/inst_8770_prov.sh
+StandardOutput=append:/home/opc/dual-ai-alerts/ops/inst_8770_prov.log
+StandardError=append:/home/opc/dual-ai-alerts/ops/inst_8770_prov.log
+TimeoutStartSec=24h

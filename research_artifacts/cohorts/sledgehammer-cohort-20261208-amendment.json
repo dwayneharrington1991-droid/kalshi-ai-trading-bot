@@ -1,0 +1,56 @@
+{
+ "bid_protocol_sha256": "b590e9f329a44b4afaf7d84664e7037f35c8d63e5086fea1b4c1ac173b4ebcd0",
+ "exit_protocol_sha256": "a0e19f104d79694e643f436cb75042f3abb58b8543abd77c508c3983b785ea1e",
+ "joint_bid_protocol_sha256": "a1c39acde4ab73e73ef09f6f1d23d6a22df77e0abd78abb8e89d1555cd991eae",
+ "notes": "Proposed clock correction before any observations: the prior schedule allowed zero time to freeze. Fit and calibration stay fixed; the proposed prospective phase moves four hours later and retains its original duration. Requires explicit adoption before data inspection. No change to existing protected studies, policy, or estimator. Use the independent clock reservation to export, verify, fit and freeze without previewing the prospective cohort.",
+ "protected_windows": {
+  "BIDSHADOW_1_prospective": [
+   "2026-12-05T22:00:00Z",
+   "2026-12-08T00:00:00Z"
+  ],
+  "FLIP1_prospective": [
+   "2026-11-30T00:00:00Z",
+   "2026-12-03T06:00:00Z"
+  ],
+  "MASTER_v0_prospective": [
+   "2026-12-05T07:15:00Z",
+   "2026-12-07T00:00:00Z"
+  ],
+  "XEX_CHART2_prospective_100_markets": [
+   "2026-12-02T16:30:00Z",
+   "2026-12-03T17:30:00Z"
+  ],
+  "XEX_TOX_prospective_100_markets": [
+   "2026-12-02T03:30:00Z",
+   "2026-12-03T04:30:00Z"
+  ],
+  "dec3_4_forward_protected": [
+   "2026-12-03T00:00:00Z",
+   "2026-12-05T00:00:00Z"
+  ],
+  "explored_dec1_7_bundle_and_forward": [
+   "2026-12-01T00:00:00Z",
+   "2026-12-07T00:00:00Z"
+  ]
+ },
+ "registered_at": "2026-12-06T02:06:31+00:00",
+ "registered_by": "Codex (independent research proposal)",
+ "schema": "sledgehammer-cohort.v1",
+ "status": "proposed_before_data",
+ "supersedes_if_adopted_sha256": "3abd6f12648b897578b2be667ff388736ade3338f2cd598ee6cb3afe9305d5e4",
+ "telegram_policy_dependency_sha256": "4845e8ba650d9abbff39710fed7c4650d246c47a1b9657f43da14f6f69fc1aa0",
+ "windows": {
+  "calibration": [
+   "2026-12-09T04:00:00Z",
+   "2026-12-10T04:00:00Z"
+  ],
+  "fit": [
+   "2026-12-08T00:00:00Z",
+   "2026-12-09T04:00:00Z"
+  ],
+  "prospective": [
+   "2026-12-10T08:00:00Z",
+   "2026-12-11T12:00:00Z"
+  ]
+ }
+}

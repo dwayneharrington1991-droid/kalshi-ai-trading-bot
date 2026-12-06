@@ -1,0 +1,15 @@
+{
+ "name": "LOCK2 - opening-time shadow locks for IND1, CAL1 and GBX1 (research only)",
+ "registered_at": "2026-11-29T17:36:00Z",
+ "prospective_start": "2026-11-29T20:00:00Z",
+ "why": "The first shadow lock (lock-v1) was written about 61 s after the open by a +45 s cron. Its inputs were frozen at the open, but the inference was not made at opening time. LOCK2 runs the frozen models as soon as AI #1's opening record exists and records every timestamp needed to prove eligibility. lock-v1 lines are kept unchanged and reported separately.",
+ "lock_version": "lock-v2",
+ "candidates": {"IND1": "e202c9ed57f58392", "CAL1": "b2e90c320dedc9c6", "GBX1": "b2e90c320dedc9c6"},
+ "opening_live_rule": "First lock per market; recorded_at - opens_at <= 30 s; AI #1 input_data_cutoff <= opens_at; newest collector row used for order flow <= opens_at. Otherwise DELAYED_FROZEN (inputs frozen, locked later but before close), LATE (at/after close) or INVALID_TIMING.",
+ "probability_rule": "Finite real numbers in [0, 1] only; invalid and missing counted separately, never replaced.",
+ "comparator": "AI #1 recorded probability on identical markets (paired).",
+ "kalshi_benchmark": "Evaluation only, never an input: last recorded opening quote observed at/before AI #1's generated_at, at most 5 s old, 0 <= bid <= ask <= 1; P(UP) = UP mid. Coverage, freshness and status counts reported.",
+ "min_markets": 200,
+ "pass_rule": "Per candidate after >= 200 settled OPENING_LIVE markets from prospective_start: value only if the 95% paired bootstrap CI of Brier(candidate) - Brier(AI #1) lies entirely below 0. Accuracy, coverage, log loss and correct/wrong counts at 0.55 reported alongside, plus the Kalshi benchmark on the paired subset.",
+ "note": "Research only. No candidate affects Telegram or the dashboard without explicit approval."
+}

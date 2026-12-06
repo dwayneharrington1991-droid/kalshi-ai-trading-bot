@@ -1,0 +1,67 @@
+{
+ "fit_window": [
+  "2026-11-27T12:45:00+00:00",
+  "2026-11-29T03:00:00+00:00"
+ ],
+ "fit_markets": 151,
+ "fit_up_rate": 0.5231788079470199,
+ "cal1": {
+  "a": 0.9938104935080523,
+  "b": 0.07524029439759237
+ },
+ "gbx1": {
+  "features": [
+   "micro_1m_return_fraction",
+   "return_3m",
+   "return_5m",
+   "return_15m",
+   "bollinger_z",
+   "vwap_deviation",
+   "advanced_1m_wilder_rsi14",
+   "advanced_15m_wilder_rsi14",
+   "volatility_24h",
+   "distance_scaled",
+   "micro_1m_realized_volatility_per_sqrt_second",
+   "cb_imb_60",
+   "cb_imb_300",
+   "kr_imb_60",
+   "kr_imb_300",
+   "cb_cvd_300",
+   "kr_cvd_300",
+   "cb_book_025",
+   "kr_book_025",
+   "cb_wall_bal",
+   "kr_wall_bal"
+  ],
+  "params": {
+   "categorical_features": "from_dtype",
+   "class_weight": null,
+   "early_stopping": "auto",
+   "interaction_cst": null,
+   "l2_regularization": 5.0,
+   "learning_rate": 0.05,
+   "loss": "log_loss",
+   "max_bins": 255,
+   "max_depth": 2,
+   "max_features": 1.0,
+   "max_iter": 60,
+   "max_leaf_nodes": 31,
+   "min_samples_leaf": 15,
+   "monotonic_cst": null,
+   "n_iter_no_change": 10,
+   "random_state": 7,
+   "scoring": "loss",
+   "tol": 1e-07,
+   "validation_fraction": 0.1,
+   "verbose": 0,
+   "warm_start": false
+  }
+ },
+ "models_sha256": "b2e90c320dedc9c66ac096f3a72396a6a4b69fc3b13213ddd0d2d953150d9898",
+ "in_sample_brier": {
+  "ai1": 0.24332486996339078,
+  "cal1": 0.2430080004009365,
+  "gbx1": 0.1824940327034745
+ },
+ "inputs": "BTC frozen opening features + collector order flow at/before the opening; no Kalshi prices"
+}

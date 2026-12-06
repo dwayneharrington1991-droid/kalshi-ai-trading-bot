@@ -15,6 +15,18 @@ from .model import number, timestamp
 
 
 HORIZONS = (0.5, 1, 5, 15, 30, 60, 180, 300, 900, 1800, 3600, 14400, 86400)
+# Repaired liquidity withdrawal (v2, research/shadow only; the original v1 feature and every live model input are
+# unchanged). v1 divides by whatever depth the primary source supplies; the Coinbase stream supplies only the
+# best bid/ask sizes (one level), which swing from ~0.0001 to several BTC, so 1 - depth_now/depth_start reaches
+# -230,376 live. v2 uses only multi-level depth of one consistent level count within the window, requires a
+# minimum starting depth and a fresh last observation, and is bounded to [-1, 1].
+WITHDRAWAL_V2_MIN_LEVELS = 10
+WITHDRAWAL_V2_MIN_DEPTH = 1.0          # same units as the supplied depth (BTC for BTC books)
+WITHDRAWAL_V2_DEPTH_SOURCE = "Kraken BTC/USD stream"   # 20-level book; used when the primary has no multi-level depth
+# CPU: v2 is computed only for the four windows the FX2 study uses (the defective v1 inputs of AI #1). Computing it
+# for all 13 windows (incl. the 1440-bin 24 h window) every tick raised 8768 CPU past the deploy gate (+12 points).
+WITHDRAWAL_V2_SECONDS = (5, 15, 30, 60)
+WITHDRAWAL_V2_LABELS = ("5s", "15s", "30s", "1m")
 WINDOW_LABELS = (
     "500ms",
     "1s",
@@ -73,6 +85,11 @@ class _Bin:
     depth_at: float | None = None
     imbalance: float | None = None
     latest_event_at: float | None = None
+    ml_levels: int | None = None           # multi-level depth only (v2): level count, first/last value, time
+    ml_first_depth: float | None = None
+    ml_depth: float | None = None
+    ml_depth_at: float | None = None
+    ml_mixed: bool = False
 
     def add(self, item):
         when, price = item["received"], item["price"]
@@ -109,6 +126,29 @@ class _Bin:
             self.depth = item["depth"]
             self.depth_at = when
             self.imbalance = item["imbalance"]
+            levels = item.get("depth_levels")
+            if type(levels) is int and levels >= WITHDRAWAL_V2_MIN_LEVELS:
+                if self.ml_levels is None:
+                    self.ml_levels, self.ml_first_depth = levels, item["depth"]
+                elif levels != self.ml_levels:
+                    self.ml_mixed = True
+                self.ml_depth, self.ml_depth_at = item["depth"], when
+
+
+def withdrawal_v2(rows, cutoff):
+    """1 - last/first multi-level depth in the window, or None. Requires one consistent level count across the
+    window (never mixes one-level and 20-level depth), a first depth >= WITHDRAWAL_V2_MIN_DEPTH, and a last
+    multi-level observation <= 5 s old; bounded to [-1, 1]."""
+    ml = [b for b in rows if b.ml_levels is not None]
+    if not ml or any(b.ml_mixed or b.ml_levels != ml[0].ml_levels for b in ml):
+        return None
+    first, last = ml[0].ml_first_depth, ml[-1].ml_depth
+    if (any(type(value) not in (int, float) or not math.isfinite(value) for value in (first, last))
+            or first < WITHDRAWAL_V2_MIN_DEPTH or last <= 0
+            or any(b.ml_depth_at is None or not math.isfinite(b.ml_depth_at) or b.ml_depth_at > cutoff for b in ml)
+            or cutoff - ml[-1].ml_depth_at > 5):
+        return None
+    return max(-1.0, min(1.0, 1 - last / first))
 
 
 class _Source:
@@ -121,6 +161,7 @@ class _Source:
         self.session = None
         self.last_received = None
         self.last_event = None
+        self.last_event_by_kind = {}
         self.event_lag = None
         self.processing_ms = None
         self.reset_count = 0
@@ -134,6 +175,7 @@ class _Source:
         if self.last_received is not None:
             self.reset_count += 1
         self.last_event = None
+        self.last_event_by_kind = {}
         self.ids.clear()
         self.seen.clear()
 
@@ -146,10 +188,14 @@ class MarketIntelligence:
     restarts continuity; retained old bins cannot silently fill the missing path.
     """
 
-    def __init__(self, *, max_sources=8):
+    def __init__(self, *, max_sources=8, per_kind_event_clock=False):
         if type(max_sources) is not int or not 1 <= max_sources <= 32:
             raise ValueError("Source count must be 1..32")
         self.max_sources = max_sources
+        # R10 (candidate only, default off = production behaviour): one exchange-time clock per
+        # observation kind, so a trade whose exchange time trails the latest quote is not rejected.
+        # Turning it on changes micro inputs (category B) and needs explicit approval.
+        self.per_kind_event_clock = bool(per_kind_event_clock)
         self.sources = {}
         self.lock = threading.RLock()
 
@@ -238,6 +284,7 @@ class MarketIntelligence:
             kind=kind,
             volume=volume,
             aggressor=aggressor,
+            depth_levels=_metadata.get("depth_levels") if depth is not None else None,
         )
         with self.lock:
             if source not in self.sources:
@@ -254,7 +301,9 @@ class MarketIntelligence:
             key = (identity, str(trade_id)) if kind == "trade" and trade_id is not None else None
             if key is not None and key in state.seen:
                 return False
-            if event and state.last_event is not None and event.timestamp() < state.last_event:
+            clock = (state.last_event_by_kind.get(item["kind"]) if self.per_kind_event_clock
+                     else state.last_event)
+            if event and clock is not None and event.timestamp() < clock:
                 state.rejected += 1
                 raise ValueError("Out-of-order exchange timestamp")
             if kind == "trade" and trade_id is None:
@@ -284,6 +333,8 @@ class MarketIntelligence:
                 collection[-1].add(item)
             state.last_received = receipt
             state.last_event = event.timestamp() if event else state.last_event
+            if event:
+                state.last_event_by_kind[kind] = max(event.timestamp(), state.last_event_by_kind.get(kind, -1e18))
             state.event_lag = (at - event).total_seconds() if event else None
             state.processing_ms = processing
             state.latest = {
@@ -409,6 +460,8 @@ class MarketIntelligence:
             "liquidity_withdrawal_fraction": (1 - depths[-1].depth / depths[0].first_depth)
             if depth_fresh and depths[0].first_depth > 0
             else None,
+            "liquidity_withdrawal_fraction_v2": (withdrawal_v2(rows, cutoff) if seconds in WITHDRAWAL_V2_SECONDS
+                                                  else None),
             "price_impact_per_net_volume": (last - first) / (buy - sell)
             if volume is not None and known_direction == trades and abs(buy - sell) > 1e-12
             else None,
@@ -492,12 +545,30 @@ class MarketIntelligence:
                     result["feature_availability"][name] = (
                         "AVAILABLE_EXPERIMENTAL" if value is not None else windows[label]["reason"]
                     )
+        if primary_source is not None:
+            # v2 (shadow): from the primary source if it supplies consistent multi-level depth, else from the
+            # 20-level Kraken book. Names end in _v2, so no existing model input (matched by name) changes.
+            for label in WITHDRAWAL_V2_LABELS:
+                name = "micro_" + label + "_liquidity_withdrawal_fraction_v2"
+                value, used = None, None
+                for src in (primary_source, WITHDRAWAL_V2_DEPTH_SOURCE):
+                    window = ((result["sources"].get(src) or {}).get("windows") or {}).get(label) or {}
+                    if result["sources"].get(src, {}).get("status") == "LIVE" and window.get("status") == "READY":
+                        value = (window.get("features") or {}).get("liquidity_withdrawal_fraction_v2")
+                        if value is not None:
+                            used = src
+                            break
+                result["candidate_features"][name] = value
+                result["feature_availability"][name] = (
+                    f"AVAILABLE_EXPERIMENTAL_V2 depth source: {used}" if value is not None
+                    else "UNAVAILABLE: no fresh, consistent multi-level depth"
+                )
         if candles is not None:
             result["closed_candle_context"] = technical_context(candles, now)
         return result
 
 
-def technical_context(data, now):
+def _technical_context_uncached(data, now):
     """Closed, received-by-cutoff candles; never consume a developing candle."""
     now = _time(now)
     result = {
@@ -610,3 +681,42 @@ def technical_context(data, now):
     except (ValueError, KeyError, TypeError, AttributeError, OverflowError) as exc:
         result["reason"] = str(exc)
     return result
+
+
+def technical_context(data, now):
+    """technical_context with exact reuse (see candle_memo for the contract).
+
+    Bars are included when start + 60 <= min(now, receipt) and
+    start >= now - 86460. Requiring every bar to be minute-aligned, both bounds
+    reduce exactly to integer minute indices, so (content, upper index, lower
+    index) fixes every included bar. The receipt-age check and the
+    latest-closed-candle age check are re-evaluated on every call; only READY
+    results are reused.
+    """
+    from . import candle_memo
+
+    try:
+        moment = _time(now)
+        fp = candle_memo.fingerprint(data)
+        starts = candle_memo.aligned_starts(fp) if fp is not None else None
+        receipt = _time(data["received_at"]) if starts is not None else None
+    except Exception:
+        starts = None
+    if starts is None or not 0 <= (moment - receipt).total_seconds() <= 150:
+        candle_memo.bypass()
+        return _technical_context_uncached(data, now)
+    stamp = moment.timestamp()
+    upper = min(stamp, receipt.timestamp()) // 60
+    lower = -((-(stamp - 86460)) // 60)
+    key = ("technical_context", fp, upper, lower)
+    hit = candle_memo.get(key)
+    if hit is not None:
+        value, last_start = hit
+        if not stamp - last_start - 60 > 120:
+            return candle_memo.copy(value)
+        return _technical_context_uncached(data, now)
+    value = _technical_context_uncached(data, now)
+    if value.get("status") == "READY":
+        last_start = datetime.fromisoformat(value["last_closed_at"]).timestamp() - 60
+        candle_memo.put(key, (candle_memo.copy(value), last_start))
+    return value

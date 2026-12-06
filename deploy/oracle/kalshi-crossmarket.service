@@ -1,0 +1,28 @@
+# Cross-market context collector for BTC research (read-only public market data; information inputs only;
+# the bot predicts Bitcoin only and never trades). Separate from 8768; tightly bounded CPU and memory.
+# Install: copy scripts/crossmarket_service.py and src/signals_display/crossmarket.py into
+#   /home/opc/dual-ai-alerts/crossmarket/{scripts,src/signals_display}/ (plus empty src/__init__.py and
+#   src/signals_display/__init__.py), then
+#   sudo cp deploy/oracle/kalshi-crossmarket.service /etc/systemd/system/ && sudo systemctl enable --now kalshi-crossmarket
+# Undo: sudo systemctl disable --now kalshi-crossmarket && sudo rm /etc/systemd/system/kalshi-crossmarket.service
+[Unit]
+Description=Kalshi 8768 cross-market context collector (ETH/SOL/XRP/BNB/DOGE/PAXG; research only, signals only)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=600
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=opc
+WorkingDirectory=/home/opc/dual-ai-alerts/crossmarket
+ExecStart=/bin/bash -c "exec /home/opc/kalshi-ai-trading-bot/.venv/bin/python /home/opc/dual-ai-alerts/crossmarket/scripts/crossmarket_service.py"
+Restart=always
+RestartSec=10
+Nice=19
+CPUQuota=6%
+MemoryMax=120M
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

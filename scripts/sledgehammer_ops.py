@@ -195,6 +195,11 @@ def storage(st, now):
             "days_to_full": None if used_rate is None else round(days_until(free_gb, 0.5, used_rate) or 0, 1),
             "sizes_gb": {k: round(v / 1e9, 2) for k, v in sizes.items()}}
     prev = st.get("storage_level", "OK")
+    # hysteresis: the lifecycle job's temporary files swing free space by ~1 GB; improve only with 1 GB of margin
+    prev_limit = dict((n, l) for l, n in LEVELS).get(prev)
+    if RANK[level] < RANK[prev] and prev_limit is not None and free_gb <= prev_limit + 1.0:
+        level = prev
+    info["level"] = level
     if RANK[level] >= RANK["BLOCK"]:
         BLOCK_FLAG.write_text(json.dumps(info))
     elif BLOCK_FLAG.exists():

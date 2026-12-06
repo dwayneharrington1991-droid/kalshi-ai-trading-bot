@@ -57,3 +57,19 @@ def test_table_snapshot_copies_only_the_window(tmp_path):
     with sqlite3.connect(out) as db:
         assert db.execute("SELECT MIN(ts), MAX(ts) FROM deriv_snapshots").fetchone() == (20.0, 40.0)
     assert not Path(str(out) + "-wal").exists()
+
+
+def test_storage_hysteresis_and_single_notice(tmp_path, monkeypatch):
+    import collections
+    monkeypatch.setattr(ops, "OPS", tmp_path)
+    monkeypatch.setattr(ops, "LOG", tmp_path / "log")
+    monkeypatch.setattr(ops, "BLOCK_FLAG", tmp_path / "BLOCK")
+    sent = []
+    monkeypatch.setattr(ops, "notify", lambda st, key, text, now: sent.append(key))
+    Usage = collections.namedtuple("U", "total used free")
+    st = {}
+    for free, expect in ((14.5e9, "CRITICAL"), (15.5e9, "CRITICAL"), (14.0e9, "CRITICAL"), (16.2e9, "WARN"), (9.5e9, "BLOCK")):
+        monkeypatch.setattr(ops.shutil, "disk_usage", lambda p, f=free: Usage(133e9, 133e9 - f, f))
+        assert ops.storage(st, 1000.0)["level"] == expect
+    assert sent == ["storage-CRITICAL", "storage-WARN", "storage-BLOCK"]
+    assert (tmp_path / "BLOCK").exists()

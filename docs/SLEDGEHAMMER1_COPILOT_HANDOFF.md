@@ -259,3 +259,8 @@ Branch fast-forwarded to Claude's reviewed coordination head `8785730795f441d2b6
   `scripts/data_quality_report.py` (read-only, nice 19); (2) review `scripts/snapshot_registered_quotes.py` for any
   outcome leakage path; (3) 8768: prepare a sanitized, build-matched profile plan for the guarded upgrade from
   `363a4af` (model `b50b9dc30f6d664c`, threshold 0.55, port 8768 unchanged).
+
+### Claude 2026-12-06 04:20Z
+- New unattended tooling to review: `scripts/sledgehammer_ops.py` (Oracle monitor/self-heal/exports) and
+  `scripts/sledgehammer_desktop.py` (desktop pipeline). Self-healing restarts are bounded (3 per unit per 6 h). BIDSHADOW-2
+  activation still needs its own registered window after Dec 8 00:00Z plus the missed-entry reason field.

@@ -14,22 +14,28 @@ HEADS = {
     "opening_settlement": (0, 0, "binary", 900),
     "first6_btc": (0, 0, "binary", 360),
     "minute6_settlement": (360, 367, "binary", 900),
+    "minute6_btc_to_close": (360, 367, "binary", 900),
     "final5_settlement": (600, 610, "binary", 900),
     "future_bid_120": (0, 765, "bid", 120),
     "target_hit_120": (0, 765, "binary", 120),
     "adverse_excursion_120": (0, 765, "binary", 120),
     "expected_net_120": (0, 765, "net", 120),
+    "deterioration_120": (0, 765, "binary", 120),
+    "conditional_time_to_target_120": (0, 765, "time", 120),
 }
 MIN_MARKETS = 30
 LABEL_KIND = {
     "opening_settlement": "official_settlement",
     "first6_btc": "timestamped_btc_reference_pair",
     "minute6_settlement": "official_settlement",
+    "minute6_btc_to_close": "timestamped_btc_reference_pair",
     "final5_settlement": "official_settlement",
     "future_bid_120": "verified_executable_bid",
     "target_hit_120": "verified_executable_path",
     "adverse_excursion_120": "verified_executable_path",
     "expected_net_120": "verified_executable_net",
+    "deterioration_120": "verified_executable_path",
+    "conditional_time_to_target_120": "verified_executable_time_to_target",
 }
 
 
@@ -37,8 +43,8 @@ def protocol_sha256():
     return protocol_digest(Path(__file__).name, "research_sledgehammer_cohort.py", "research_scalp.py")
 
 
-def parse_rows(payload, plan, phase, head, versions):
-    if phase not in ("fit", "calibration"):
+def parse_rows(payload, plan, phase, head, versions, *, permit_prospective=False):
+    if phase not in ("fit", "calibration") and not (permit_prospective and phase == "prospective"):
         raise ValueError("MASTER development cannot access prospective labels")
     if (payload["schema"] != "master-v1-export.v1" or payload["phase"] != phase
             or payload["registry_sha256"] != plan.digest or payload["head"] != head):
@@ -53,7 +59,7 @@ def parse_rows(payload, plan, phase, head, versions):
     for row in payload["rows"]:
         ticker, side = row["ticker"], row["side"]
         opening, decision = num(row["opens_at"]), num(row["decision_at"])
-        contract_head = target_type != "binary" or head in ("target_hit_120", "adverse_excursion_120")
+        contract_head = target_type != "binary" or head in ("target_hit_120", "adverse_excursion_120", "deterioration_120")
         if (not isinstance(ticker, str) or not ticker.startswith("KXBTC15M-") or opening is None
                 or opening % 900 or not lo <= opening < opening + 900 <= hi or decision is None
                 or not minimum <= decision - opening <= maximum
@@ -88,7 +94,7 @@ def parse_rows(payload, plan, phase, head, versions):
             counts["outcome_unavailable"] += 1
         else:
             target_at = decision + horizon if contract_head else opening + horizon
-            limits = {"binary": (0, 1), "bid": (0, 1), "net": (-2, 1)}
+            limits = {"binary": (0, 1), "bid": (0, 1), "net": (-2, 1), "time": (0, horizon)}
             outcome = num(label.get("value"), *limits[target_type])
             # The source records the full observation deadline for a path label.
             # Early target hits cannot shorten the information embargo.
@@ -97,17 +103,23 @@ def parse_rows(payload, plan, phase, head, versions):
                     or outcome is None or (target_type == "binary" and outcome not in (0, 1))):
                 raise ValueError("invalid, mismatched or cross-phase label")
             if head == "first6_btc":
-                initial, final = (num(label.get(k), .0001) for k in ("opening_price", "minute6_price"))
-                if (initial is None or final is None or initial == final
-                        or outcome != (final > initial)
-                        or num(label.get("opening_observed_at"), opening - 2, opening) is None
-                        or num(label.get("minute6_observed_at"), target_at - 2, target_at) is None):
-                    raise ValueError("invalid FIRST 6 MIN reference pair")
+                validate_reference_pair(label, outcome, "opening", opening, "minute6", target_at)
+            elif head == "minute6_btc_to_close":
+                validate_reference_pair(label, outcome, "minute6", opening + 360, "close", target_at)
             if all(v is not None for v in values):
                 rows.append((ticker, bid, ask, values, outcome))
     counts["common_observed_rows"] = len(rows)
     counts["common_observed_markets"] = len({row[0] for row in rows})
     return rows, counts
+
+
+def validate_reference_pair(label, outcome, first, start, last, end):
+    initial = num(label.get(f"{first}_price"), .0001)
+    final = num(label.get(f"{last}_price"), .0001)
+    if (initial is None or final is None or initial == final or outcome != (final > initial)
+            or num(label.get(f"{first}_observed_at"), start - 2, start) is None
+            or num(label.get(f"{last}_observed_at"), end - 2, end) is None):
+        raise ValueError("invalid BTC reference pair")
 
 
 def _on_time(receipt, decision, strict, max_age):

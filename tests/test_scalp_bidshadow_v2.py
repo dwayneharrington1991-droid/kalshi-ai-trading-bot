@@ -107,3 +107,51 @@ def test_ledger_is_artifact_pinned_and_never_uses_v1_output(tmp_path):
         DurableBidShadow(other_artifact, ledger, hashlib.sha256(raw).hexdigest())
     with pytest.raises(ValueError, match="frozen BIDSHADOW-1 output"):
         DurableBidShadow(artifact, v1.OUT_PATH, sha)
+
+
+def test_restart_distinguishes_price_movement_from_no_fresh_ask(tmp_path):
+    import sqlite3
+
+    artifact, sha = _artifact(tmp_path)
+    ledger = tmp_path / "bid-shadow-v2.sqlite3"
+    market = {"ticker": "KXBTC15M-TEST", "opens": 0.0}
+    recorder = DurableBidShadow(artifact, ledger, sha)
+    recorder.step(30.5, market, _row(30.), True)
+    recorder.step(35.25, market, _row(35.25), True)  # Earlier than actual lock + reaction.
+    recorder.step(36.0, market, _row(36.0, up_ask=.5, up_bid=.4), True)
+    recorder.step(37.0, market, _row(37.), False)  # Stale does not count, even in window.
+    restarted = DurableBidShadow(artifact, ledger, sha)
+    restarted.step(41., market, None, False)
+    with sqlite3.connect(ledger) as db:
+        rows = db.execute("SELECT side,status,outcome_reason FROM bidshadow_decisions ORDER BY side").fetchall()
+    assert rows == [("DOWN", "PENDING", None),
+                    ("UP", "MISSED_ENTRY", "price_above_limit")]
+
+
+def test_no_executable_ask_and_future_quotes_are_not_entry_evidence(tmp_path):
+    import sqlite3
+
+    artifact, sha = _artifact(tmp_path)
+    ledger = tmp_path / "bid-shadow-v2.sqlite3"
+    market = {"ticker": "KXBTC15M-TEST", "opens": 0.0}
+    recorder = DurableBidShadow(artifact, ledger, sha)
+    recorder.step(30.5, market, _row(30.), True)
+    recorder.step(36., market, _row(37.), True)
+    recorder.step(37., market, _row(37.), False)
+    recorder.step(41., market, None, False)
+    with sqlite3.connect(ledger) as db:
+        assert db.execute("SELECT DISTINCT outcome_reason FROM bidshadow_decisions").fetchall() == [
+            ("no_fresh_executable_ask",)
+        ]
+
+
+def test_stale_exit_does_not_become_an_observed_outcome(tmp_path):
+    artifact, sha = _artifact(tmp_path)
+    recorder = DurableBidShadow(artifact, tmp_path / "bid-shadow-v2.sqlite3", sha)
+    market = {"ticker": "KXBTC15M-TEST", "opens": 0.}
+    recorder.step(30.5, market, _row(30.), True)
+    recorder.step(36., market, _row(36.), True)
+    recorder.step(161.5, market, _row(161.), False)
+    recorder.step(167., market, None, False)
+    assert recorder.summary()["observed"] == 0
+    assert recorder.summary()["unobserved"] == 2

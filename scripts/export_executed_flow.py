@@ -8,8 +8,9 @@ Missing-data rule (never fabricated, never forward-filled): a second [s, s+1) fo
 there is POSITIVE capture evidence for it, i.e. all of
   1. it lies inside a trade-stream coverage interval: a `trade_coverage` START with no END/new START before s+1
      (a new START without an END means the previous process died, so the old interval is closed there);
-  2. the collector was alive and its stream covered right after the second: a `book_seconds` row for that venue with
-     ts in [s+1, s+1+ALIVE_LOOKAHEAD_S] and trade_cov_s >= 1.0 (the full preceding second was inside coverage).
+  2. the same capture interval contains a LIVE `book_seconds` row at ts in [s+1, s+1+ALIVE_LOOKAHEAD_S]
+     with trade_cov_s >= 1.0. A later connection cannot establish coverage of an earlier connection.
+  3. a malformed trade, including a future or absent event timestamp, invalidates its receipt second.
 Seconds that pass are emitted even when no trade occurred: those are genuine zero-volume seconds. Every other second
 is absent from the CSV and summarised as a missing run in the manifest. Buckets use the LOCAL RECEIPT time (what a
 live model can know); exchange event lag is reported separately. CVD is cumulative within one unbroken covered
@@ -23,6 +24,8 @@ the window must equal one registered phase exactly and that phase must have ende
 Outputs only `executed_flow.csv.gz` and `manifest.json` (counts, ranges, missing runs, SHA-256). No account data.
 """
 import argparse
+from bisect import bisect_left
+from contextlib import closing
 import csv
 import gzip
 import hashlib
@@ -33,6 +36,8 @@ import sqlite3
 import time
 from datetime import datetime, timezone
 from pathlib import Path
+
+from research_sledgehammer_cohort import registry
 
 DB = Path.home() / "dual-ai-alerts" / "orderbook_research.sqlite3"
 VENUES = ("coinbase", "kraken")
@@ -71,23 +76,19 @@ def coverage_intervals(db, venue, start, end):
     return out
 
 
-def alive_seconds(db, venue, start, end):
-    """Integer seconds s whose following snapshot row (within the lookahead) shows a full second of trade coverage."""
-    ok = set()
-    for ts, cov in db.execute("SELECT ts, trade_cov_s FROM book_seconds WHERE ts>=? AND ts<? AND venue=?",
-                              (start + 1, end + 1 + ALIVE_LOOKAHEAD_S, venue)):
-        if isinstance(cov, (int, float)) and cov >= 1.0:
-            hi = math.floor(ts - 1)                       # [hi, hi+1) ends at or before ts
-            lo = math.ceil(ts - 1 - ALIVE_LOOKAHEAD_S)
-            ok.update(range(max(lo, int(start)), min(hi, int(end) - 1) + 1))
-    return ok
-
-
-def covered_seconds(intervals, alive):
-    out = set()
-    for a, b in intervals:
-        out.update(s for s in range(math.ceil(a), math.floor(b)) if s in alive)   # [s, s+1) inside [a, b)
-    return out
+def covered_seconds(db, venue, start, end, intervals):
+    """Map each covered second to its capture interval to preserve reconnect boundaries."""
+    pulses = [ts for (ts,) in db.execute(
+        "SELECT ts FROM book_seconds WHERE ts>=? AND ts<? AND venue=? AND status='LIVE' "
+        "AND trade_cov_s>=1 ORDER BY ts", (start + 1, end, venue)
+    )]
+    covered = {}
+    for segment, (a, b) in enumerate(intervals):
+        for sec in range(math.ceil(a), math.floor(b)):
+            index = bisect_left(pulses, sec + 1)
+            if index < len(pulses) and pulses[index] < b and pulses[index] <= sec + 1 + ALIVE_LOOKAHEAD_S:
+                covered[sec] = segment
+    return covered
 
 
 def runs(missing):
@@ -104,9 +105,10 @@ def runs(missing):
 def build(db, start, end):
     secs = range(int(start), int(end))
     covered, stats = {}, {}
+    invalid_seconds = {v: set() for v in VENUES}
     for v in VENUES:
         intervals = coverage_intervals(db, v, start, end)
-        covered[v] = covered_seconds(intervals, alive_seconds(db, v, start, end))
+        covered[v] = covered_seconds(db, v, start, end, intervals)
         stats[v] = {"coverage_intervals": len(intervals), "trades_read": 0, "trades_in_covered_seconds": 0,
                     "trades_in_uncovered_seconds": 0, "invalid_trades": 0}
     buckets = {}
@@ -117,11 +119,16 @@ def build(db, start, end):
             continue
         st = stats[venue]
         st["trades_read"] += 1
-        if side not in ("buy", "sell") or not all(isinstance(x, (int, float)) and math.isfinite(x) and x > 0
-                                                  for x in (size, price, rts)):
+        if not isinstance(rts, (int, float)) or not math.isfinite(rts):
             st["invalid_trades"] += 1
             continue
         s = math.floor(rts)
+        if (side not in ("buy", "sell")
+                or not all(isinstance(x, (int, float)) and math.isfinite(x) and x > 0
+                           for x in (size, price, ets)) or ets > rts):
+            st["invalid_trades"] += 1
+            invalid_seconds[venue].add(s)
+            continue
         if s not in covered[venue]:
             st["trades_in_uncovered_seconds"] += 1
             continue
@@ -133,17 +140,25 @@ def build(db, start, end):
         if size >= LARGE_TRADE_BTC:
             b[4 + i] += size
         b[6] += price * size
-        if isinstance(ets, (int, float)) and math.isfinite(ets):
-            b[7] = max(b[7], rts - ets)
+        b[7] = max(b[7], rts - ets)
     rows, manifest_venues = [], {}
     for v in VENUES:
-        segment, cvd, prev = -1, 0.0, None
+        segment, cvd, prev, prev_interval = -1, 0.0, None, None
+        invalidated = invalid_seconds[v] & covered[v].keys()
+        for sec in invalidated:
+            del covered[v][sec]
+            bucket = buckets.get((v, sec))
+            if bucket is not None:
+                removed = bucket[2] + bucket[3]
+                stats[v]["trades_in_covered_seconds"] -= removed
+                stats[v]["trades_in_uncovered_seconds"] += removed
+        stats[v]["seconds_invalidated_by_trade"] = len(invalidated)
         for s in secs:
             if s not in covered[v]:
                 continue
-            if prev is None or s != prev + 1:
+            if prev is None or s != prev + 1 or covered[v][s] != prev_interval:
                 segment, cvd = segment + 1, 0.0
-            prev = s
+            prev, prev_interval = s, covered[v][s]
             buy, sell, nb, ns, lb, ls, notional, lag = buckets.get((v, s), (0.0, 0.0, 0, 0, 0.0, 0.0, 0.0, 0.0))
             cvd += buy - sell
             vol = buy + sell
@@ -160,19 +175,13 @@ def build(db, start, end):
     return rows, manifest_venues
 
 
-def pinned_json(path, expected):
-    raw = Path(path).read_bytes()
-    if not expected or hashlib.sha256(raw).hexdigest() != expected:
-        raise SystemExit(f"pinned SHA-256 mismatch for {Path(path).name}")
-    return json.loads(raw)
-
-
 def window_from_args(a, now):
     if a.registry:
-        plan = pinned_json(a.registry, a.registry_sha256)
-        if plan.get("schema") != "sledgehammer-cohort.v1" or a.phase not in plan.get("windows", {}):
-            raise SystemExit("unsupported registry or unknown phase")
-        start, end = (epoch(x) for x in plan["windows"][a.phase])
+        try:
+            plan = registry(Path(a.registry), a.registry_sha256)
+            start, end = plan.spans[a.phase]
+        except (KeyError, ValueError, TypeError, OSError) as exc:
+            raise SystemExit(str(exc)) from exc
         meta = {"registry_sha256": a.registry_sha256, "phase": a.phase}
     else:
         if not (a.since and a.until):
@@ -191,11 +200,10 @@ def export(db_path, out_dir, start, end, meta, now=None):
     if out_dir.exists() and any(out_dir.iterdir()):
         raise SystemExit("output directory must be new or empty")
     out_dir.mkdir(parents=True, exist_ok=True)
-    db = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5)
-    db.execute("PRAGMA query_only=ON")
-    db.execute("PRAGMA busy_timeout=5000")
-    rows, venues = build(db, start, end)
-    db.close()
+    with closing(sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
+        db.execute("PRAGMA query_only=ON")
+        db.execute("BEGIN")  # Match coverage, snapshots and trades at one SQLite read epoch.
+        rows, venues = build(db, start, end)
     buf = io.StringIO()
     w = csv.writer(buf, lineterminator="\n")
     w.writerow(COLUMNS)

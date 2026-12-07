@@ -35,7 +35,10 @@ HOME = Path.home()
 BASE = HOME / "dual-ai-alerts"
 OPS = BASE / "ops"
 STATE = OPS / "ops_state.json"
-EXPORT_STATE = OPS / "ops_exports_state.json"
+# A second registered study runs as its own instance of this script (SLEDGEHAMMER_STUDY), with its own export
+# directory, registry checksum and export state; "r3" is the default and is unchanged.
+STUDY = os.environ.get("SLEDGEHAMMER_STUDY", "r3")
+EXPORT_STATE = OPS / ("ops_exports_state.json" if STUDY == "r3" else f"ops_exports_state_{STUDY}.json")
 LOG = OPS / "ops_events.log"
 BLOCK_FLAG = OPS / "STORAGE_BLOCK"
 DESKTOP_STATUS = OPS / "desktop_status.json"
@@ -51,6 +54,11 @@ REGISTRY_PATH = "research_artifacts/cohorts/sledgehammer-cohort-20261208-r3.json
 REGISTRY_SHA = os.environ.get("SLEDGEHAMMER_REGISTRY_SHA", "63e32d7379bb0cf06b84f7f4bbba5b7c114e656d98995b073211ee7668ef47eb")
 REHEARSAL_REGISTRY = os.environ.get("SLEDGEHAMMER_REHEARSAL_REGISTRY")   # dress rehearsal only: local file, never r3
 BRANCH = "fix/opening-selection-learning"
+# MASTER v1 executable study, adopted 2026-12-07 (research_artifacts/cohorts/MASTER_V1_ADOPTED.txt)
+MASTER_V1_EXPORTS = BASE / "research_exports" / "master_v1"
+MASTER_V1_SHA = "8ec8e06adfd3f0e2f29e8deb3a76cee7891fed91007b15f8fc9b5838abe448cb"
+RECORDER = BASE / "scalp" / "master_shadow.jsonl"
+MAX_RECORDER_SLICE_BYTES = 32 * 1024 * 1024      # research_master_feature_packet refuses larger recorder files
 
 LEVELS = ((5, "EMERGENCY"), (10, "BLOCK"), (15, "CRITICAL"), (20, "WARN"))
 RANK = {"OK": 0, "WARN": 1, "CRITICAL": 2, "BLOCK": 3, "EMERGENCY": 4}
@@ -464,6 +472,9 @@ def run_export(plan, phase, st, now):
     steps["quotes"] = msg.strip()[-400:]
     if code:
         raise RuntimeError(f"quote export failed: {msg[-300:]}")
+    if STUDY == "master_v1":
+        steps["recorder"] = recorder_slice(out / "recorder.jsonl", lo, hi)
+        return finish_export(plan, phase, out, steps)
     code, msg = sh(*py, str(d / "scripts" / "export_executed_flow.py"), *reg, "--out", str(out / "flow"), timeout=3600)
     steps["executed_flow"] = msg.strip()[-600:]
     if code:
@@ -473,6 +484,30 @@ def run_export(plan, phase, st, now):
                                           [("deriv_snapshots", "ts", True), ("liquidations", "ts", True), ("gaps", "ts", False)], lo, hi)
     steps["extra_venues"] = table_snapshot(BASE / "xvenue" / "xvenue.sqlite3", out / "xvenue.sqlite3",
                                            [("xv_seconds", "ts", False), ("xv_events", "ts", False)], lo, hi)
+    return finish_export(plan, phase, out, steps)
+
+
+def recorder_slice(target, lo, hi):
+    """Copy only this phase's MASTER recorder rows (lo <= ts < hi), byte-for-byte, refusing an oversized slice."""
+    rows = size = 0
+    with RECORDER.open("rb") as src, target.open("wb") as dst:
+        for line in src:
+            try:
+                ts = json.loads(line)["ts"]
+            except (ValueError, KeyError, TypeError):
+                continue
+            if lo <= ts < hi:
+                dst.write(line if line.endswith(b"\n") else line + b"\n")
+                rows += 1
+                size += len(line)
+                if size > MAX_RECORDER_SLICE_BYTES:
+                    raise RuntimeError("recorder slice exceeds the registered 32 MiB packet limit")
+    if not rows:
+        raise RuntimeError("no recorder rows inside the registered phase")
+    return {"rows": rows, "bytes": size}
+
+
+def finish_export(plan, phase, out, steps):
     files = {str(p.relative_to(out)): {"bytes": p.stat().st_size, "sha256": sha_file(p)}
              for p in sorted(out.rglob("*")) if p.is_file()}
     manifest = {"schema": "sledgehammer-phase-export.v1", "phase": phase, "registry_sha256": REGISTRY_SHA,
@@ -498,8 +533,9 @@ def completed_phase(plan, phase):
             or packet["registry_sha256"] != REGISTRY_SHA or packet["code_commit"] != plan["code_commit"]
             or [packet["since"], packet["until_exclusive"]] != plan["windows"][phase]):
         raise ValueError("completed export lies outside its registered phase")
-    if not {"quotes/manifest.json", "quotes/kalshi.jsonl.gz"} <= packet["files"].keys():
-        raise ValueError("completed export is missing quote artifacts")
+    required = {"quotes/manifest.json", "quotes/kalshi.jsonl.gz"} | ({"recorder.jsonl"} if STUDY == "master_v1" else set())
+    if not required <= packet["files"].keys():
+        raise ValueError("completed export is missing quote or recorder artifacts")
     # Check the publication envelope on Oracle. Desktop independently hashes every
     # file before use, without rereading hundreds of MB on Oracle every tick.
     for rel, item in packet["files"].items():
@@ -549,7 +585,7 @@ def exports(st, now, storage_info):
         try:
             m = run_export(plan, phase, st, now)
             log("export_done", phase=phase, files=len(m["files"]))
-            notify(st, f"export-{phase}", f"✅ SLEDGEHAMMER {phase.upper()} DATA EXPORTED\n{len(m['files'])} checksummed files"
+            notify(st, f"export-{phase}", f"✅ SLEDGEHAMMER {'' if STUDY == 'r3' else STUDY.upper() + ' '}{phase.upper()} DATA EXPORTED\n{len(m['files'])} checksummed files"
                                           f"\nOwner action: none", now)
         except Exception as exc:                 # noqa: BLE001
             log("export_failed", phase=phase, attempt=tries + 1, error=str(exc))
@@ -619,6 +655,16 @@ def report(st, now, storage_info, ages, problems):
 def forward_desktop(st, now):
     """Turn new desktop-pipeline messages into notices; alert once per 12 h if the desktop has gone silent > 2 h."""
     try:
+        extra = json.loads((OPS / "desktop_status_master_v1.json").read_text())
+        seen = st.setdefault("desktop_seen_master_v1", [])
+        for m in extra.get("messages", []):
+            if m.get("id") not in seen:
+                seen.append(m["id"])
+                notify(st, f"desktop-mv1-{m['id']}", f"SLEDGEHAMMER DESKTOP · MASTER v1\n{m.get('text', '')[:600]}", now)
+        st["desktop_seen_master_v1"] = seen[-60:]
+    except (OSError, ValueError, KeyError):
+        pass
+    try:
         desk = json.loads(DESKTOP_STATUS.read_text())
     except (OSError, ValueError):
         return
@@ -644,8 +690,15 @@ def run_exports_job():
     try:
         exports(st, now, {"free_gb": free})
     except Exception as exc:                     # noqa: BLE001
-        log("exports_failed", error=f"{type(exc).__name__}: {exc}")
+        log("exports_failed", error=f"{type(exc).__name__}: {exc}", study=STUDY)
     save_state(st, EXPORT_STATE)
+    if STUDY == "r3" and (MASTER_V1_EXPORTS / "registry.json").exists():
+        env = dict(os.environ, SLEDGEHAMMER_STUDY="master_v1", SLEDGEHAMMER_EXPORTS=str(MASTER_V1_EXPORTS),
+                   SLEDGEHAMMER_REGISTRY_SHA=MASTER_V1_SHA)
+        try:
+            subprocess.run([sys.executable, str(Path(__file__).resolve()), "exports"], env=env, timeout=3500)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            log("exports_failed", error=f"{type(exc).__name__}: {exc}", study="master_v1")
 
 
 # BIDSHADOW-2 containment (registered study 2026-12-12 00:00Z - 12-14 00:00Z). Its recorder writes SQLite

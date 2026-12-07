@@ -198,3 +198,36 @@ def test_bidshadow2_guard_contains_only_on_sustained_staleness_inside_window(tmp
     if os.name != "nt":
         assert d.stat().st_mode & 0o777 == 0o500
     os.chmod(d, 0o700)
+
+
+def test_master_v1_recorder_slice_keeps_only_the_phase(tmp_path, monkeypatch):
+    import json as _json
+    rec = tmp_path / "master_shadow.jsonl"
+    rec.write_text("\n".join(_json.dumps({"ts": t, "ticker": "K"}) for t in (99.0, 100.0, 150.5, 200.0)) + "\n")
+    monkeypatch.setattr(ops, "RECORDER", rec)
+    out = tmp_path / "recorder.jsonl"
+    info = ops.recorder_slice(out, 100.0, 200.0)
+    assert info["rows"] == 2 and [_json.loads(l)["ts"] for l in out.read_text().splitlines()] == [100.0, 150.5]
+    import pytest as _pytest
+    with _pytest.raises(RuntimeError, match="no recorder rows"):
+        ops.recorder_slice(tmp_path / "empty.jsonl", 300.0, 400.0)
+
+
+def test_master_v1_completion_requires_recorder(tmp_path, monkeypatch):
+    import hashlib, json as _json, pytest as _pytest
+    monkeypatch.setattr(ops, "EXPORTS", tmp_path)
+    monkeypatch.setattr(ops, "STUDY", "master_v1")
+    phase = tmp_path / "fit"
+    (phase / "quotes").mkdir(parents=True)
+    files = {}
+    for rel in ("quotes/manifest.json", "quotes/kalshi.jsonl.gz"):
+        (phase / rel).write_bytes(b"x")
+        files[rel] = {"bytes": 1}
+    plan = {**PLAN, "code_commit": "synthetic"}
+    raw = _json.dumps({"schema": "sledgehammer-phase-export.v1", "phase": "fit", "registry_sha256": ops.REGISTRY_SHA,
+                       "code_commit": "synthetic", "since": PLAN["windows"]["fit"][0],
+                       "until_exclusive": PLAN["windows"]["fit"][1], "files": files}).encode()
+    (phase / "phase_manifest.json").write_bytes(raw)
+    (phase / "DONE").write_text(hashlib.sha256(raw).hexdigest())
+    with _pytest.raises(ValueError, match="recorder"):
+        ops.completed_phase(plan, "fit")

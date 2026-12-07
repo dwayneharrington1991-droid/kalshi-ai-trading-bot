@@ -46,11 +46,18 @@ REMOTE = os.environ.get("SLEDGEHAMMER_REMOTE", "/home/opc/dual-ai-alerts/researc
 REGISTRY_SHA = os.environ.get("SLEDGEHAMMER_REGISTRY_SHA", "63e32d7379bb0cf06b84f7f4bbba5b7c114e656d98995b073211ee7668ef47eb")
 REGISTRY_FILE = Path(os.environ.get("SLEDGEHAMMER_REGISTRY_FILE", REPO / "research_artifacts" / "cohorts" / "sledgehammer-cohort-20261208-r3.json"))
 DELAYS = (3, 5, 10, 15)
+# A second registered study runs as its own instance (SLEDGEHAMMER_STUDY) with its own data folder, lock, registry and
+# status file; "r3" is the default and is unchanged. tick() launches the MASTER v1 instance after the r3 tick.
+STUDY = os.environ.get("SLEDGEHAMMER_STUDY", "r3")
+MASTER_V1_FILE = REPO / "research_artifacts" / "cohorts" / "master-v1-executable-20261214-proposal-a078c34.json"
+MASTER_V1_SHA = "8ec8e06adfd3f0e2f29e8deb3a76cee7891fed91007b15f8fc9b5838abe448cb"
+MASTER_V1_HEADS = ("adverse_excursion_120", "conditional_time_to_target_120", "deterioration_120", "expected_net_120",
+                   "future_bid_120", "target_hit_120")
 MIN_FREE_GB, MIN_MEM_GB = 3.0, 1.5
 # Available-RAM floor per job family (GB). Measured 2026-12-06 on the desktop: a pinned-r3 bid/joint freeze peaks at
 # 34 MB working set for a 32-market phase (r3 phases are ~112 markets -> ~0.1 GB), so 0.6 GB keeps >5x headroom while
 # not letting a browser's normal footprint void the registered freeze window. Engine C comparisons keep the 4 GB gate.
-JOB_MEM_GB = (("freeze-", 0.6), ("eval-", 0.6), ("enginec-compare-", 4.0))
+JOB_MEM_GB = (("freeze-", 0.6), ("eval-", 0.6), ("mfeat-", 1.0), ("mlabel-", 1.0), ("enginec-compare-", 4.0))
 # Engine C compare (pinned research_engine_c_executable, torch CPU), measured 2026-12-06 on this desktop with
 # synthetic tensors of the registered shape (window 100 x 10 levels x 5 channels, float32):
 #   1,500/1,250 examples: peak commit 1,357 MB (working set 1,033 MB), 204 s
@@ -177,8 +184,9 @@ def verify_phase(directory, phase, p):
             or [manifest["since"], manifest["until_exclusive"]] != p["windows"][phase]):
         raise RuntimeError("export bound to another registered phase")
     files = manifest["files"]
-    if not {"quotes/manifest.json", "quotes/kalshi.jsonl.gz"} <= files.keys():
-        raise RuntimeError("phase export lacks quote inputs")
+    required = {"quotes/manifest.json", "quotes/kalshi.jsonl.gz"} | ({"recorder.jsonl"} if STUDY == "master_v1" else set())
+    if not required <= files.keys():
+        raise RuntimeError("phase export lacks quote or recorder inputs")
     for rel, info in files.items():
         path = Path(rel)
         candidate = directory / path
@@ -274,7 +282,42 @@ def bundle(phase):
     return d, sha_file(d / "manifest.json")
 
 
+def master_v1_specs(p, stage):
+    """Per head: feature packet -> executable labels joined to it -> freeze (after calibration) / evaluate (after
+    prospective). Every tool is the registered code at the pinned commit; inputs are checksum-pinned by @sha:."""
+    reg = ["--registry", str(REGISTRY_FILE), "--registry-sha256", REGISTRY_SHA]
+    delay = str(p["master_v1"]["executable_delay_seconds"])
+    art, work = DATA / "artifacts", DATA / "work"
+    phases = ("fit", "calibration") if stage == "freeze" else ("prospective",)
+    jobs = []
+    for head in MASTER_V1_HEADS:
+        for ph in phases:
+            q, qs = bundle(ph)
+            rec, feat, export = DATA / ph / "recorder.jsonl", work / f"feat-{ph}-{head}.json", work / f"export-{ph}-{head}.json"
+            jobs.append((f"mfeat-{ph}-{head}", ["research_master_feature_packet.py", *reg, "--quotes", str(q),
+                         "--quotes-sha256", qs, "--recorder", str(rec), "--recorder-sha256", "@sha:" + str(rec),
+                         "--phase", ph, "--head", head, "--out", str(feat)], feat))
+            jobs.append((f"mlabel-{ph}-{head}", ["research_master_executable_labels.py", *reg, "--quotes", str(q),
+                         "--quotes-sha256", qs, "--phase", ph, "--delay", delay, "--features", str(feat),
+                         "--features-sha256", "@sha:" + str(feat), "--head", head, "--out", str(export)], export))
+        a = art / f"master-{head}.json"
+        if stage == "freeze":
+            jobs.append((f"freeze-master-{head}", ["research_master_v1_frozen.py", "freeze", *reg, "--head", head,
+                         "--artifact", str(a), "--fit", str(work / f"export-fit-{head}.json"),
+                         "--fit-sha256", "@sha:" + str(work / f"export-fit-{head}.json"),
+                         "--calibration", str(work / f"export-calibration-{head}.json"),
+                         "--calibration-sha256", "@sha:" + str(work / f"export-calibration-{head}.json")], a))
+        else:
+            ex = work / f"export-prospective-{head}.json"
+            jobs.append((f"eval-master-{head}", ["research_master_v1_frozen.py", "evaluate", *reg, "--head", head,
+                         "--artifact", str(a), "--artifact-sha256", "@sha:" + str(a), "--prospective", str(ex),
+                         "--prospective-sha256", "@sha:" + str(ex)], DATA / "results" / f"master-{head}.json"))
+    return jobs
+
+
 def job_specs(p, stage):
+    if STUDY == "master_v1":
+        return master_v1_specs(p, stage)
     reg = ["--registry", str(REGISTRY_FILE), "--registry-sha256", REGISTRY_SHA]
     art = DATA / "artifacts"
     jobs = []
@@ -391,6 +434,12 @@ def run_job(st, code, name, argv, out, deadline=None):
                 if (report.get("status") != "SHADOW_FROZEN" or not target.is_file()
                         or sha_file(target) != report.get("sha256")):
                     raise ValueError("frozen artifact missing or does not match the worker receipt")
+            elif name.startswith(("mfeat-", "mlabel-")):
+                schema = "master-v1-features.v1" if name.startswith("mfeat-") else "master-v1-export.v1"
+                if not target.is_file() or json.loads(target.read_text(encoding="utf-8")).get("schema") != schema:
+                    raise ValueError(f"{schema} packet missing or invalid")
+                if name.startswith("mlabel-") and report.get("sha256") != sha_file(target):
+                    raise ValueError("label export does not match the worker receipt")
             elif name.startswith("enginec-examples-"):
                 if report.get("status") == "NO_ELIGIBLE_EXAMPLES":
                     rec.update(status="SKIPPED_NO_INPUT", at=now_iso())
@@ -441,6 +490,14 @@ def tick():
     with scheduler_lock() as acquired:
         if acquired:
             run_tick()
+    if STUDY == "r3" and MASTER_V1_FILE.is_file() and not os.environ.get("SLEDGEHAMMER_SKIP_MASTER_V1"):
+        env = dict(os.environ, SLEDGEHAMMER_STUDY="master_v1", SLEDGEHAMMER_DATA=str(ROOT / "research_master_v1"),
+                   SLEDGEHAMMER_REGISTRY_SHA=MASTER_V1_SHA, SLEDGEHAMMER_REGISTRY_FILE=str(MASTER_V1_FILE),
+                   SLEDGEHAMMER_REMOTE="/home/opc/dual-ai-alerts/research_exports/master_v1")
+        try:
+            subprocess.run([sys.executable, str(Path(__file__).resolve()), "tick"], env=env, timeout=5 * 3600)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            log("master_v1_tick_failed", error=str(exc))
 
 
 def run_tick():
@@ -471,7 +528,7 @@ def run_tick():
             code = code_dir(p)
             specs = job_specs(p, "evaluate")
             for name, argv, out in specs:
-                if not name.startswith("eval-exit"):
+                if name.startswith("eval-") and not name.startswith("eval-exit"):
                     freeze = st["jobs"].get("freeze-" + name.split("-", 1)[1], {})
                     path = DATA / "artifacts" / f"{name.split('-', 1)[1]}.json"
                     if not artifact_done(freeze, path):
@@ -486,6 +543,10 @@ def run_tick():
                 st["results_noted"] = True
                 done_count = states.count("DONE")
                 verdict = "report unavailable"
+                if STUDY != "r3":
+                    message(st, f"📊 {STUDY} prospective evaluation finished: {done_count}/{len(states)} jobs validated. "
+                                f"Results: {DATA.name}/results/summary.json (shadow only; nothing promoted).")
+                    raise StopIteration
                 try:                                     # Dec 11 package: registered metrics only, never estimates
                     import sledgehammer_results_report as report
                     text, verdict, _, _ = report.render(summary)
@@ -496,6 +557,8 @@ def run_tick():
                     st["errors"].append(f"report: {type(exc).__name__}: {exc}")
                 message(st, f"📊 r3 prospective evaluation finished: {done_count}/{len(states)} validated jobs. "
                             f"85% profitable-scalp target: {verdict}. Report: research_r3/results/REPORT.md")
+    except StopIteration:
+        pass
     except Exception as exc:                     # noqa: BLE001
         st["errors"].append(f"{type(exc).__name__}: {exc}")
         log("tick_failed", error=str(exc))
@@ -509,8 +572,9 @@ def run_tick():
         save_state(st)
         return
     try:
-        r = ssh("mkdir -p ~/dual-ai-alerts/ops && cat > ~/dual-ai-alerts/ops/desktop_status.json.tmp && "
-                "mv ~/dual-ai-alerts/ops/desktop_status.json.tmp ~/dual-ai-alerts/ops/desktop_status.json",
+        name = "desktop_status.json" if STUDY == "r3" else f"desktop_status_{STUDY}.json"
+        r = ssh(f"mkdir -p ~/dual-ai-alerts/ops && cat > ~/dual-ai-alerts/ops/{name}.tmp && "
+                f"mv ~/dual-ai-alerts/ops/{name}.tmp ~/dual-ai-alerts/ops/{name}",
                 stdin=json.dumps(status).encode())
         if r.returncode:
             log("status_push_failed", error=r.stderr[-200:])

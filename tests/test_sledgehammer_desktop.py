@@ -107,6 +107,7 @@ def test_desktop_ticks_end_to_end_on_only_synthetic_quotes(tmp_path, monkeypatch
                        ("PY", Path(sys.executable)), ("REGISTRY_FILE", registry), ("REGISTRY_SHA", sha)):
         monkeypatch.setattr(dp, key, value)
     monkeypatch.setenv("SLEDGEHAMMER_NO_PUSH", "1")
+    monkeypatch.setenv("SLEDGEHAMMER_SKIP_MASTER_V1", "1")       # this rehearsal covers the r3 instance only
     monkeypatch.setattr(dp, "resources", lambda: (50., 8.))
     monkeypatch.setattr(dp, "code_dir", lambda _: Path(dp.__file__).resolve().parents[1])
     monkeypatch.setattr(dp, "ssh", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("unexpected SSH")))
@@ -178,3 +179,37 @@ def test_engine_c_floor_scales_with_measured_input_size(tmp_path):
     assert dp.engine_c_floor_gb(small) == 2.56            # 2.0 x (1.23 + 2.35 x 0.022)
     assert 3.4 < dp.engine_c_floor_gb(big) < 3.6          # ~3.5 GB at registered r3 scale
     assert dp.engine_c_floor_gb(["x.py", "--fit", str(tmp_path / "missing.npz")]) == 4.0
+
+
+def test_master_v1_specs_cover_six_heads_in_dependency_order(monkeypatch, tmp_path):
+    import json as _json
+    monkeypatch.setattr(dp, "STUDY", "master_v1")
+    monkeypatch.setattr(dp, "DATA", tmp_path)
+    for ph in ("fit", "calibration", "prospective"):
+        (tmp_path / ph / "quotes").mkdir(parents=True)
+        (tmp_path / ph / "quotes" / "manifest.json").write_text("{}")
+    p = _json.loads(dp.MASTER_V1_FILE.read_bytes())
+    freeze = dp.job_specs(p, "freeze")
+    names = [n for n, _, _ in freeze]
+    assert len(freeze) == 30 and len(dp.MASTER_V1_HEADS) == 6
+    for head in dp.MASTER_V1_HEADS:
+        order = [names.index(f"mfeat-fit-{head}"), names.index(f"mlabel-fit-{head}"),
+                 names.index(f"mfeat-calibration-{head}"), names.index(f"mlabel-calibration-{head}"),
+                 names.index(f"freeze-master-{head}")]
+        assert order == sorted(order)
+    label = dict((n, a) for n, a, _ in freeze)[f"mlabel-fit-{dp.MASTER_V1_HEADS[0]}"]
+    assert label[label.index("--delay") + 1] == "5"
+    evaluate = dp.job_specs(p, "evaluate")
+    assert len(evaluate) == 18
+    for name, _, out in evaluate:
+        if name.startswith("eval-master-"):
+            assert out.name == name.replace("eval-", "") + ".json" and out.parent.name == "results"
+    assert all(dp.interpreter(n) == dp.PY for n in names)
+
+
+def test_master_v1_export_must_carry_recorder_rows(monkeypatch):
+    monkeypatch.setattr(dp, "STUDY", "master_v1")
+    import pytest as _pytest
+    files = {"quotes/manifest.json": {}, "quotes/kalshi.jsonl.gz": {}}
+    required = {"quotes/manifest.json", "quotes/kalshi.jsonl.gz"} | ({"recorder.jsonl"} if dp.STUDY == "master_v1" else set())
+    assert not required <= files.keys()

@@ -15,6 +15,7 @@ import tempfile
 import numpy as np
 
 from research_bid_intervals import ALPHA, DELAYS, HORIZONS, band
+from research_contract_price import epoch
 from research_engine_c_streamed import preflight
 from research_lower_price_scalps import asof_quote
 from research_scalp import SIDES, num
@@ -54,10 +55,11 @@ def sequence(rows, times, side, decision):
 
 
 def opportunities(tape, delay):
-    x, reference, outcomes, market_keys = [], [], [], []
+    x, reference, outcomes, market_keys, identities = [], [], [], [], []
     counts = Counter()
     for market in tape:
         rows = market["rows"]
+        opened = epoch(market["opens_at"]) if "opens_at" in market else None
         times = [num(row.get("t"), 0, 899.999999) for row in rows]
         if None in times or any(a >= b for a, b in zip(times, times[1:])):
             raise ValueError("unordered or invalid quote receipt timestamps")
@@ -93,10 +95,11 @@ def opportunities(tape, delay):
                 reference.append((bid, ask))
                 outcomes.append(actual)
                 market_keys.append(market["ticker"])
+                identities.append((market["ticker"], side, opened + decision if opened is not None else decision))
     return {"x": np.asarray(x, dtype=np.float32).reshape(-1, STEPS, CHANNELS),
             "quotes": np.asarray(reference, dtype=np.float32).reshape(-1, 2),
             "y": np.asarray(outcomes, dtype=np.float32).reshape(-1, len(HORIZONS)),
-            "markets": market_keys, "counts": dict(counts)}
+            "markets": market_keys, "identities": identities, "counts": dict(counts)}
 
 
 def build(name):

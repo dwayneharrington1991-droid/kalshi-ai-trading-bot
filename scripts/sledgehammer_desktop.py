@@ -56,8 +56,10 @@ JOB_MEM_GB = (("freeze-", 0.6), ("eval-", 0.6), ("enginec-compare-", 4.0))
 #   1,500/1,250 examples: peak commit 1,357 MB (working set 1,033 MB), 204 s
 #   3,000/2,500 examples: peak commit 1,486 MB (working set 1,138 MB), 437 s
 # -> commit ~= 1.23 GB + 2.35 x raw tensor bytes. The floor is 1.5x that, from the ACTUAL input sizes, capped at
-# the original 4 GB gate (never above it, never below 1.5 GB).
-ENGINE_C_BASE_GB, ENGINE_C_PER_RAW, ENGINE_C_HEADROOM = 1.23, 2.35, 1.5
+# the original 4 GB gate (never above it, never below 1.5 GB). Headroom 2.0x (2026-12-07): Codex measured the full
+# 6,000/5,000 pinned compare on Linux at 1.44 GiB peak RSS; the Windows full-scale figure is extrapolated, so stay
+# conservative (~3.5 GB at r3 scale).
+ENGINE_C_BASE_GB, ENGINE_C_PER_RAW, ENGINE_C_HEADROOM = 1.23, 2.35, 2.0
 
 
 def _npz_raw_bytes(path):

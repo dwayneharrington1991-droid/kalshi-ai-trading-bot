@@ -35,3 +35,28 @@ Use one existing worker timer and separate state for each approved schedule. The
 - The published 8770 status reports `c41eddd` and momentum identity `847121ae2b8e…`. Claude published the live identity match and adoption at `684c067`. The archived source matches the amended candidate. The older fallback proposal stays preserved. No direct Oracle connection was used. Claude added reactive containment at `06977f7` and reports p99 30 ms and max 68 ms over 3,600 unforced installed recorder steps. Containment can stop later writes after sustained staleness. It cannot bound an in-flight SQLite wait.
 - A real SQLite write lock held for 250 ms stalled the original synchronous call **332.365 ms**. Under an equivalent held lock the buffered producer accepted 513 observations with zero drops, measuring **1.727 µs p50**, **17.279 µs p95** and **1.546 ms max** across 512 timed calls. This is a local stress check, with a 1,024-slot queue for the burst. The default is 64 slots. Dropped inputs, quote gaps and interrupted sessions leave durable incompleteness evidence. Previously committed pending decisions can be resumed and closed without fabricating missing prices.
 - No new real-market fit or independent profitability result was produced. Engines A/B/D/F/I and J require pinned causal feature inputs, C requires approved resources and depth, E/G need matured executable tapes, and H/K need their separate official settlement and benchmark evidence. Existing models and protected windows remain intact.
+
+## BIDSHADOW-2 snapshot and maturity-only scoring
+
+The existing registered study matures December 13 at 5 p.m. MST. Claude's authorized exporter can use the following from the audited source checkout and a worker-owned private destination directory with mode 0700. Use the original registration for the enrolled synchronous study. The new buffered wrapper has a distinct capture policy and needs its own approval and registration.
+
+```bash
+export PYTHONPATH="$PWD:$PWD/scripts"
+registry=research_artifacts/bidshadow2/bidshadow2-study-20261212.json
+pin=f758b867d191534f973801134a344cb6af050b7630a298d5a19fc32944aba07e
+python scripts/research_bidshadow2_snapshot.py \
+  --registration "$registry" --registration-sha256 "$pin" \
+  --source "/home/opc/dual-ai-alerts/scalp/bidshadow2/bidshadow2-$pin.sqlite3" \
+  --destination /private/transfer/bidshadow2.sqlite3
+```
+
+The exporter opens only the registered research ledger read-only, refuses active or recovery sidecars, bounds the backup and publishes a standalone read-only copy without overwriting an existing file. Transfer that private snapshot and the independently verified `snapshot_sha256`. On the off-box worker run:
+
+```bash
+export PYTHONPATH="$PWD:$PWD/scripts"
+python scripts/research_bidshadow2_evaluate.py \
+  --registration "$registry" --registration-sha256 "$pin" \
+  --snapshot /private/received/bidshadow2.sqlite3 --snapshot-sha256 '<verified digest>'
+```
+
+Keep pending outcomes and report incomplete capture when the recorder was contained or interrupted. An empty pending set does not prove uninterrupted observation. The ledger matches bid MAE and interval coverage against persistence. Independent execution timing and after-fee profit require a separately checksum-pinned, causally matched quote tape.

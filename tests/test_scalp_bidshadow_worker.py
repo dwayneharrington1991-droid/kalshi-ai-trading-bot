@@ -186,3 +186,43 @@ os._exit(23 if accepted.status()["processed"] == 1 else 24)
     assert recovered.close(timeout=3)
     assert recovered.status()["incomplete"]
     assert recovered.study.recorder.summary()["missed_entry"] == 2
+
+
+def test_private_mature_snapshot_preserves_exact_ledger_and_reports_pending(tmp_path):
+    from research_bidshadow2_evaluate import evaluate, sha
+    from research_bidshadow2_snapshot import capture
+
+    study = make_study(tmp_path)
+    study.step(study.start, {"ticker": "TEST", "opens": study.start}, _row(0), True)
+    registration = tmp_path / "study.json"
+    plan_digest = hashlib.sha256(registration.read_bytes()).hexdigest()
+    dest = tmp_path / "snapshot.sqlite3"
+    before = sha(study.ledger)
+    with pytest.raises(ValueError, match="sealed"):
+        capture(study.ledger, dest, registration, plan_digest, now=lambda: study.end - 1)
+    assert not dest.exists()
+    receipt = capture(study.ledger, dest, registration, plan_digest, now=lambda: study.end)
+    assert receipt["pending"] == 2 and not receipt["pending_finalized"]
+    assert sha(study.ledger) == before and sha(dest) == receipt["snapshot_sha256"]
+    assert dest.stat().st_mode & 0o777 == 0o400
+    report = evaluate(dest, receipt["snapshot_sha256"], json.loads(registration.read_text()), now=lambda: study.end)
+    assert report["prediction_outcomes"] == {"PENDING": 2}
+    with pytest.raises(ValueError, match="already exists"):
+        capture(study.ledger, dest, registration, plan_digest, now=lambda: study.end)
+    assert sha(dest) == receipt["snapshot_sha256"]
+
+
+def test_snapshot_refuses_sidecars_and_wrong_ledger_identity(tmp_path):
+    from research_bidshadow2_snapshot import capture
+
+    study = make_study(tmp_path)
+    study.step(study.start, None, None, False)
+    registration = tmp_path / "study.json"
+    plan_digest = hashlib.sha256(registration.read_bytes()).hexdigest()
+    dest = tmp_path / "snapshot.sqlite3"
+    with pytest.raises(ValueError, match="registered ledger"):
+        capture(tmp_path / "other.sqlite3", dest, registration, plan_digest, now=lambda: study.end)
+    Path(str(study.ledger) + "-journal").write_bytes(b"")
+    with pytest.raises(ValueError, match="sidecars"):
+        capture(study.ledger, dest, registration, plan_digest, now=lambda: study.end)
+    assert not dest.exists()

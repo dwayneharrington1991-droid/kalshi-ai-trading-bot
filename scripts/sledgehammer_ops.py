@@ -648,18 +648,52 @@ def run_exports_job():
     save_state(st, EXPORT_STATE)
 
 
+# BIDSHADOW-2 containment (registered study 2026-12-12 00:00Z - 12-14 00:00Z). Its recorder writes SQLite
+# synchronously inside the 8770 quote loop (measured on Oracle: p99 30 ms, max 68 ms over 3,600 steps). If 8770's
+# state goes stale while the study runs, make the ledger directory read-only: every later write fails fast (3 ms),
+# the 8770 hook stops itself after 5 errors and the ledger is preserved. Registered code is never touched.
+BS2_DIR = BASE / "scalp" / "bidshadow2"
+BS2_WINDOW = ("2026-12-12T00:00:00Z", "2026-12-14T00:00:00Z")
+BS2_STALE_S, BS2_STALE_TICKS = 30, 2
+
+
+def bidshadow2_guard(st, now, fetch=None):
+    start, end = (epoch(x) for x in BS2_WINDOW)
+    if not start <= now < end + 3600 or not BS2_DIR.is_dir() or not BS2_DIR.stat().st_mode & 0o200:
+        return None
+    age = None
+    try:
+        status = fetch() if fetch else json.loads(__import__("urllib.request").request.urlopen(
+            "http://127.0.0.1:8770/scalp/api/status", timeout=10).read())
+        age = now - epoch(status["generated_at"])
+    except Exception:                            # noqa: BLE001 - unreachable counts as stale
+        pass
+    stale = age is None or age > BS2_STALE_S
+    st["bs2_stale_ticks"] = st.get("bs2_stale_ticks", 0) + 1 if stale else 0
+    if st["bs2_stale_ticks"] < BS2_STALE_TICKS:
+        return False
+    os.chmod(BS2_DIR, 0o500)
+    log("bidshadow2_contained", state_age=age, ticks=st["bs2_stale_ticks"])
+    notify(st, "bidshadow2-contained", "⚠️ SLEDGEHAMMER BIDSHADOW-2 STOPPED\n8770 state was stale on "
+                                       f"{st['bs2_stale_ticks']} checks; research recorder contained, ledger "
+                                       "preserved\nOwner action: none", now)
+    return True
+
+
 def tick(force_report=False):
     now = time.time()
     st = load_state()
     retry_dropped(st, now)
     info = {"free_gb": 99.0, "level": "OK"}
-    for step in ("storage", "health", "desktop", "report"):
+    for step in ("storage", "health", "bidshadow2", "desktop", "report"):
         try:
             if step == "storage":
                 info = storage(st, now)
                 st["storage_info"] = info
             elif step == "health":
                 ages, problems = health(st, now)
+            elif step == "bidshadow2":
+                bidshadow2_guard(st, now)
             elif step == "desktop":
                 forward_desktop(st, now)
             elif step == "report":

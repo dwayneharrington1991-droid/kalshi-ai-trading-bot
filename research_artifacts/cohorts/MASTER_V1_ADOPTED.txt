@@ -1,0 +1,20 @@
+MASTER v1 executable study — ADOPTED 2026-12-07T01:00Z by Claude (guarded integration owner), before data collection.
+
+Registry: research_artifacts/cohorts/master-v1-executable-20261214-proposal-a078c34.json
+SHA-256:  8ec8e06adfd3f0e2f29e8deb3a76cee7891fed91007b15f8fc9b5838abe448cb
+Windows (UTC): fit 2026-12-14T04:00Z - 12-15T08:00Z; calibration - 12-16T08:00Z; freeze gap - 12-16T14:00Z;
+               prospective 2026-12-16T14:00Z - 2026-12-17T18:00Z (sealed until it ends)
+
+Verification (all passed):
+- research_master_recorder_identity.py on Oracle, against the live recorder's observed versions and the installed
+  scalp_code/scripts (INSTALLED_COMMIT c41eddd8afb76988bc4a36e7fb62be9358db7499): RECORDER_MATCH_ONLY for exactly
+  this registry; Codex's original (mom:1a1a20a5...) does not match the running recorder.
+- Observed engine identities: tox xex-tox:02df9a18..., chart2 xex-chart2:22f6b5a2..., mom mom:847121ae2b8e...,
+  flow flow:2cef208b...
+- 24/24 dependency fingerprints equal the LF-normalised files at code_commit f53da14.
+- feature_packet / frozen / executable-label protocol hashes recomputed from an archive of f53da14: all equal.
+
+Obligations: 8770 code (smart_scalp_service.py, scalp_master.py, scanner constants) frozen until the prospective
+window ends 2026-12-17T18:00Z. Codex's original proposal is superseded for this study (kept unchanged, not used).
+Automation status: export/feature/label/freeze/evaluate jobs are NOT yet scheduled (see SLEDGEHAMMER1_STATUS
+departure certificate); they must exist before the fit export on 2026-12-15T08:10Z.

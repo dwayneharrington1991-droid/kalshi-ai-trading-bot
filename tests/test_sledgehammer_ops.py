@@ -198,3 +198,10 @@ def test_bidshadow2_guard_contains_only_on_sustained_staleness_inside_window(tmp
     if os.name != "nt":
         assert d.stat().st_mode & 0o777 == 0o500
     os.chmod(d, 0o700)
+
+
+def test_age_zero_is_fresh_not_missing():
+
+    assert ops._age({"k": 0}, "k") == 0
+    assert ops._age({"k": None}, "k") == 1e9
+    assert ops._age({}, "k") == 1e9

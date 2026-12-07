@@ -278,6 +278,12 @@ def may_restart(st, unit, now):
     return len(hist) < RESTART_LIMIT and (not hist or now - hist[-1] >= RESTART_GAP_S)
 
 
+def _age(ages, key):
+    """Age in seconds, 1e9 when unknown (0 s is fresh, not missing)."""
+    v = ages.get(key)
+    return 1e9 if v is None else v
+
+
 def health(st, now):
     ages, problems = {}, []
     stale_units = {}
@@ -604,9 +610,9 @@ def report(st, now, storage_info, ages, problems):
         f"SYSTEM HEALTH: {health_word}",
         f"SERVER STORAGE: {storage_info['free_gb']:.1f} GB free ({level})" + (f", ~{days} d to full" if days is not None else ""),
         "DATA COVERAGE 12h: " + ", ".join(f"{k} {v}%" for k, v in sorted(cov.items())) +
-        "; Kalshi " + ("OK" if (ages.get("kalshi_quotes_8770") or 1e9) < 180 else "STALE") +
-        "; extra venues/derivs " + ("OK" if (ages.get("extra_venues") or 1e9) < 600 and (ages.get("derivatives") or 1e9) < 1200 else "CHECK"),
-        "AI STATUS: MASTER v0 + BIDSHADOW-1 shadow " + ("recording" if (ages.get("master_v0_shadow") or 1e9) < 900 else "STALE") +
+        "; Kalshi " + ("OK" if _age(ages, "kalshi_quotes_8770") < 180 else "STALE") +
+        "; extra venues/derivs " + ("OK" if _age(ages, "extra_venues") < 600 and _age(ages, "derivatives") < 1200 else "CHECK"),
+        "AI STATUS: MASTER v0 + BIDSHADOW-1 shadow " + ("recording" if _age(ages, "master_v0_shadow") < 900 else "STALE") +
         f"; desktop: {desk.get('ai_status', 'no status yet')}",
         f"RESEARCH: {research_phase(now)}; exports done: {', '.join(load_state(EXPORT_STATE).get('exports_done') or []) or 'none'}",
         "ERRORS: " + ("; ".join(errs[:4]) if errs else "none"),

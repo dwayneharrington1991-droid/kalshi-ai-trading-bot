@@ -178,6 +178,9 @@ def test_engine_c_floor_scales_with_measured_input_size(tmp_path):
     assert dp.engine_c_floor_gb(small) == 2.56            # 2.0 x (1.23 + 2.35 x 0.022)
     assert 3.4 < dp.engine_c_floor_gb(big) < 3.6          # ~3.5 GB at registered r3 scale
     assert dp.engine_c_floor_gb(["x.py", "--fit", str(tmp_path / "missing.npz")]) == 4.0
+    broken = tmp_path / "broken.npz"
+    broken.write_bytes(b"truncated archive")
+    assert dp.engine_c_floor_gb(["x.py", "--fit", str(broken), "--calibration", small[-1]]) == 4.0
 
 
 def test_engine_c_waits_for_both_physical_memory_and_commit_headroom(tmp_path, monkeypatch):

@@ -1,6 +1,7 @@
 import hashlib
 import json
 import sqlite3
+import sys
 import time
 from pathlib import Path
 from threading import Event
@@ -9,6 +10,8 @@ import pytest
 
 from scripts import scalp_bidshadow as bid_logic, scalp_bidshadow_study as registered, scalp_bidshadow_v2 as durable
 from scripts.scalp_bidshadow_worker import BufferedBidShadow
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 
 def _artifact(tmp_path):
     quantiles = {str(q): {"kind": "anchored_change", "fallback": delta, "buckets": {}}
@@ -159,7 +162,6 @@ def test_recorder_failure_is_durable_and_cannot_be_reported_as_complete(tmp_path
 
 def test_abrupt_process_exit_releases_lock_and_never_invents_uncommitted_observation(tmp_path):
     import subprocess
-    import sys
 
     program = """
 import os

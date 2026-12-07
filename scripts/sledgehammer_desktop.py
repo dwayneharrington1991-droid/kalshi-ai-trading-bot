@@ -49,7 +49,7 @@ DELAYS = (3, 5, 10, 15)
 # A second registered study runs as its own instance (SLEDGEHAMMER_STUDY) with its own data folder, lock, registry and
 # status file; "r3" is the default and is unchanged. tick() launches the MASTER v1 instance after the r3 tick.
 STUDY = os.environ.get("SLEDGEHAMMER_STUDY", "r3")
-MASTER_V1_FILE = REPO / "research_artifacts" / "cohorts" / "master-v1-executable-20261214-proposal-a078c34.json"
+MASTER_V1_FILE = Path(__file__).resolve().parents[1] / "research_artifacts" / "cohorts" / "master-v1-executable-20261214-proposal-a078c34.json"
 MASTER_V1_SHA = "8ec8e06adfd3f0e2f29e8deb3a76cee7891fed91007b15f8fc9b5838abe448cb"
 MASTER_V1_HEADS = ("adverse_excursion_120", "conditional_time_to_target_120", "deterioration_120", "expected_net_120",
                    "future_bid_120", "target_hit_120")

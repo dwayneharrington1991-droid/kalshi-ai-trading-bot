@@ -21,7 +21,52 @@ Production baseline at start (2026-12-02 05:20Z): Smart Scalp 8770 `8a40887`, or
 | K Last-minute flip | SHADOW flip monitor on 8770 (`23a9267`): final 120 s trailing contract ask/size + Kalshi-implied flip probability (labelled market price). RESEARCH + prospective study FLIP1 (FLIP-G, proxy BRTI) running since 2026-11-30 | 2026-12-02: 174/300 markets; FLIP-G beats constant-rate Brier at all checkpoints but **Kalshi's own trailing-side price is better calibrated at every checkpoint** (significantly at 90 s and 15 s; FLIP1-K, `scripts/research_flip_kalshi_compare.py`); pre-declared economics: few signals, no edge. FLIP WARNING stays shadow. FLIP-K2 (Kalshi trailing mid + FLIP-G + 30 s Coinbase/Kraken flow, train first 60% of 162 FLIP1 markets): validation Brier 0.0606 vs Kalshi mid 0.0601 (CI of difference spans 0) - order flow adds nothing yet; Kalshi price stays the reference. Re-test when FLIP1 completes. |
 | Master decision layer | SHADOW RECORDER INSTALLED 2026-12-02 19:37Z (8770 `cfbf1e5`, CI green; includes Copilot stale-quote fix `a5baf2b`): 30 s rows with tox/chart2/mom/flow scores, Kalshi bid/ask/mid only when fresh, agreement/disagreement -> `scalp/master_shadow.jsonl`. `research_master.py` now includes Copilot's calibrated selective stack (train/calibration/test with purge, Platt, disagreement gate, leave-one-engine-out) | Run ablation after >= 2 days of rows (~2026-12-04 20:00Z); Kalshi price remains the baseline. |
 
-## 2026-12-06 18:55Z — MAXIMUM READINESS SPRINT (RESUME HERE — newest)
+## 2026-12-06 20:35Z — 8768 CPU REPAIR INSTALLED; ENGINE C MEASURED; PR #16 MERGED (RESUME HERE — newest)
+
+**8770 installed 2026-12-07 00:46Z: `c41eddd`** (its staged files are byte-identical to a078c34).
+- **The scheduled run failed to start:** at 00:20Z the unit failed with 209/STDOUT because systemd's `append:` output path into /home failed. The unit now redirects its own output. I started it manually at 00:35Z with the same gates: CI green, no open position, minute 3–7, soak and rollback.
+- **Verified after install:**
+  - BIDSHADOW-2 is ARMED for 12-12 00:00Z – 12-14 00:00Z. Its ledger dir is empty and 0700 (no observations before the start). BIDSHADOW-1 is still recording.
+  - MASTER versions: tox `02df9a18…`, chart2 `22f6b5a2…`, **mom `847121ae2b8e…`**, flow `2cef208b…`.
+  - Fresh rows carry `quote_received_at`, displayed bid/ask sizes and per-engine receipt times.
+  - Mode PAPER/SHADOW, live trading disabled, no BUY kinds enabled.
+- **MASTER v1 registration matching the installed identities:** `research_artifacts/cohorts/master-v1-executable-20261214-proposal-a078c34.json` (sha `8ec8e06a…`). Codex's original (D = `1a1a20a5…`) no longer matches the running recorder.
+- **8770 code is frozen until 2026-12-17 18:00Z.**
+
+**8768 now runs `ebc02cd`**, from branch `perf/8768-readiness-memo`: the running build 363a4af plus only the exact-parity memoization. It is not the fix-branch tip, whose 8768 source has about 870 more lines of unreviewed changes.
+- **Evidence before install:**
+  - Full `learning_readiness` parity on the live journal is identical: once against the fix-branch code, and again against the exact staged root. CPU per run went from 6.97 s to 0.125 s once warm. `dataset_coverage` is identical on 1,963 rows.
+  - The exact-SHA hosted test job passed (workflow_dispatch run 47694546600; the production job was skipped).
+- **Install:** `deploy/oracle/upgrade_8768_cpu_memo.sh` (switch with opening-window guard, 3× readiness, rollback on failure; then 10-min before/after with automatic rollback on regression). INSTALL_OK at 20:31Z.
+
+| Metric | Before (363a4af, up 6.7 days) | After (ebc02cd, fresh) |
+|---|---|---|
+| CPU | 66.1% | 27.3% |
+| Processing p50 / p95 | 598 / 1,998 ms | 254 / 463 ms |
+| /healthz p95 | 74 ms | 21 ms |
+| RSS | 1,438 MB | 364 MB |
+| Collector coverage | 100% | 99.9% |
+
+- Oracle load average fell from about 3.5 to 0.8.
+- **Caveat:** part of this is a fresh-process effect. A one-shot re-measure runs at 2026-12-07 20:33Z (`ops/perf8768/day1.json`, transient timer `sledgehammer-8768-day1`).
+- **Unchanged:** model_id b50b9dc30f6d664c, model file sha 934d490a…, the same opening artifact, threshold 0.55 and port 8768.
+- **Manual rollback:** `~/.kalshi-deploy/preview-8768/rollback.sh` (exact 363a4af launch).
+- **Memoization memory bound:** about one small tuple per official outcome (~2,000 now; capped at 200,000 entries). Chronology: the only asof-dependent test is re-checked on every hit (tested forward and backward in time).
+
+**Engine C, measured** on the desktop with the pinned compare, torch CPU and the registered tensor shape:
+
+| Examples (fit/calibration) | Peak commit | Working set | Time |
+|---|---|---|---|
+| 1,500/1,250 | 1,357 MB | 1,033 MB | 204 s |
+| 3,000/2,500 | 1,486 MB | 1,138 MB | 437 s |
+
+- The extrapolated full r3 scale is about 1.75 GB commit and about 15 min per venue.
+- The fixed 4 GB gate is replaced by a size-aware floor: 1.5 × (1.23 GB + 2.35 × actual raw tensor bytes), about 2.6 GB at r3 scale. It is capped at 4 GB; unreadable inputs keep 4 GB.
+- The registered method is unchanged. Freezes still run first with their 0.6 GB floor, so Engine C can never delay them.
+
+**PR #16 (`6e88847`) merged** as research only: the compact causal TCN and gated GRU joint 10/50/90% bid quantiles at 60/120/180/300 s, and the liquidity-deterioration confirmation experiment. Its 9 tests pass with torch. It is not wired to r3, the scheduler, 8770 or Telegram. It needs its own pre-data registry before any private export.
+
+## 2026-12-06 18:55Z — MAXIMUM READINESS SPRINT
 
 **Verified live (17:56–18:50Z, not carried over):**
 - **Oracle:** 53 GiB / 57 GB free; RAM 3.1 GB available; swap 1.3 GB used.

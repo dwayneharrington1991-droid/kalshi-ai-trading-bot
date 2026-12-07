@@ -165,3 +165,16 @@ def test_low_resource_warnings_are_one_notice_not_one_per_job(monkeypatch, tmp_p
 def test_engine_c_comparison_uses_the_torch_interpreter():
     assert dp.interpreter("enginec-compare-kraken") == dp.PY_TORCH
     assert dp.interpreter("freeze-bid-d3") == dp.interpreter("enginec-examples-kraken-fit") == dp.PY
+
+
+def test_engine_c_floor_scales_with_measured_input_size(tmp_path):
+    import numpy as np
+    def npz(name, n):
+        p = tmp_path / name
+        np.savez_compressed(p, sequence=np.zeros((n, 100, 10, 5), np.float32), bid=np.zeros(n))
+        return str(p)
+    small = ["x.py", "--fit", npz("f.npz", 600), "--calibration", npz("c.npz", 500)]
+    big = ["x.py", "--fit", npz("fit_big.npz", 6000), "--calibration", npz("cal_big.npz", 5000)]
+    assert dp.engine_c_floor_gb(small) == 1.92            # 1.5 x (1.23 + 2.35 x 0.022)
+    assert 2.5 < dp.engine_c_floor_gb(big) < 2.7          # ~2.6 GB at registered r3 scale
+    assert dp.engine_c_floor_gb(["x.py", "--fit", str(tmp_path / "missing.npz")]) == 4.0

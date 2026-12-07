@@ -51,6 +51,37 @@ MIN_FREE_GB, MIN_MEM_GB = 3.0, 1.5
 # 34 MB working set for a 32-market phase (r3 phases are ~112 markets -> ~0.1 GB), so 0.6 GB keeps >5x headroom while
 # not letting a browser's normal footprint void the registered freeze window. Engine C comparisons keep the 4 GB gate.
 JOB_MEM_GB = (("freeze-", 0.6), ("eval-", 0.6), ("enginec-compare-", 4.0))
+# Engine C compare (pinned research_engine_c_executable, torch CPU), measured 2026-12-06 on this desktop with
+# synthetic tensors of the registered shape (window 100 x 10 levels x 5 channels, float32):
+#   1,500/1,250 examples: peak commit 1,357 MB (working set 1,033 MB), 204 s
+#   3,000/2,500 examples: peak commit 1,486 MB (working set 1,138 MB), 437 s
+# -> commit ~= 1.23 GB + 2.35 x raw tensor bytes. The floor is 1.5x that, from the ACTUAL input sizes, capped at
+# the original 4 GB gate (never above it, never below 1.5 GB).
+ENGINE_C_BASE_GB, ENGINE_C_PER_RAW, ENGINE_C_HEADROOM = 1.23, 2.35, 1.5
+
+
+def _npz_raw_bytes(path):
+    """Uncompressed bytes of the arrays in an .npz, read from the .npy headers only (no array is loaded)."""
+    import zipfile
+    import numpy as np
+    total = 0
+    with zipfile.ZipFile(path) as archive:
+        for name in archive.namelist():
+            with archive.open(name) as member:
+                version = np.lib.format.read_magic(member)
+                shape, _, dtype = (np.lib.format.read_array_header_1_0(member) if version == (1, 0)
+                                   else np.lib.format.read_array_header_2_0(member))
+                total += int(np.prod(shape)) * np.dtype(dtype).itemsize
+    return total
+
+
+def engine_c_floor_gb(argv):
+    try:
+        raw = sum(_npz_raw_bytes(Path(argv[argv.index(flag) + 1])) for flag in ("--fit", "--calibration"))
+    except (ValueError, IndexError, OSError, KeyError):
+        return 4.0                                   # inputs unreadable -> keep the original conservative gate
+    need = ENGINE_C_HEADROOM * (ENGINE_C_BASE_GB + ENGINE_C_PER_RAW * raw / 1e9)
+    return round(min(4.0, max(1.5, need)), 2)
 MAX_PHASE_TRANSFER_BYTES = 1024 ** 3
 STATE = DATA / "pipeline_state.json"
 LOG = DATA / "pipeline.log"
@@ -324,6 +355,8 @@ def run_job(st, code, name, argv, out, deadline=None):
         return
     free, mem = resources()
     memory_floor = next((gb for prefix, gb in JOB_MEM_GB if name.startswith(prefix)), MIN_MEM_GB)
+    if name.startswith("enginec-compare-"):
+        memory_floor = engine_c_floor_gb(args)
     if free < MIN_FREE_GB or mem is None or mem < memory_floor:
         rec.update(status="WAITING_RESOURCES", at=now_iso(), free_gb=free, mem_gb=mem)
         waiting = sorted(k for k, v in st["jobs"].items() if v.get("status") == "WAITING_RESOURCES")

@@ -33,7 +33,7 @@ def test_tick_resumes_freeze_and_never_reads_prospective_early(tmp_path, monkeyp
     monkeypatch.setattr(runner, "preflight", lambda *_: None)
     calls = []
 
-    def execute(job, stage, plan, checkout, output, expected, inputs, artifact=None):
+    def execute(job, stage, plan, checkout, output, expected, inputs, artifact=None, **kwargs):
         calls.append((stage, list(inputs)))
         checksums = {}
         output.mkdir()
@@ -80,3 +80,61 @@ def test_lock_contention_and_worker_acknowledgment(tmp_path, monkeypatch):
     monkeypatch.delenv("SLEDGEHAMMER_OFFBOX_WORKER", raising=False)
     with pytest.raises(ValueError, match="off-box"):
         runner.preflight(tmp_path, runner.GIB)
+
+
+def test_temporal_child_gets_required_arguments_and_no_ambient_credential(tmp_path, monkeypatch):
+    from subprocess import CompletedProcess
+
+    artifact = tmp_path / "frozen.json"
+    artifact.write_text("{}")
+    job = {"kind": "joint_temporal", "architecture": "gru", "delay": 5}
+    monkeypatch.setenv("EXAMPLE_PRIVATE_TOKEN", "test-secret")
+    checked = []
+
+    def invoke(command, **kw):
+        assert command[2:3] == ["evaluate"]
+        assert command[command.index("--delay") + 1] == "5"
+        assert command[command.index("--architecture") + 1] == "gru"
+        assert kw["env"]["SLEDGEHAMMER_OFFBOX_WORKER"] == "1"
+        assert "EXAMPLE_PRIVATE_TOKEN" not in kw["env"]
+        checked.append(command)
+        return CompletedProcess(command, 0, '{"status":"PROSPECTIVE_EVALUATED"}', "")
+
+    monkeypatch.setattr(runner.subprocess, "run", invoke)
+    runner.execute(job, "evaluate", {"registry": "plan", "registry_sha256": "digest"}, tmp_path,
+                   tmp_path / "result", {"stage": "evaluate"}, {}, (artifact, runner.digest(artifact)))
+    assert len(checked) == 1
+
+
+def test_result_finishing_after_freeze_deadline_is_never_published(tmp_path, monkeypatch):
+    from subprocess import CompletedProcess
+
+    def invoke(command, **kw):
+        assert kw["timeout"] == 1
+        target = Path(command[command.index("--artifact") + 1])
+        target.write_text("{}")
+        return CompletedProcess(command, 0, json.dumps({"status": "SHADOW_FROZEN", "sha256": runner.digest(target)}), "")
+
+    monkeypatch.setattr(runner.subprocess, "run", invoke)
+    clock = iter((9, 10))
+    with pytest.raises(ValueError, match="before durable publication"):
+        runner.execute({"kind": "bid", "delay": 5}, "freeze", {"registry": "plan", "registry_sha256": "digest"},
+                       tmp_path, tmp_path / "result", {"stage": "freeze"}, {},
+                       deadline=10, now=lambda: next(clock))
+    assert not (tmp_path / "result").exists()
+
+
+def test_liquidity_only_job_never_requires_development_files(tmp_path, monkeypatch):
+    reg = tmp_path / "registry.json"
+    registry_sha = saved(reg, {})
+    plan = Registry(registry_sha, {"calibration": (0, 2), "prospective": (4, 8)}, 0)
+    job = {"kind": "liquidity_tail", "name": "tail", "prospective": {"receipt": str(tmp_path / "unavailable")}}
+    schedule = tmp_path / "schedule.json"
+    sha = saved(schedule, {"schema": "sledgehammer-worker.v1", "registry": str(reg),
+                           "registry_sha256": registry_sha, "adopted_registry_sha256": registry_sha, "jobs": [job]})
+    monkeypatch.setattr(runner, "registry", lambda *_: plan)
+    monkeypatch.setattr(runner, "verify_checkout", lambda *_: tmp_path)
+    monkeypatch.setattr(runner, "preflight", lambda *_: None)
+    state = tmp_path / "state"
+    assert runner.tick(schedule, sha, state, now=lambda: 7)["jobs"]["tail"] == "WAITING_FOR_PROSPECTIVE"
+    assert runner.tick(schedule, sha, state, now=lambda: 8)["jobs"]["tail"] == "WAITING_FOR_INPUT"

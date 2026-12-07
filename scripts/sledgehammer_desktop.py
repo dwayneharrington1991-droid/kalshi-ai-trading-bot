@@ -163,6 +163,29 @@ def resources():
     return round(free, 2), None if mem is None else round(mem, 2)
 
 
+def windows_commit_gb():
+    """Return current system commit headroom, without counting a possible pagefile expansion."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Performance(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD),
+                    *((name, ctypes.c_size_t) for name in
+                      ("commit_total", "commit_limit", "commit_peak", "physical_total", "physical_available",
+                       "system_cache", "kernel_total", "kernel_paged", "kernel_nonpaged", "page_size")),
+                    ("handle_count", wintypes.DWORD), ("process_count", wintypes.DWORD),
+                    ("thread_count", wintypes.DWORD)]
+
+    try:
+        info = Performance()
+        info.cb = ctypes.sizeof(info)
+        if ctypes.windll.psapi.GetPerformanceInfo(ctypes.byref(info), info.cb) and info.page_size:
+            return max(0, info.commit_limit - info.commit_total) * info.page_size / 1e9
+    except (AttributeError, OSError):
+        pass
+    return None
+
+
 # ------------------------------------------------------------------------------------------------ pull + verify
 def verify_phase(directory, phase, p):
     raw = (directory / "phase_manifest.json").read_bytes()
@@ -355,14 +378,23 @@ def run_job(st, code, name, argv, out, deadline=None):
         return
     free, mem = resources()
     memory_floor = next((gb for prefix, gb in JOB_MEM_GB if name.startswith(prefix)), MIN_MEM_GB)
-    if name.startswith("enginec-compare-"):
-        memory_floor = engine_c_floor_gb(args)
-    if free < MIN_FREE_GB or mem is None or mem < memory_floor:
+    engine_c = name.startswith("enginec-compare-")
+    commit_gb = windows_commit_gb() if engine_c else None
+    if engine_c:
+        # The two smaller probes only support an estimate. Retain the prior
+        # full-scale safety margin until a complete Windows probe is available.
+        memory_floor = max(memory_floor, engine_c_floor_gb(args))
+    commit_ok = not engine_c or (commit_gb is not None and commit_gb >= memory_floor)
+    if free < MIN_FREE_GB or mem is None or mem < memory_floor or not commit_ok:
         rec.update(status="WAITING_RESOURCES", at=now_iso(), free_gb=free, mem_gb=mem)
+        if engine_c:
+            rec.update(commit_gb=commit_gb, min_memory_gb=memory_floor)
         waiting = sorted(k for k, v in st["jobs"].items() if v.get("status") == "WAITING_RESOURCES")
         if not rec.get("warned") and time.time() - st.get("resource_warned_at", 0) > 6 * 3600:
             st["resource_warned_at"] = time.time()          # one owner notice per 6 h, not one per job
-            message(st, f"⚠️ Desktop resources low (disk {free} GB, memory {mem} GB available); "
+            commit_note = (f", Engine C commit headroom {commit_gb if commit_gb is not None else 'unverified'} GB"
+                           f" (requires {memory_floor} GB)" if engine_c else "")
+            message(st, f"⚠️ Desktop resources low (disk {free} GB, memory {mem} GB available{commit_note}); "
                         f"waiting: {', '.join(waiting)[:300]}. Jobs resume automatically when resources free up.")
         rec["warned"] = True
         return

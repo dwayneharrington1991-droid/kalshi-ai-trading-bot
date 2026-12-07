@@ -1,0 +1,16 @@
+{
+  "adopted_registry_sha256": "PENDING_OPERATOR_ADOPTION",
+  "checkout": "/private/sledgehammer/checkouts/ede1618832eb87caa2da246bb8ea849bf457c245",
+  "jobs": [
+    {
+      "kind": "liquidity_tail",
+      "name": "liquidity-tail",
+      "prospective": {
+        "receipt": "/private/sledgehammer/liquidity-tail/receipts/liquidity-tail.prospective.json"
+      }
+    }
+  ],
+  "registry": "/private/sledgehammer/liquidity-tail/liquidity-tail-20261222-proposal.json",
+  "registry_sha256": "8363783ffe4ac5adcf9d5a6512c2c9da001e7f88b0de515ea37b519666c528d5",
+  "schema": "sledgehammer-worker.v1"
+}

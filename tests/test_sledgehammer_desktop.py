@@ -178,3 +178,20 @@ def test_engine_c_floor_scales_with_measured_input_size(tmp_path):
     assert dp.engine_c_floor_gb(small) == 1.92            # 1.5 x (1.23 + 2.35 x 0.022)
     assert 2.5 < dp.engine_c_floor_gb(big) < 2.7          # ~2.6 GB at registered r3 scale
     assert dp.engine_c_floor_gb(["x.py", "--fit", str(tmp_path / "missing.npz")]) == 4.0
+
+
+def test_engine_c_waits_for_both_physical_memory_and_commit_headroom(tmp_path, monkeypatch):
+    output = tmp_path / "engine-c.json"
+    st = _setup(tmp_path, monkeypatch, 1)
+    monkeypatch.setattr(dp, "engine_c_floor_gb", lambda _: 2.6)
+    monkeypatch.setenv("SLEDGEHAMMER_NO_PUSH", "1")
+    for physical, commit in ((3.9, 8.0), (8.0, None), (8.0, 3.9)):
+        monkeypatch.setattr(dp, "resources", lambda: (50.0, physical))
+        monkeypatch.setattr(dp, "windows_commit_gb", lambda: commit)
+        dp.run_job(st, tmp_path, "enginec-compare-test", ["compare.py"], output)
+        assert st["jobs"]["enginec-compare-test"]["status"] == "WAITING_RESOURCES"
+        assert st["jobs"]["enginec-compare-test"]["commit_gb"] == commit
+        assert st["jobs"]["enginec-compare-test"]["min_memory_gb"] == 4.0
+    monkeypatch.setattr(dp, "windows_commit_gb", lambda: 8.0)
+    dp.run_job(st, tmp_path, "enginec-compare-test", ["compare.py"], output)
+    assert st["jobs"]["enginec-compare-test"]["status"] == "FAILED"  # the injected child actually ran

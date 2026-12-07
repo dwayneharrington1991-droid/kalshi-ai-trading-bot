@@ -231,11 +231,9 @@ def test_master_v1_completion_requires_recorder(tmp_path, monkeypatch):
     (phase / "DONE").write_text(hashlib.sha256(raw).hexdigest())
     with _pytest.raises(ValueError, match="recorder"):
         ops.completed_phase(plan, "fit")
-    os.chmod(d, 0o700)
 
 
 def test_age_zero_is_fresh_not_missing():
-
     assert ops._age({"k": 0}, "k") == 0
     assert ops._age({"k": None}, "k") == 1e9
     assert ops._age({}, "k") == 1e9

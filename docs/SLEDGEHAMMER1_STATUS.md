@@ -21,7 +21,15 @@ Production baseline at start (2026-12-02 05:20Z): Smart Scalp 8770 `8a40887`, or
 | K Last-minute flip | SHADOW flip monitor on 8770 (`23a9267`): final 120 s trailing contract ask/size + Kalshi-implied flip probability (labelled market price). RESEARCH + prospective study FLIP1 (FLIP-G, proxy BRTI) running since 2026-11-30 | 2026-12-02: 174/300 markets; FLIP-G beats constant-rate Brier at all checkpoints but **Kalshi's own trailing-side price is better calibrated at every checkpoint** (significantly at 90 s and 15 s; FLIP1-K, `scripts/research_flip_kalshi_compare.py`); pre-declared economics: few signals, no edge. FLIP WARNING stays shadow. FLIP-K2 (Kalshi trailing mid + FLIP-G + 30 s Coinbase/Kraken flow, train first 60% of 162 FLIP1 markets): validation Brier 0.0606 vs Kalshi mid 0.0601 (CI of difference spans 0) - order flow adds nothing yet; Kalshi price stays the reference. Re-test when FLIP1 completes. |
 | Master decision layer | SHADOW RECORDER INSTALLED 2026-12-02 19:37Z (8770 `cfbf1e5`, CI green; includes Copilot stale-quote fix `a5baf2b`): 30 s rows with tox/chart2/mom/flow scores, Kalshi bid/ask/mid only when fresh, agreement/disagreement -> `scalp/master_shadow.jsonl`. `research_master.py` now includes Copilot's calibrated selective stack (train/calibration/test with purge, Platt, disagreement gate, leave-one-engine-out) | Run ablation after >= 2 days of rows (~2026-12-04 20:00Z); Kalshi price remains the baseline. |
 
-## 2026-12-07 02:00Z — MASTER v1 AUTOMATION BUILT (RESUME HERE — newest)
+## 2026-12-07 17:30Z — MID-ABSENCE CHECK (RESUME HERE — newest)
+- Health 16:54Z: 8768/8770 200, sources fresh, 54.6 GB free (~17 d), only failed unit is retired kalshi-learning.
+- Fixed a health-report display bug: a 0 s source age read as falsy, so the report said "Kalshi STALE" while data was fresh. `_age()` helper; deployed to Oracle ops (sha 2e2aca07…, backup `sledgehammer_ops.py.bak-01b9586`); also on the MASTER branch. Monitoring/restart logic was not affected.
+- Collector throttling 35–57% is a daily US-hours pattern (62% on 12-06 12Z), coverage stays >99%. Not a regression.
+- 8768 at 17:00Z: CPU 51%, processing p50/p95 665/2168 ms, RSS 844 MB (vs 27% / 254/463 ms / 364 MB on a fresh process at 20:30Z). Healthz fine, still below the old 66% CPU. The 20:33Z day-1 re-measure is the like-for-like comparison; no action taken.
+- MASTER v1 branch: hosted exact-SHA tests for ce63514 failed 1/2838 (registry path assumed a checkout named `repo`). Fixed in d4b79ea (path from `__file__`).
+- Added the hermetic six-head end-to-end rehearsal (`tests/test_master_v1_end_to_end.py`, e4353a0): real desktop scheduler + registered tools under a synthetic clock, features → labels → freeze → evaluate for all 6 heads, timing gates, receipts, idempotent re-tick. Passes. This clears the pre-deploy check.
+
+## 2026-12-07 02:00Z — MASTER v1 AUTOMATION BUILT
 
 - System re-verified at 01:33Z: 8768 and 8770 200, 12/12 sources fresh, 56 GB free, no problems.
 - **MASTER v1 automation is READY to deploy, not deployed.** It is on branch `feature/master-v1-automation` (`ce63514`). The deploy window is after the r3 evaluation (2026-12-11 ~14:30Z) and before 12-15 08:10Z; the runbook is in the departure certificate.

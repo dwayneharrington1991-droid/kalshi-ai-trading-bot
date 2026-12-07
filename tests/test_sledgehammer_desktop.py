@@ -175,8 +175,8 @@ def test_engine_c_floor_scales_with_measured_input_size(tmp_path):
         return str(p)
     small = ["x.py", "--fit", npz("f.npz", 600), "--calibration", npz("c.npz", 500)]
     big = ["x.py", "--fit", npz("fit_big.npz", 6000), "--calibration", npz("cal_big.npz", 5000)]
-    assert dp.engine_c_floor_gb(small) == 1.92            # 1.5 x (1.23 + 2.35 x 0.022)
-    assert 2.5 < dp.engine_c_floor_gb(big) < 2.7          # ~2.6 GB at registered r3 scale
+    assert dp.engine_c_floor_gb(small) == 2.56            # 2.0 x (1.23 + 2.35 x 0.022)
+    assert 3.4 < dp.engine_c_floor_gb(big) < 3.6          # ~3.5 GB at registered r3 scale
     assert dp.engine_c_floor_gb(["x.py", "--fit", str(tmp_path / "missing.npz")]) == 4.0
 
 

@@ -175,3 +175,26 @@ def test_invalid_marker_alert_is_rate_limited(tmp_path, monkeypatch):
         ops.exports(st, T0 + 900 * k, {"free_gb": 50.0})
     assert sent.count("export-invalid-fit") == 1
     assert (tmp_path / "fit" / "DONE").read_text() == "bad"
+
+
+def test_bidshadow2_guard_contains_only_on_sustained_staleness_inside_window(tmp_path, monkeypatch):
+    import os
+    d = tmp_path / "bidshadow2"
+    d.mkdir(mode=0o700)
+    sent = []
+    monkeypatch.setattr(ops, "BS2_DIR", d)
+    monkeypatch.setattr(ops, "LOG", tmp_path / "log")
+    monkeypatch.setattr(ops, "notify", lambda st, key, text, now: sent.append(key))
+    inside = ops.epoch("2026-12-12T06:00:00Z")
+    fresh = lambda: {"generated_at": "2026-12-12T05:59:55Z"}
+    stale = lambda: {"generated_at": "2026-12-12T05:50:00Z"}
+    st = {}
+    assert ops.bidshadow2_guard(st, ops.epoch("2026-12-11T06:00:00Z"), stale) is None       # before the study
+    assert ops.bidshadow2_guard(st, inside, fresh) is False
+    assert ops.bidshadow2_guard(st, inside, stale) is False                                 # one stale check
+    assert ops.bidshadow2_guard(st, inside, fresh) is False and st["bs2_stale_ticks"] == 0  # recovered
+    assert ops.bidshadow2_guard(st, inside, stale) is False
+    assert ops.bidshadow2_guard(st, inside, stale) is True and sent == ["bidshadow2-contained"]
+    if os.name != "nt":
+        assert d.stat().st_mode & 0o777 == 0o500
+    os.chmod(d, 0o700)

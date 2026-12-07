@@ -23,6 +23,16 @@ Production baseline at start (2026-12-02 05:20Z): Smart Scalp 8770 `8a40887`, or
 
 ## 2026-12-06 20:35Z — 8768 CPU REPAIR INSTALLED; ENGINE C MEASURED; PR #16 MERGED (RESUME HERE — newest)
 
+**8770 installed 2026-12-07 00:46Z: `c41eddd`** (its staged files are byte-identical to a078c34).
+- **The scheduled run failed to start:** at 00:20Z the unit failed with 209/STDOUT because systemd's `append:` output path into /home failed. The unit now redirects its own output. I started it manually at 00:35Z with the same gates: CI green, no open position, minute 3–7, soak and rollback.
+- **Verified after install:**
+  - BIDSHADOW-2 is ARMED for 12-12 00:00Z – 12-14 00:00Z. Its ledger dir is empty and 0700 (no observations before the start). BIDSHADOW-1 is still recording.
+  - MASTER versions: tox `02df9a18…`, chart2 `22f6b5a2…`, **mom `847121ae2b8e…`**, flow `2cef208b…`.
+  - Fresh rows carry `quote_received_at`, displayed bid/ask sizes and per-engine receipt times.
+  - Mode PAPER/SHADOW, live trading disabled, no BUY kinds enabled.
+- **MASTER v1 registration matching the installed identities:** `research_artifacts/cohorts/master-v1-executable-20261214-proposal-a078c34.json` (sha `8ec8e06a…`). Codex's original (D = `1a1a20a5…`) no longer matches the running recorder.
+- **8770 code is frozen until 2026-12-17 18:00Z.**
+
 **8768 now runs `ebc02cd`**, from branch `perf/8768-readiness-memo`: the running build 363a4af plus only the exact-parity memoization. It is not the fix-branch tip, whose 8768 source has about 870 more lines of unreviewed changes.
 - **Evidence before install:**
   - Full `learning_readiness` parity on the live journal is identical: once against the fix-branch code, and again against the exact staged root. CPU per run went from 6.97 s to 0.125 s once warm. `dataset_coverage` is identical on 1,963 rows.

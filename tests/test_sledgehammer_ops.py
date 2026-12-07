@@ -183,6 +183,7 @@ def test_bidshadow2_guard_contains_only_on_sustained_staleness_inside_window(tmp
     d.mkdir(mode=0o700)
     sent = []
     monkeypatch.setattr(ops, "BS2_DIR", d)
+    monkeypatch.setattr(ops, "OPS", tmp_path)
     monkeypatch.setattr(ops, "LOG", tmp_path / "log")
     monkeypatch.setattr(ops, "notify", lambda st, key, text, now: sent.append(key))
     inside = ops.epoch("2026-12-12T06:00:00Z")

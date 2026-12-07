@@ -21,7 +21,16 @@ Production baseline at start (2026-12-02 05:20Z): Smart Scalp 8770 `8a40887`, or
 | K Last-minute flip | SHADOW flip monitor on 8770 (`23a9267`): final 120 s trailing contract ask/size + Kalshi-implied flip probability (labelled market price). RESEARCH + prospective study FLIP1 (FLIP-G, proxy BRTI) running since 2026-11-30 | 2026-12-02: 174/300 markets; FLIP-G beats constant-rate Brier at all checkpoints but **Kalshi's own trailing-side price is better calibrated at every checkpoint** (significantly at 90 s and 15 s; FLIP1-K, `scripts/research_flip_kalshi_compare.py`); pre-declared economics: few signals, no edge. FLIP WARNING stays shadow. FLIP-K2 (Kalshi trailing mid + FLIP-G + 30 s Coinbase/Kraken flow, train first 60% of 162 FLIP1 markets): validation Brier 0.0606 vs Kalshi mid 0.0601 (CI of difference spans 0) - order flow adds nothing yet; Kalshi price stays the reference. Re-test when FLIP1 completes. |
 | Master decision layer | SHADOW RECORDER INSTALLED 2026-12-02 19:37Z (8770 `cfbf1e5`, CI green; includes Copilot stale-quote fix `a5baf2b`): 30 s rows with tox/chart2/mom/flow scores, Kalshi bid/ask/mid only when fresh, agreement/disagreement -> `scalp/master_shadow.jsonl`. `research_master.py` now includes Copilot's calibrated selective stack (train/calibration/test with purge, Platt, disagreement gate, leave-one-engine-out) | Run ablation after >= 2 days of rows (~2026-12-04 20:00Z); Kalshi price remains the baseline. |
 
-## 2026-12-06 20:35Z — 8768 CPU REPAIR INSTALLED; ENGINE C MEASURED; PR #16 MERGED (RESUME HERE — newest)
+## 2026-12-07 01:15Z — DEPARTURE LOCKDOWN (RESUME HERE — newest)
+
+- **Certificate:** `docs/SLEDGEHAMMER1_DEPARTURE_CERTIFICATE.md` has the verified state and every job as SCHEDULED, RUNNING, READY, BLOCKED or PROPOSED.
+- **Codex PR #17** (`9e74a4c`) merged on the dev branch. Its 8768 cache scoping (`436cb16`) is not installed, because it changes outputs. The installed ebc02cd has verified parity and one journal per process.
+- **BIDSHADOW-2 risk measured on Oracle** with the installed recorder: step p99 30 ms, max 68 ms over 3,600 steps, no lock contention (single writer).
+  - Containment is deployed in the ops monitor (`01b9586`, sha `bab44df8…`). During the study window, if 8770 state is stale for more than 30 s on 2 ticks, the ledger dir goes read-only. The hook then stops after 5 errors (3 ms each) with the ledger preserved.
+- **MASTER v1 ADOPTED:** `research_artifacts/cohorts/MASTER_V1_ADOPTED.txt`, a078c34 amendment, sha `8ec8e06a…`. Identity verifier: RECORDER_MATCH_ONLY; 24/24 fingerprints; 3/3 protocol hashes. Its automation is BLOCKED until built (due before 2026-12-15 08:10Z).
+- **Engine C floor headroom raised to 2.0×**, about 3.5 GB at r3 scale. Codex measured the Linux full-scale run at 1.44 GiB; the freezes still run first.
+
+## 2026-12-06 20:35Z — 8768 CPU REPAIR INSTALLED; ENGINE C MEASURED; PR #16 MERGED
 
 **8770 installed 2026-12-07 00:46Z: `c41eddd`** (its staged files are byte-identical to a078c34).
 - **The scheduled run failed to start:** at 00:20Z the unit failed with 209/STDOUT because systemd's `append:` output path into /home failed. The unit now redirects its own output. I started it manually at 00:35Z with the same gates: CI green, no open position, minute 3–7, soak and rollback.

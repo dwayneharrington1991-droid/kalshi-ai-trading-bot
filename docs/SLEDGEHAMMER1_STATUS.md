@@ -21,7 +21,15 @@ Production baseline at start (2026-12-02 05:20Z): Smart Scalp 8770 `8a40887`, or
 | K Last-minute flip | SHADOW flip monitor on 8770 (`23a9267`): final 120 s trailing contract ask/size + Kalshi-implied flip probability (labelled market price). RESEARCH + prospective study FLIP1 (FLIP-G, proxy BRTI) running since 2026-11-30 | 2026-12-02: 174/300 markets; FLIP-G beats constant-rate Brier at all checkpoints but **Kalshi's own trailing-side price is better calibrated at every checkpoint** (significantly at 90 s and 15 s; FLIP1-K, `scripts/research_flip_kalshi_compare.py`); pre-declared economics: few signals, no edge. FLIP WARNING stays shadow. FLIP-K2 (Kalshi trailing mid + FLIP-G + 30 s Coinbase/Kraken flow, train first 60% of 162 FLIP1 markets): validation Brier 0.0606 vs Kalshi mid 0.0601 (CI of difference spans 0) - order flow adds nothing yet; Kalshi price stays the reference. Re-test when FLIP1 completes. |
 | Master decision layer | SHADOW RECORDER INSTALLED 2026-12-02 19:37Z (8770 `cfbf1e5`, CI green; includes Copilot stale-quote fix `a5baf2b`): 30 s rows with tox/chart2/mom/flow scores, Kalshi bid/ask/mid only when fresh, agreement/disagreement -> `scalp/master_shadow.jsonl`. `research_master.py` now includes Copilot's calibrated selective stack (train/calibration/test with purge, Platt, disagreement gate, leave-one-engine-out) | Run ablation after >= 2 days of rows (~2026-12-04 20:00Z); Kalshi price remains the baseline. |
 
-## 2026-12-07 01:15Z — DEPARTURE LOCKDOWN (RESUME HERE — newest)
+## 2026-12-07 02:00Z — MASTER v1 AUTOMATION BUILT (RESUME HERE — newest)
+
+- System re-verified at 01:33Z: 8768 and 8770 200, 12/12 sources fresh, 56 GB free, no problems.
+- **MASTER v1 automation is READY to deploy, not deployed.** It is on branch `feature/master-v1-automation` (`ce63514`). The deploy window is after the r3 evaluation (2026-12-11 ~14:30Z) and before 12-15 08:10Z; the runbook is in the departure certificate.
+  - 26 ops and desktop tests pass. The desktop and Oracle smoke tests verify the registry and f53da14 fingerprints.
+  - The r3 rehearsal test is isolated from the MASTER spawn.
+  - Still needed before deploy: one hermetic synthetic end-to-end run of the six-head chain (Codex has the synthetic tape machinery).
+
+## 2026-12-07 01:15Z — DEPARTURE LOCKDOWN
 
 - **Certificate:** `docs/SLEDGEHAMMER1_DEPARTURE_CERTIFICATE.md` has the verified state and every job as SCHEDULED, RUNNING, READY, BLOCKED or PROPOSED.
 - **Codex PR #17** (`9e74a4c`) merged on the dev branch. Its 8768 cache scoping (`436cb16`) is not installed, because it changes outputs. The installed ebc02cd has verified parity and one journal per process.

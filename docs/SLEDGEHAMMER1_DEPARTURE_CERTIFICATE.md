@@ -38,11 +38,18 @@ Owner away Dec 7–11. Manual trading only; no automatic orders; experimental BU
 - BIDSHADOW-1 to 12-08 00:00Z.
 
 **READY** (inputs exist; an agent needs to run it):
+- **MASTER v1 automation, built and tested; deploy between 2026-12-11 ~14:30Z (after the r3 evaluation finishes) and 2026-12-15 08:10Z.**
+  - Code: branch `feature/master-v1-automation` (`ce63514`), not merged into the live desktop tree or Oracle so r3 cannot be affected.
+  - It adds a second study instance of the existing schedulers with its own data folder, lock, export state and status file. Per head it builds the feature packet, then executable labels, then freezes (before 12-16 14:00Z) and evaluates (after 12-17 18:00Z).
+  - Smoke-tested: the registry and f53da14 fingerprints verify on both the desktop and Oracle.
+  - Runbook (about 10 minutes):
+    1. Merge the branch after its CI passes.
+    2. Oracle: copy `scripts/sledgehammer_ops.py` to `~/dual-ai-alerts/ops/`, then `mkdir ~/dual-ai-alerts/research_exports/master_v1` and copy the adopted registry JSON there as `registry.json`.
+    3. Desktop: the working tree picks up the merge; the next tick launches the MASTER instance.
 - MASTER v0 prospective scoring. The window ended 12-07 00:00Z; offline, assigned to Codex.
 - Codex `436cb16` 8768 cache scoping. Merged on the dev branch, not installed: it changes outputs (asof count, non-dict payloads), so it needs its own guarded upgrade later.
 
 **BLOCKED:**
-- **MASTER v1 export / feature / label / freeze / evaluate automation.** The registration is ADOPTED (sha `8ec8e06a…`, fully verified), but the jobs are not built. They must exist before the fit export at 2026-12-15 08:10Z. Building them now would mean editing the r3-critical ops and desktop pipeline during r3, so it was deferred to after Dec 11.
 - **BIDSHADOW-2 evaluation:** after 12-14. It needs the immutable ledger-snapshot runbook (Codex).
 - **Journal retention:** needs owner authorization (procedure in `SLEDGEHAMMER1_STORAGE_PLAN.md`).
 

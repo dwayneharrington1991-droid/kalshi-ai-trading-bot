@@ -158,31 +158,31 @@ def test_recorder_failure_is_durable_and_cannot_be_reported_as_complete(tmp_path
 
 
 def test_abrupt_process_exit_releases_lock_and_never_invents_uncommitted_observation(tmp_path):
-    import multiprocessing
-    import os
+    import subprocess
+    import sys
 
+    program = """
+import os
+from pathlib import Path
+import runpy
+import sys
+import time
+
+fixture = runpy.run_path(sys.argv[1])
+study = fixture["make_study"](Path(sys.argv[2]))
+accepted = fixture["BufferedBidShadow"](study)
+market = {"ticker": "TEST", "opens": study.start}
+assert accepted.submit(study.start, market, fixture["_row"](0), True)
+deadline = time.monotonic() + 3
+while accepted.status()["processed"] == 0 and time.monotonic() < deadline:
+    time.sleep(.01)
+os._exit(23 if accepted.status()["processed"] == 1 else 24)
+"""
+    child = subprocess.run([sys.executable, "-c", program, __file__, str(tmp_path)], timeout=6)
+    assert child.returncode == 23
     study = make_study(tmp_path)
-    market = {"ticker": "TEST", "opens": study.start}
-
-    def record_then_exit():
-        accepted = BufferedBidShadow(study)
-        assert accepted.submit(study.start, market, _row(0), True)
-        deadline = time.monotonic() + 3
-        while accepted.status()["processed"] == 0 and time.monotonic() < deadline:
-            time.sleep(.01)
-        os._exit(23 if accepted.status()["processed"] == 1 else 24)
-
-    child = multiprocessing.get_context("fork").Process(target=record_then_exit)
-    child.start()
-    child.join(6)
-    try:
-        assert child.exitcode == 23
-        recovered = BufferedBidShadow(make_study(tmp_path))
-        assert recovered.submit(study.end, None, None, False)
-        assert recovered.close(timeout=3)
-        assert recovered.status()["incomplete"]
-        assert recovered.study.recorder.summary()["missed_entry"] == 2
-    finally:
-        if child.is_alive():
-            child.terminate()
-            child.join()
+    recovered = BufferedBidShadow(study)
+    assert recovered.submit(study.end, None, None, False)
+    assert recovered.close(timeout=3)
+    assert recovered.status()["incomplete"]
+    assert recovered.study.recorder.summary()["missed_entry"] == 2

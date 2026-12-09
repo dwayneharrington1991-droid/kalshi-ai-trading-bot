@@ -24,7 +24,6 @@ from contextlib import contextmanager
 import hashlib
 import json
 import os
-import resource
 import shutil
 import sqlite3
 import subprocess
@@ -463,8 +462,8 @@ def table_snapshot(src, out, tables, lo, hi):
 
 
 def _export_cpu_seconds():
-    return sum(usage.ru_utime + usage.ru_stime for usage in
-               (resource.getrusage(resource.RUSAGE_SELF), resource.getrusage(resource.RUSAGE_CHILDREN)))
+    usage = os.times()
+    return usage.user + usage.system + usage.children_user + usage.children_system
 
 
 @contextmanager

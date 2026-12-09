@@ -20,9 +20,11 @@ Telegram goes through the existing 8770 outbox (kind WATCHDOG, policy-checked by
 appended to ops/ops_events.log. No orders, no account access, no protected outcomes read.
 """
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import os
+import resource
 import shutil
 import sqlite3
 import subprocess
@@ -286,11 +288,13 @@ def _age(ages, key):
 
 def health(st, now):
     ages, problems = {}, []
-    stale_units = {}
+    stale_units, source_times = {}, {}
     for name, (kind, target, limit, unit) in SOURCES.items():
         t = newest(kind, target, now)
         age = None if t is None else max(0.0, now - t)
         ages[name] = None if age is None else round(age)
+        if unit:
+            source_times.setdefault(unit, []).append(t)
         if age is None or age > limit:
             problems.append(f"{name} stale ({'no data' if age is None else f'{age/60:.0f} min'})")
             if unit:
@@ -300,13 +304,24 @@ def health(st, now):
         if out.strip() != "active":
             problems.append(f"{unit} {out.strip() or 'unknown'}")
             stale_units.setdefault(unit, []).append("unit not active")
+    pending = st.setdefault("recovery_pending", {})
+    for unit, requested_at in list(pending.items()):
+        if (unit not in stale_units
+                and all(observed is not None and requested_at < observed <= now
+                        for observed in source_times.get(unit, []))):
+            log("self_heal_recovered", unit=unit, requested_at=now_iso(requested_at))
+            del pending[unit]
     for unit, why in stale_units.items():
         if may_restart(st, unit, now):
             code, out = sh("sudo", "-n", "/usr/bin/systemctl", "restart", unit, timeout=90)
             st["restarts"][unit].append(now)
             log("self_heal_restart", unit=unit, reason=why, ok=code == 0, out=out[-300:])
-            notify(st, f"restart-{unit}", f"🔧 SLEDGEHAMMER AUTO-RECOVERY\nRestarted {unit} ({', '.join(why)})"
-                                          f"\nOwner action: none", now)
+            if code == 0:
+                pending[unit] = now
+                notice = f"Restart requested for {unit} ({', '.join(why)}). Awaiting health confirmation."
+            else:
+                notice = f"Restart request failed for {unit} ({', '.join(why)})."
+            notify(st, f"restart-{unit}", f"🔧 SLEDGEHAMMER AUTO-RECOVERY\n{notice}", now)
         else:
             key = f"restart-limit-{unit}"
             if now - st.setdefault("limit_alert", {}).get(unit, 0) > 6 * 3600:
@@ -447,6 +462,29 @@ def table_snapshot(src, out, tables, lo, hi):
     return counts
 
 
+def _export_cpu_seconds():
+    return sum(usage.ru_utime + usage.ru_stime for usage in
+               (resource.getrusage(resource.RUSAGE_SELF), resource.getrusage(resource.RUSAGE_CHILDREN)))
+
+
+@contextmanager
+def export_stage(phase, stage):
+    """Emit per-stage timings to the exporter unit journal, outside pinned manifests."""
+    begin, cpu = time.monotonic(), _export_cpu_seconds()
+    print(json.dumps({"event": "export_stage_start", "phase": phase, "stage": stage,
+                      "at": now_iso()}), flush=True)
+    status = "completed"
+    try:
+        yield
+    except BaseException:
+        status = "failed"
+        raise
+    finally:
+        print(json.dumps({"event": "export_stage_end", "phase": phase, "stage": stage, "status": status,
+                          "at": now_iso(), "wall_s": round(time.monotonic() - begin, 3),
+                          "cpu_s": round(_export_cpu_seconds() - cpu, 3)}), flush=True)
+
+
 def run_export(plan, phase, st, now):
     lo, hi = (epoch(x) for x in plan["windows"][phase])
     out = EXPORTS / phase
@@ -455,40 +493,48 @@ def run_export(plan, phase, st, now):
     if out.exists():
         shutil.rmtree(out)                      # only an incomplete previous attempt (no DONE marker) reaches here
     out.mkdir(parents=True, mode=0o700)
-    d = code_dir(plan)
-    py = [str(VENV_PY)]                         # priority comes from the unit (Nice=10, best-effort I/O 7)
+    with export_stage(phase, "validate_code"):
+        d = code_dir(plan)
+    py = [str(VENV_PY)]                         # cgroup and scheduling priority are inherited from the unit
     reg = ["--registry", str(EXPORTS / "registry.json"), "--registry-sha256", REGISTRY_SHA, "--phase", phase]
     steps = {}
-    code, msg = sh(*py, str(d / "scripts" / "snapshot_registered_quotes.py"), "--journal", str(JOURNAL), *reg,
-                   "--out", str(out / "snapshot.sqlite3"), timeout=3600)
-    steps["snapshot"] = msg.strip()[-400:]
-    if code:
-        raise RuntimeError(f"snapshot failed: {msg[-300:]}")
-    snap_sha = sha_file(out / "snapshot.sqlite3")
-    code, msg = sh(*py, str(d / "scripts" / "export_sledgehammer_registered_quotes.py"), *reg, "--snapshot",
-                   str(out / "snapshot.sqlite3"), "--snapshot-sha256", snap_sha, "--out", str(out / "quotes"), timeout=3600)
-    steps["quotes"] = msg.strip()[-400:]
-    if code:
-        raise RuntimeError(f"quote export failed: {msg[-300:]}")
-    code, msg = sh(*py, str(d / "scripts" / "export_executed_flow.py"), *reg, "--out", str(out / "flow"), timeout=3600)
-    steps["executed_flow"] = msg.strip()[-600:]
-    if code:
-        raise RuntimeError(f"executed-flow export failed: {msg[-300:]}")
-    steps["depth"] = table_snapshot(BASE / "orderbook_levels.sqlite3", out / "depth.sqlite3", [("book_levels", "ts", False)], lo, hi)
-    steps["derivatives"] = table_snapshot(BASE / "derivatives" / "derivatives.sqlite3", out / "derivatives.sqlite3",
-                                          [("deriv_snapshots", "ts", True), ("liquidations", "ts", True), ("gaps", "ts", False)], lo, hi)
-    steps["extra_venues"] = table_snapshot(BASE / "xvenue" / "xvenue.sqlite3", out / "xvenue.sqlite3",
-                                           [("xv_seconds", "ts", False), ("xv_events", "ts", False)], lo, hi)
-    files = {str(p.relative_to(out)): {"bytes": p.stat().st_size, "sha256": sha_file(p)}
-             for p in sorted(out.rglob("*")) if p.is_file()}
-    manifest = {"schema": "sledgehammer-phase-export.v1", "phase": phase, "registry_sha256": REGISTRY_SHA,
-                "code_commit": plan["code_commit"], "since": plan["windows"][phase][0],
-                "until_exclusive": plan["windows"][phase][1], "exported_at": now_iso(), "steps": steps, "files": files}
-    raw = (json.dumps(manifest, indent=1, sort_keys=True) + "\n").encode()
-    (out / "phase_manifest.json").write_bytes(raw)
-    tmp = out / ".DONE.tmp"
-    tmp.write_text(hashlib.sha256(raw).hexdigest() + "\n")
-    os.replace(tmp, out / "DONE")
+    with export_stage(phase, "quote_snapshot"):
+        code, msg = sh(*py, str(d / "scripts" / "snapshot_registered_quotes.py"), "--journal", str(JOURNAL), *reg,
+                       "--out", str(out / "snapshot.sqlite3"), timeout=3600)
+        steps["snapshot"] = msg.strip()[-400:]
+        if code:
+            raise RuntimeError(f"snapshot failed: {msg[-300:]}")
+    with export_stage(phase, "quote_archive"):
+        snap_sha = sha_file(out / "snapshot.sqlite3")
+        code, msg = sh(*py, str(d / "scripts" / "export_sledgehammer_registered_quotes.py"), *reg, "--snapshot",
+                       str(out / "snapshot.sqlite3"), "--snapshot-sha256", snap_sha, "--out", str(out / "quotes"), timeout=3600)
+        steps["quotes"] = msg.strip()[-400:]
+        if code:
+            raise RuntimeError(f"quote export failed: {msg[-300:]}")
+    with export_stage(phase, "executed_flow"):
+        code, msg = sh(*py, str(d / "scripts" / "export_executed_flow.py"), *reg, "--out", str(out / "flow"), timeout=3600)
+        steps["executed_flow"] = msg.strip()[-600:]
+        if code:
+            raise RuntimeError(f"executed-flow export failed: {msg[-300:]}")
+    with export_stage(phase, "depth"):
+        steps["depth"] = table_snapshot(BASE / "orderbook_levels.sqlite3", out / "depth.sqlite3", [("book_levels", "ts", False)], lo, hi)
+    with export_stage(phase, "derivatives"):
+        steps["derivatives"] = table_snapshot(BASE / "derivatives" / "derivatives.sqlite3", out / "derivatives.sqlite3",
+                                              [("deriv_snapshots", "ts", True), ("liquidations", "ts", True), ("gaps", "ts", False)], lo, hi)
+    with export_stage(phase, "extra_venues"):
+        steps["extra_venues"] = table_snapshot(BASE / "xvenue" / "xvenue.sqlite3", out / "xvenue.sqlite3",
+                                               [("xv_seconds", "ts", False), ("xv_events", "ts", False)], lo, hi)
+    with export_stage(phase, "publish"):
+        files = {str(p.relative_to(out)): {"bytes": p.stat().st_size, "sha256": sha_file(p)}
+                 for p in sorted(out.rglob("*")) if p.is_file()}
+        manifest = {"schema": "sledgehammer-phase-export.v1", "phase": phase, "registry_sha256": REGISTRY_SHA,
+                    "code_commit": plan["code_commit"], "since": plan["windows"][phase][0],
+                    "until_exclusive": plan["windows"][phase][1], "exported_at": now_iso(), "steps": steps, "files": files}
+        raw = (json.dumps(manifest, indent=1, sort_keys=True) + "\n").encode()
+        (out / "phase_manifest.json").write_bytes(raw)
+        tmp = out / ".DONE.tmp"
+        tmp.write_text(hashlib.sha256(raw).hexdigest() + "\n")
+        os.replace(tmp, out / "DONE")
     return manifest
 
 

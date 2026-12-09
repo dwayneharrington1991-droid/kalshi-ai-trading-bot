@@ -183,6 +183,7 @@ def test_bidshadow2_guard_contains_only_on_sustained_staleness_inside_window(tmp
     d.mkdir(mode=0o700)
     sent = []
     monkeypatch.setattr(ops, "BS2_DIR", d)
+    monkeypatch.setattr(ops, "OPS", tmp_path)
     monkeypatch.setattr(ops, "LOG", tmp_path / "log")
     monkeypatch.setattr(ops, "notify", lambda st, key, text, now: sent.append(key))
     inside = ops.epoch("2026-12-12T06:00:00Z")
@@ -205,3 +206,58 @@ def test_age_zero_is_fresh_not_missing():
     assert ops._age({"k": 0}, "k") == 0
     assert ops._age({"k": None}, "k") == 1e9
     assert ops._age({}, "k") == 1e9
+
+
+def test_scalp_restart_is_verified_only_after_a_new_healthy_publication(tmp_path, monkeypatch):
+    monkeypatch.setattr(ops, "OPS", tmp_path)
+    monkeypatch.setattr(ops, "LOG", tmp_path / "log")
+    monkeypatch.setattr(ops, "SOURCES", {"kalshi_quotes_8770": ("mtime", ("scalp_latest.json",), 180, "kalshi-smart-scalp")})
+    monkeypatch.setattr(ops, "UNITS", ("kalshi-smart-scalp",))
+    notices = []
+    monkeypatch.setattr(ops, "notify", lambda st, key, text, now: notices.append(text))
+    observed = [T0 - 200]
+    monkeypatch.setattr(ops, "newest", lambda *args: observed[0])
+    result = [1]
+
+    def fake_sh(*cmd, **kwargs):
+        if cmd[:2] == ("systemctl", "is-active"):
+            return 0, "active"
+        if "restart" in cmd:
+            return result[0], ""
+        return 0, ""
+
+    monkeypatch.setattr(ops, "sh", fake_sh)
+    st = {}
+    ops.health(st, T0)
+    assert "Restart request failed" in notices[-1]
+    assert st["recovery_pending"] == {}
+    result[0] = 0
+    ops.health(st, T0 + 1000)
+    assert "Awaiting health confirmation" in notices[-1]
+    assert st["recovery_pending"] == {"kalshi-smart-scalp": T0 + 1000}
+    observed[0] = T0 + 999
+    ops.health(st, T0 + 1001)
+    assert st["recovery_pending"]
+    observed[0] = T0 + 1002
+    ops.health(st, T0 + 1003)
+    assert "self_heal_recovered" in ops.LOG.read_text()
+    assert st["recovery_pending"] == {}
+
+
+def test_export_records_stage_failure_without_publishing_completion(tmp_path, monkeypatch, capsys):
+    import json
+    import pytest
+
+    monkeypatch.setattr(ops, "EXPORTS", tmp_path)
+    monkeypatch.setattr(ops, "code_dir", lambda _: tmp_path)
+    monkeypatch.setattr(ops, "sh", lambda *args, **kwargs: (1, "injected live database lock"))
+    plan = {"windows": {"fit": ["2026-12-08T00:00:00Z", "2026-12-09T04:00:00Z"]}}
+    with pytest.raises(RuntimeError, match="injected live database lock"):
+        ops.run_export(plan, "fit", {}, T0)
+    messages = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [(m["stage"], m.get("status")) for m in messages] == [
+        ("validate_code", None), ("validate_code", "completed"),
+        ("quote_snapshot", None), ("quote_snapshot", "failed"),
+    ]
+    assert all(m["wall_s"] >= 0 and m["cpu_s"] >= 0 for m in messages if m["event"] == "export_stage_end")
+    assert not (tmp_path / "fit" / "DONE").exists()

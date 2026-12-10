@@ -20,7 +20,9 @@ Restart=always
 RestartSec=15
 Nice=19
 CPUQuota=10%
-MemoryMax=150M
+# 2026-12-10: 150M forced ~330 MB of the service into swap (memory.events max 825k, 78% CPU-throttled periods,
+# 1-3 min FEED DOWN stalls every ~3.5 h). Raised live with systemctl set-property; keep this file in step.
+MemoryMax=768M
 NoNewPrivileges=true
 
 [Install]

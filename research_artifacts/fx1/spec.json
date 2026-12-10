@@ -1,0 +1,13 @@
+{
+ "name": "FX1 - AI #1 with drifted liquidity-withdrawal inputs neutralised (research only)",
+ "registered_at": "2026-11-29T03:05:00Z",
+ "prospective_start": "2026-11-29T03:15:00Z",
+ "min_markets": 200,
+ "neutralised_inputs": ["micro_5s_liquidity_withdrawal_fraction", "micro_15s_liquidity_withdrawal_fraction",
+                        "micro_30s_liquidity_withdrawal_fraction", "micro_1m_liquidity_withdrawal_fraction"],
+ "comparison": "AI #1 as recorded (production artifact b50b9dc30f6d664c) vs the same artifact on the same frozen opening record with the four inputs set to their training means",
+ "pass_rule": "After >= 200 settled markets opening from prospective_start: the fix shows value only if the 95% paired bootstrap CI of Brier(neutral) - Brier(recorded) lies entirely below 0. Accuracy, coverage and UP/DOWN balance at 0.55 are reported alongside.",
+ "root_cause": "advanced_flow supplies per-source depth that can switch between a top-of-book aggregate and a 20-level sum; intelligence computes 1 - depth_now/depth_start unbounded. Live values: 31-34% below -1, min -230,376; training scale ~0.4.",
+ "evidence_so_far": "Retrospective only (Nov 22-29, 587 markets, nothing fitted): Brier 0.2487 -> 0.2474; calls 252 -> 237; accuracy 54.4% -> 57.4%; UP calls 140 -> 116.",
+ "note": "No production change. A code fix to the feature (consistent depth scope, bounded ratio) or the neutralisation would change AI #1's live calls and requires explicit approval after this test."
+}

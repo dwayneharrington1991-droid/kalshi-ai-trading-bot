@@ -1,0 +1,799 @@
+{
+ "study": "Engine D v2 (research): zero-shot TSFMs, standalone and incremental",
+ "models": {
+  "chronos2": {
+   "seconds_compute": 238.51698780059814,
+   "train": 2988,
+   "val": 2414,
+   "120": {
+    "standalone_btc": {
+     "accuracy": 0.449,
+     "calls": 1036
+    },
+    "standalone_kal": {
+     "accuracy": 0.541,
+     "calls": 928
+    },
+    "BASE": {
+     "accuracy": 0.574,
+     "coverage": 0.397,
+     "brier": 0.2466,
+     "calls": 924,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": -0.019,
+      "5": -0.0231,
+      "10": -0.0183,
+      "15": -0.0183
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.0427,
+       -0.0055
+      ],
+      "10": [
+       -0.037,
+       -0.0005
+      ]
+     }
+    },
+    "BASE+D": {
+     "accuracy": 0.593,
+     "coverage": 0.387,
+     "brier": 0.2467,
+     "calls": 900,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": -0.0139,
+      "5": -0.0205,
+      "10": -0.0135,
+      "15": -0.0142
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.0384,
+       -0.0033
+      ],
+      "10": [
+       -0.0297,
+       0.0018
+      ]
+     }
+    },
+    "BASE+TOX+CHART2": {
+     "accuracy": 0.593,
+     "coverage": 0.389,
+     "brier": 0.247,
+     "calls": 906,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": -0.0179,
+      "5": -0.0236,
+      "10": -0.0163,
+      "15": -0.0133
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.0427,
+       -0.0073
+      ],
+      "10": [
+       -0.0342,
+       -0.0007
+      ]
+     }
+    },
+    "BASE+TOX+CHART2+D": {
+     "accuracy": 0.61,
+     "coverage": 0.41,
+     "brier": 0.248,
+     "calls": 954,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": -0.0169,
+      "5": -0.0236,
+      "10": -0.014,
+      "15": -0.015
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.0407,
+       -0.0081
+      ],
+      "10": [
+       -0.0297,
+       -0.0001
+      ]
+     }
+    }
+   },
+   "180": {
+    "standalone_btc": {
+     "accuracy": 0.454,
+     "calls": 1008
+    },
+    "standalone_kal": {
+     "accuracy": 0.531,
+     "calls": 782
+    },
+    "BASE": {
+     "accuracy": 0.611,
+     "coverage": 0.391,
+     "brier": 0.2433,
+     "calls": 831,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": -0.0066,
+      "5": -0.0082,
+      "10": -0.0022,
+      "15": 0.0024
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.0248,
+       0.0093
+      ],
+      "10": [
+       -0.0197,
+       0.0143
+      ]
+     }
+    },
+    "BASE+D": {
+     "accuracy": 0.611,
+     "coverage": 0.381,
+     "brier": 0.2444,
+     "calls": 809,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": -0.0093,
+      "5": -0.0128,
+      "10": -0.0021,
+      "15": 0.0004
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.0308,
+       0.0051
+      ],
+      "10": [
+       -0.0201,
+       0.0147
+      ]
+     }
+    },
+    "BASE+TOX+CHART2": {
+     "accuracy": 0.581,
+     "coverage": 0.396,
+     "brier": 0.2487,
+     "calls": 841,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": -0.0222,
+      "5": -0.0225,
+      "10": -0.0124,
+      "15": -0.0095
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.0422,
+       -0.0056
+      ],
+      "10": [
+       -0.0329,
+       0.0051
+      ]
+     }
+    },
+    "BASE+TOX+CHART2+D": {
+     "accuracy": 0.597,
+     "coverage": 0.392,
+     "brier": 0.25,
+     "calls": 832,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": -0.021,
+      "5": -0.0209,
+      "10": -0.0132,
+      "15": -0.011
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.0412,
+       -0.0023
+      ],
+      "10": [
+       -0.0336,
+       0.0053
+      ]
+     }
+    }
+   },
+   "240": {
+    "standalone_btc": {
+     "accuracy": 0.473,
+     "calls": 885
+    },
+    "standalone_kal": {
+     "accuracy": 0.534,
+     "calls": 696
+    },
+    "BASE": {
+     "accuracy": 0.648,
+     "coverage": 0.388,
+     "brier": 0.2407,
+     "calls": 747,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": -0.0014,
+      "5": -0.0051,
+      "10": 0.0006,
+      "15": -0.0004
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.0275,
+       0.0153
+      ],
+      "10": [
+       -0.0229,
+       0.0209
+      ]
+     }
+    },
+    "BASE+D": {
+     "accuracy": 0.629,
+     "coverage": 0.378,
+     "brier": 0.243,
+     "calls": 727,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": -0.0044,
+      "5": -0.0066,
+      "10": -0.0006,
+      "15": -0.0009
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.0311,
+       0.0158
+      ],
+      "10": [
+       -0.0229,
+       0.0205
+      ]
+     }
+    },
+    "BASE+TOX+CHART2": {
+     "accuracy": 0.619,
+     "coverage": 0.389,
+     "brier": 0.2456,
+     "calls": 749,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": -0.02,
+      "5": -0.023,
+      "10": -0.0113,
+      "15": -0.0101
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.0478,
+       -0.0018
+      ],
+      "10": [
+       -0.0374,
+       0.0112
+      ]
+     }
+    },
+    "BASE+TOX+CHART2+D": {
+     "accuracy": 0.626,
+     "coverage": 0.4,
+     "brier": 0.2482,
+     "calls": 770,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": -0.0222,
+      "5": -0.0241,
+      "10": -0.0151,
+      "15": -0.0114
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.051,
+       -0.0005
+      ],
+      "10": [
+       -0.043,
+       0.0097
+      ]
+     }
+    }
+   },
+   "300": {
+    "standalone_btc": {
+     "accuracy": 0.465,
+     "calls": 753
+    },
+    "standalone_kal": {
+     "accuracy": 0.531,
+     "calls": 637
+    },
+    "BASE": {
+     "accuracy": 0.648,
+     "coverage": 0.382,
+     "brier": 0.2423,
+     "calls": 659,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": 0.0002,
+      "5": -0.0083,
+      "10": 0.0015,
+      "15": 0.0001
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.034,
+       0.0164
+      ],
+      "10": [
+       -0.0219,
+       0.0235
+      ]
+     }
+    },
+    "BASE+D": {
+     "accuracy": 0.627,
+     "coverage": 0.381,
+     "brier": 0.2441,
+     "calls": 657,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": -0.005,
+      "5": -0.0128,
+      "10": -0.0072,
+      "15": -0.0102
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.0386,
+       0.0124
+      ],
+      "10": [
+       -0.0286,
+       0.0135
+      ]
+     }
+    },
+    "BASE+TOX+CHART2": {
+     "accuracy": 0.605,
+     "coverage": 0.407,
+     "brier": 0.2469,
+     "calls": 701,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": -0.0202,
+      "5": -0.0297,
+      "10": -0.0159,
+      "15": -0.014
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.0614,
+       -0.0017
+      ],
+      "10": [
+       -0.0455,
+       0.0117
+      ]
+     }
+    },
+    "BASE+TOX+CHART2+D": {
+     "accuracy": 0.61,
+     "coverage": 0.423,
+     "brier": 0.2489,
+     "calls": 729,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": -0.0266,
+      "5": -0.0323,
+      "10": -0.0236,
+      "15": -0.0169
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.0648,
+       -0.0025
+      ],
+      "10": [
+       -0.0528,
+       0.0049
+      ]
+     }
+    }
+   }
+  },
+  "timesfm25": {
+   "seconds_compute": 1380.052841424942,
+   "train": 2988,
+   "val": 2414,
+   "120": {
+    "standalone_btc": {
+     "accuracy": 0.427,
+     "calls": 911
+    },
+    "standalone_kal": {
+     "accuracy": 0.469,
+     "calls": 962
+    },
+    "BASE": {
+     "accuracy": 0.574,
+     "coverage": 0.397,
+     "brier": 0.2466,
+     "calls": 924,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": -0.019,
+      "5": -0.0231,
+      "10": -0.0183,
+      "15": -0.0183
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.0427,
+       -0.0055
+      ],
+      "10": [
+       -0.037,
+       -0.0005
+      ]
+     }
+    },
+    "BASE+D": {
+     "accuracy": 0.566,
+     "coverage": 0.384,
+     "brier": 0.2469,
+     "calls": 893,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": -0.0192,
+      "5": -0.025,
+      "10": -0.0193,
+      "15": -0.0188
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.0454,
+       -0.0066
+      ],
+      "10": [
+       -0.0386,
+       -0.0009
+      ]
+     }
+    },
+    "BASE+TOX+CHART2": {
+     "accuracy": 0.593,
+     "coverage": 0.389,
+     "brier": 0.247,
+     "calls": 906,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": -0.0179,
+      "5": -0.0236,
+      "10": -0.0163,
+      "15": -0.0133
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.0427,
+       -0.0073
+      ],
+      "10": [
+       -0.0342,
+       -0.0007
+      ]
+     }
+    },
+    "BASE+TOX+CHART2+D": {
+     "accuracy": 0.6,
+     "coverage": 0.392,
+     "brier": 0.2468,
+     "calls": 913,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": -0.0164,
+      "5": -0.0222,
+      "10": -0.0161,
+      "15": -0.0138
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.0405,
+       -0.0068
+      ],
+      "10": [
+       -0.0341,
+       -0.0009
+      ]
+     }
+    }
+   },
+   "180": {
+    "standalone_btc": {
+     "accuracy": 0.439,
+     "calls": 873
+    },
+    "standalone_kal": {
+     "accuracy": 0.426,
+     "calls": 859
+    },
+    "BASE": {
+     "accuracy": 0.611,
+     "coverage": 0.391,
+     "brier": 0.2433,
+     "calls": 831,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": -0.0066,
+      "5": -0.0082,
+      "10": -0.0022,
+      "15": 0.0024
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.0248,
+       0.0093
+      ],
+      "10": [
+       -0.0197,
+       0.0143
+      ]
+     }
+    },
+    "BASE+D": {
+     "accuracy": 0.597,
+     "coverage": 0.385,
+     "brier": 0.2441,
+     "calls": 818,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": -0.0097,
+      "5": -0.0127,
+      "10": -0.005,
+      "15": 0.0017
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.03,
+       0.0047
+      ],
+      "10": [
+       -0.023,
+       0.0124
+      ]
+     }
+    },
+    "BASE+TOX+CHART2": {
+     "accuracy": 0.581,
+     "coverage": 0.396,
+     "brier": 0.2487,
+     "calls": 841,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": -0.0222,
+      "5": -0.0225,
+      "10": -0.0124,
+      "15": -0.0095
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.0422,
+       -0.0056
+      ],
+      "10": [
+       -0.0329,
+       0.0051
+      ]
+     }
+    },
+    "BASE+TOX+CHART2+D": {
+     "accuracy": 0.587,
+     "coverage": 0.381,
+     "brier": 0.249,
+     "calls": 809,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": -0.0204,
+      "5": -0.0209,
+      "10": -0.0108,
+      "15": -0.008
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.0405,
+       -0.0044
+      ],
+      "10": [
+       -0.0298,
+       0.0055
+      ]
+     }
+    }
+   },
+   "240": {
+    "standalone_btc": {
+     "accuracy": 0.438,
+     "calls": 778
+    },
+    "standalone_kal": {
+     "accuracy": 0.444,
+     "calls": 703
+    },
+    "BASE": {
+     "accuracy": 0.648,
+     "coverage": 0.388,
+     "brier": 0.2407,
+     "calls": 747,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": -0.0014,
+      "5": -0.0051,
+      "10": 0.0006,
+      "15": -0.0004
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.0275,
+       0.0153
+      ],
+      "10": [
+       -0.0229,
+       0.0209
+      ]
+     }
+    },
+    "BASE+D": {
+     "accuracy": 0.636,
+     "coverage": 0.386,
+     "brier": 0.2407,
+     "calls": 742,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": -0.0053,
+      "5": -0.0098,
+      "10": -0.0024,
+      "15": -0.0043
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.0313,
+       0.0107
+      ],
+      "10": [
+       -0.0262,
+       0.0177
+      ]
+     }
+    },
+    "BASE+TOX+CHART2": {
+     "accuracy": 0.619,
+     "coverage": 0.389,
+     "brier": 0.2456,
+     "calls": 749,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": -0.02,
+      "5": -0.023,
+      "10": -0.0113,
+      "15": -0.0101
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.0478,
+       -0.0018
+      ],
+      "10": [
+       -0.0374,
+       0.0112
+      ]
+     }
+    },
+    "BASE+TOX+CHART2+D": {
+     "accuracy": 0.624,
+     "coverage": 0.38,
+     "brier": 0.245,
+     "calls": 732,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": -0.0235,
+      "5": -0.0268,
+      "10": -0.0143,
+      "15": -0.0107
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.0553,
+       -0.0032
+      ],
+      "10": [
+       -0.0426,
+       0.0098
+      ]
+     }
+    }
+   },
+   "300": {
+    "standalone_btc": {
+     "accuracy": 0.426,
+     "calls": 692
+    },
+    "standalone_kal": {
+     "accuracy": 0.412,
+     "calls": 660
+    },
+    "BASE": {
+     "accuracy": 0.648,
+     "coverage": 0.382,
+     "brier": 0.2423,
+     "calls": 659,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": 0.0002,
+      "5": -0.0083,
+      "10": 0.0015,
+      "15": 0.0001
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.034,
+       0.0164
+      ],
+      "10": [
+       -0.0219,
+       0.0235
+      ]
+     }
+    },
+    "BASE+D": {
+     "accuracy": 0.638,
+     "coverage": 0.378,
+     "brier": 0.242,
+     "calls": 652,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": 0.0008,
+      "5": -0.001,
+      "10": 0.0055,
+      "15": 0.0048
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.0271,
+       0.0237
+      ],
+      "10": [
+       -0.0174,
+       0.0277
+      ]
+     }
+    },
+    "BASE+TOX+CHART2": {
+     "accuracy": 0.605,
+     "coverage": 0.407,
+     "brier": 0.2469,
+     "calls": 701,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": -0.0202,
+      "5": -0.0297,
+      "10": -0.0159,
+      "15": -0.014
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.0614,
+       -0.0017
+      ],
+      "10": [
+       -0.0455,
+       0.0117
+      ]
+     }
+    },
+    "BASE+TOX+CHART2+D": {
+     "accuracy": 0.61,
+     "coverage": 0.41,
+     "brier": 0.2467,
+     "calls": 706,
+     "buy_calls_net_per_signal_by_delay": {
+      "3": -0.0147,
+      "5": -0.0216,
+      "10": -0.0122,
+      "15": -0.0114
+     },
+     "buy_calls_net_per_signal_ci95_markets": {
+      "5": [
+       -0.0537,
+       0.0072
+      ],
+      "10": [
+       -0.0424,
+       0.0154
+      ]
+     }
+    }
+   }
+  }
+ }
+}

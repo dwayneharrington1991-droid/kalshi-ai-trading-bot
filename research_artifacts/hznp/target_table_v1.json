@@ -1,0 +1,70 @@
+{
+ "delay_s": 5.0,
+ "hit_p": 0.7,
+ "left_bands": [
+  [
+   315,
+   450
+  ],
+  [
+   450,
+   600
+  ],
+  [
+   600,
+   900
+  ]
+ ],
+ "min_net": 0.01,
+ "selection": "buckets with positive in-sample net under the exit rule",
+ "table": {
+  "45|0": {
+   "n": 45,
+   "offset_c": 22,
+   "train_hit_rate": 0.711,
+   "train_net_per_signal": 0.0153
+  },
+  "55|0": {
+   "n": 41,
+   "offset_c": 34,
+   "train_hit_rate": 0.707,
+   "train_net_per_signal": 0.1094
+  },
+  "60|0": {
+   "n": 46,
+   "offset_c": 27,
+   "train_hit_rate": 0.717,
+   "train_net_per_signal": 0.0708
+  },
+  "65|0": {
+   "n": 52,
+   "offset_c": 22,
+   "train_hit_rate": 0.712,
+   "train_net_per_signal": 0.028
+  },
+  "70|0": {
+   "n": 42,
+   "offset_c": 22,
+   "train_hit_rate": 0.714,
+   "train_net_per_signal": 0.0685
+  },
+  "80|1": {
+   "n": 52,
+   "offset_c": 13,
+   "train_hit_rate": 0.712,
+   "train_net_per_signal": 0.0102
+  },
+  "90|1": {
+   "n": 93,
+   "offset_c": 5,
+   "train_hit_rate": 0.796,
+   "train_net_per_signal": 0.0026
+  }
+ },
+ "trained_on": [
+  "2026-12-01T00:00:00+00:00",
+  "2026-12-02T00:00:00+00:00"
+ ],
+ "version": "target-table-v1",
+ "window_s": 300.0
+}

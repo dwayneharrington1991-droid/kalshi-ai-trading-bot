@@ -1,0 +1,158 @@
+{
+ "train_markets": 528,
+ "validation_markets": 264,
+ "kalshi_only_inputs": [
+  "ask",
+  "spread",
+  "elapsed",
+  "secs_left",
+  "cmom5",
+  "cmom15",
+  "cmom60",
+  "ask_chg5",
+  "qmom30",
+  "touch_imb"
+ ],
+ "horizons": {
+  "30": {
+   "train": 15569,
+   "validation": 8744,
+   "base_rate_validation": 0.09297804208600183,
+   "kalshi_only_logistic": {
+    "auc": 0.6804714649088238,
+    "brier": 0.08142783970314652
+   },
+   "kalshi_only_hgb": {
+    "auc": 0.7214335420368452,
+    "brier": 0.08021695487128991
+   },
+   "full_logistic": {
+    "auc": 0.6813618319010071,
+    "brier": 0.08121966736642838
+   },
+   "full_hgb": {
+    "auc": 0.7145236210904538,
+    "brier": 0.08021827469284273
+   },
+   "auc_full_minus_kalshi_only_logistic": {
+    "mean": 0.0012400306378708556,
+    "ci95": [
+     -0.005150694853653364,
+     0.008404722057011295
+    ]
+   },
+   "auc_full_minus_kalshi_only_hgb": {
+    "mean": -0.0068151840396482415,
+    "ci95": [
+     -0.015261042149862254,
+     0.0022961803402029774
+    ]
+   }
+  },
+  "60": {
+   "train": 15569,
+   "validation": 8744,
+   "base_rate_validation": 0.15736505032021958,
+   "kalshi_only_logistic": {
+    "auc": 0.6542768027359037,
+    "brier": 0.12639949313542784
+   },
+   "kalshi_only_hgb": {
+    "auc": 0.6688812735935409,
+    "brier": 0.12535604302282602
+   },
+   "full_logistic": {
+    "auc": 0.6564146221561498,
+    "brier": 0.1264564752681722
+   },
+   "full_hgb": {
+    "auc": 0.6647889975980354,
+    "brier": 0.12585736120977734
+   },
+   "auc_full_minus_kalshi_only_logistic": {
+    "mean": 0.0024576697605953506,
+    "ci95": [
+     -0.00649797945167318,
+     0.011716473695743315
+    ]
+   },
+   "auc_full_minus_kalshi_only_hgb": {
+    "mean": -0.0038614135831726206,
+    "ci95": [
+     -0.012401551035493655,
+     0.0054188984768179125
+    ]
+   }
+  },
+  "120": {
+   "train": 15569,
+   "validation": 8744,
+   "base_rate_validation": 0.19693504117108876,
+   "kalshi_only_logistic": {
+    "auc": 0.63487716223543,
+    "brier": 0.15024900662230295
+   },
+   "kalshi_only_hgb": {
+    "auc": 0.644136058533145,
+    "brier": 0.1487971153159838
+   },
+   "full_logistic": {
+    "auc": 0.6372824119053738,
+    "brier": 0.15026969436962775
+   },
+   "full_hgb": {
+    "auc": 0.6426270711826213,
+    "brier": 0.14942666733726648
+   },
+   "auc_full_minus_kalshi_only_logistic": {
+    "mean": 0.0022979987395164306,
+    "ci95": [
+     -0.008591688194477181,
+     0.013177563835565662
+    ]
+   },
+   "auc_full_minus_kalshi_only_hgb": {
+    "mean": -0.0014718865464086928,
+    "ci95": [
+     -0.014037453774596087,
+     0.010917054197784826
+    ]
+   }
+  },
+  "240": {
+   "train": 15569,
+   "validation": 8744,
+   "base_rate_validation": 0.21523330283623054,
+   "kalshi_only_logistic": {
+    "auc": 0.6259473618514197,
+    "brier": 0.16147384722160096
+   },
+   "kalshi_only_hgb": {
+    "auc": 0.6473388691157791,
+    "brier": 0.15794115104863052
+   },
+   "full_logistic": {
+    "auc": 0.6229243526005778,
+    "brier": 0.161656486897884
+   },
+   "full_hgb": {
+    "auc": 0.6437939571407907,
+    "brier": 0.15892733508491327
+   },
+   "auc_full_minus_kalshi_only_logistic": {
+    "mean": -0.0029789320133449416,
+    "ci95": [
+     -0.014756014257405081,
+     0.010010942065952402
+    ]
+   },
+   "auc_full_minus_kalshi_only_hgb": {
+    "mean": -0.0039241487443566125,
+    "ci95": [
+     -0.015823877553548242,
+     0.008460465055879895
+    ]
+   }
+  }
+ }
+}

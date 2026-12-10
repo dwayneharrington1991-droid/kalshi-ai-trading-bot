@@ -1,0 +1,3443 @@
+{
+ "spec": {
+  "study": "FRONTIER1 - accuracy vs coverage across the market lifetime",
+  "registered_at": "2026-11-29T21:35:00Z",
+  "registered_before_any_evaluation": true,
+  "scope": "BTC KXBTC15M only; research; no live change, no alert, no order",
+  "models": [
+   "engine",
+   "dv",
+   "kalshi",
+   "ai1"
+  ],
+  "elapsed_minutes": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13
+  ],
+  "matching": "identical market-minutes: a row is used only if every compared model has a valid probability",
+  "split": "chronological by market open; first 60% development, last 40% held out (retrospective holdout, NOT prospective)",
+  "development_fraction": 0.6,
+  "minimum_coverage": 0.25,
+  "accuracy_targets": [
+   0.6,
+   0.7,
+   0.8,
+   0.9
+  ],
+  "threshold_grid": [
+   0.55,
+   0.56,
+   0.57,
+   0.58,
+   0.59,
+   0.6,
+   0.61,
+   0.62,
+   0.63,
+   0.64,
+   0.65,
+   0.66,
+   0.67,
+   0.68,
+   0.69,
+   0.7,
+   0.71,
+   0.72,
+   0.73,
+   0.74,
+   0.75,
+   0.76,
+   0.77,
+   0.78,
+   0.79,
+   0.8,
+   0.81,
+   0.82,
+   0.83,
+   0.84,
+   0.85,
+   0.86,
+   0.87,
+   0.88,
+   0.89,
+   0.9,
+   0.91,
+   0.92,
+   0.93,
+   0.94,
+   0.95,
+   0.96,
+   0.97,
+   0.98,
+   0.99
+  ],
+  "threshold_rule": "per model and elapsed minute, the LOWEST grid threshold whose development accuracy >= target with development coverage >= minimum_coverage; frozen, then applied once to the holdout",
+  "supported_rule": "holdout Wilson 95% lower bound >= target AND holdout coverage >= minimum_coverage",
+  "benchmark": "Kalshi YES mid at the call time, quote <= 10 s old; paired Brier difference vs Kalshi on holdout",
+  "claim_policy": "A retrospective holdout is not prospective evidence. Any SUPPORTED cell must then pass FRONTIER1-P (prospective, frozen thresholds) before it is called verified."
+ },
+ "markets": 1261,
+ "development_markets": 756,
+ "test_markets": 505,
+ "test_first_open": "2026-11-24T00:45:00+00:00",
+ "by_elapsed": {
+  "0": {
+   "matched_dev": 330,
+   "matched_test": 504,
+   "models": {
+    "engine": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 47,
+      "wrong": 23,
+      "wait": 434,
+      "accuracy": 0.6714285714285714,
+      "accuracy_ci95": [
+       0.5550071611698237,
+       0.7700128817328218
+      ],
+      "coverage": 0.1388888888888889,
+      "brier": 0.24749560704710175,
+      "log_loss": 0.6881025495012746
+     },
+     "targets": {
+      "0.6": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      },
+      "0.7": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      },
+      "0.8": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      },
+      "0.9": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      }
+     },
+     "test_brier_minus_kalshi": {
+      "mean": 0.00034208522170495014,
+      "ci95": [
+       -0.0038920199860930822,
+       0.004576190429502983
+      ]
+     }
+    },
+    "dv": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 0,
+      "wrong": 0,
+      "wait": 504,
+      "accuracy": null,
+      "accuracy_ci95": null,
+      "coverage": 0.0,
+      "brier": 0.25,
+      "log_loss": 0.6931471805599453
+     },
+     "targets": {
+      "0.6": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      },
+      "0.7": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      },
+      "0.8": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      },
+      "0.9": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      }
+     },
+     "test_brier_minus_kalshi": {
+      "mean": 0.0028464781746031856,
+      "ci95": [
+       -0.003157684799143106,
+       0.008850641148349478
+      ]
+     }
+    },
+    "kalshi": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 106,
+      "wrong": 89,
+      "wait": 309,
+      "accuracy": 0.5435897435897435,
+      "accuracy_ci95": [
+       0.47350905457690146,
+       0.6119861335527454
+      ],
+      "coverage": 0.3869047619047619,
+      "brier": 0.2471535218253968,
+      "log_loss": 0.7229100552177923
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.56,
+       "eligible": 504,
+       "right": 88,
+       "wrong": 70,
+       "wait": 346,
+       "accuracy": 0.5569620253164557,
+       "accuracy_ci95": [
+        0.4790657761349476,
+        0.6321540832831499
+       ],
+       "coverage": 0.3134920634920635,
+       "brier": 0.2471535218253968,
+       "log_loss": 0.7229100552177923,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.7": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      },
+      "0.8": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      },
+      "0.9": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      }
+     }
+    },
+    "ai1": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 112,
+      "wrong": 100,
+      "wait": 292,
+      "accuracy": 0.5283018867924528,
+      "accuracy_ci95": [
+       0.4611981877743932,
+       0.5943981384203718
+      ],
+      "coverage": 0.42063492063492064,
+      "brier": 0.24915946653788315,
+      "log_loss": 0.69165374086192
+     },
+     "targets": {
+      "0.6": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      },
+      "0.7": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      },
+      "0.8": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      },
+      "0.9": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      }
+     },
+     "test_brier_minus_kalshi": {
+      "mean": 0.002005944712486348,
+      "ci95": [
+       -0.0039695135030388806,
+       0.007981402928011576
+      ]
+     }
+    }
+   }
+  },
+  "1": {
+   "matched_dev": 741,
+   "matched_test": 504,
+   "models": {
+    "engine": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 168,
+      "wrong": 92,
+      "wait": 244,
+      "accuracy": 0.6461538461538462,
+      "accuracy_ci95": [
+       0.5862887276385327,
+       0.7017628912115654
+      ],
+      "coverage": 0.5158730158730159,
+      "brier": 0.234338376135639,
+      "log_loss": 0.6608325569606331
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 168,
+       "wrong": 92,
+       "wait": 244,
+       "accuracy": 0.6461538461538462,
+       "accuracy_ci95": [
+        0.5862887276385327,
+        0.7017628912115654
+       ],
+       "coverage": 0.5158730158730159,
+       "brier": 0.234338376135639,
+       "log_loss": 0.6608325569606331,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.7": {
+       "threshold": 0.57,
+       "eligible": 504,
+       "right": 130,
+       "wrong": 65,
+       "wait": 309,
+       "accuracy": 0.6666666666666666,
+       "accuracy_ci95": [
+        0.5978442472806696,
+        0.7290491190973921
+       ],
+       "coverage": 0.3869047619047619,
+       "brier": 0.234338376135639,
+       "log_loss": 0.6608325569606331,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.8": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      },
+      "0.9": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      }
+     },
+     "test_brier_minus_kalshi": {
+      "mean": 0.002284854310242175,
+      "ci95": [
+       -0.0023992817187437187,
+       0.006968990339228069
+      ]
+     }
+    },
+    "dv": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 231,
+      "wrong": 127,
+      "wait": 146,
+      "accuracy": 0.6452513966480447,
+      "accuracy_ci95": [
+       0.5943880462290024,
+       0.6930305369300372
+      ],
+      "coverage": 0.7103174603174603,
+      "brier": 0.23521352016919234,
+      "log_loss": 0.6634974740340328
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 231,
+       "wrong": 127,
+       "wait": 146,
+       "accuracy": 0.6452513966480447,
+       "accuracy_ci95": [
+        0.5943880462290024,
+        0.6930305369300372
+       ],
+       "coverage": 0.7103174603174603,
+       "brier": 0.23521352016919234,
+       "log_loss": 0.6634974740340328,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.7": {
+       "threshold": 0.61,
+       "eligible": 504,
+       "right": 136,
+       "wrong": 71,
+       "wait": 297,
+       "accuracy": 0.6570048309178744,
+       "accuracy_ci95": [
+        0.5900027345832399,
+        0.7182855728475517
+       ],
+       "coverage": 0.4107142857142857,
+       "brier": 0.23521352016919234,
+       "log_loss": 0.6634974740340328,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.8": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      },
+      "0.9": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      }
+     },
+     "test_brier_minus_kalshi": {
+      "mean": 0.0031599983437955114,
+      "ci95": [
+       -0.0023397561478370825,
+       0.008659752835428105
+      ]
+     }
+    },
+    "kalshi": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 236,
+      "wrong": 133,
+      "wait": 135,
+      "accuracy": 0.6395663956639567,
+      "accuracy_ci95": [
+       0.5893712123955753,
+       0.6868855143216152
+      ],
+      "coverage": 0.7321428571428571,
+      "brier": 0.23205352182539685,
+      "log_loss": 0.6554784853793925
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 236,
+       "wrong": 133,
+       "wait": 135,
+       "accuracy": 0.6395663956639567,
+       "accuracy_ci95": [
+        0.5893712123955753,
+        0.6868855143216152
+       ],
+       "coverage": 0.7321428571428571,
+       "brier": 0.23205352182539685,
+       "log_loss": 0.6554784853793925,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.7": {
+       "threshold": 0.61,
+       "eligible": 504,
+       "right": 147,
+       "wrong": 72,
+       "wait": 285,
+       "accuracy": 0.6712328767123288,
+       "accuracy_ci95": [
+        0.6065311690188323,
+        0.7300307655571175
+       ],
+       "coverage": 0.43452380952380953,
+       "brier": 0.23205352182539685,
+       "log_loss": 0.6554784853793925,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.8": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      },
+      "0.9": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      }
+     }
+    }
+   }
+  },
+  "2": {
+   "matched_dev": 747,
+   "matched_test": 504,
+   "models": {
+    "engine": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 214,
+      "wrong": 107,
+      "wait": 183,
+      "accuracy": 0.6666666666666666,
+      "accuracy_ci95": [
+       0.6133936003477023,
+       0.7159977091397525
+      ],
+      "coverage": 0.6369047619047619,
+      "brier": 0.22970134341327514,
+      "log_loss": 0.651288667215912
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 214,
+       "wrong": 107,
+       "wait": 183,
+       "accuracy": 0.6666666666666666,
+       "accuracy_ci95": [
+        0.6133936003477023,
+        0.7159977091397525
+       ],
+       "coverage": 0.6369047619047619,
+       "brier": 0.22970134341327514,
+       "log_loss": 0.651288667215912,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.58,
+       "eligible": 504,
+       "right": 150,
+       "wrong": 63,
+       "wait": 291,
+       "accuracy": 0.704225352112676,
+       "accuracy_ci95": [
+        0.6397531379664895,
+        0.7614613891353211
+       ],
+       "coverage": 0.4226190476190476,
+       "brier": 0.22970134341327514,
+       "log_loss": 0.651288667215912,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.8": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      },
+      "0.9": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      }
+     },
+     "test_brier_minus_kalshi": {
+      "mean": 0.0035600720839100565,
+      "ci95": [
+       -0.002174576086555057,
+       0.00929472025437517
+      ]
+     }
+    },
+    "dv": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 258,
+      "wrong": 129,
+      "wait": 117,
+      "accuracy": 0.6666666666666666,
+      "accuracy_ci95": [
+       0.6182640184254508,
+       0.7117929662967487
+      ],
+      "coverage": 0.7678571428571429,
+      "brier": 0.2306274900853824,
+      "log_loss": 0.6578736536520006
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 258,
+       "wrong": 129,
+       "wait": 117,
+       "accuracy": 0.6666666666666666,
+       "accuracy_ci95": [
+        0.6182640184254508,
+        0.7117929662967487
+       ],
+       "coverage": 0.7678571428571429,
+       "brier": 0.2306274900853824,
+       "log_loss": 0.6578736536520006,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.64,
+       "eligible": 504,
+       "right": 151,
+       "wrong": 67,
+       "wait": 286,
+       "accuracy": 0.6926605504587156,
+       "accuracy_ci95": [
+        0.6285165688884522,
+        0.7501319803466777
+       ],
+       "coverage": 0.43253968253968256,
+       "brier": 0.2306274900853824,
+       "log_loss": 0.6578736536520006,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.8": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      },
+      "0.9": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      }
+     },
+     "test_brier_minus_kalshi": {
+      "mean": 0.004486218756017317,
+      "ci95": [
+       -0.0011568751082221057,
+       0.01012931262025674
+      ]
+     }
+    },
+    "kalshi": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 256,
+      "wrong": 141,
+      "wait": 107,
+      "accuracy": 0.6448362720403022,
+      "accuracy_ci95": [
+       0.5965777216267797,
+       0.6903186484106615
+      ],
+      "coverage": 0.7876984126984127,
+      "brier": 0.22614127132936507,
+      "log_loss": 0.6432134568150975
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 256,
+       "wrong": 141,
+       "wait": 107,
+       "accuracy": 0.6448362720403022,
+       "accuracy_ci95": [
+        0.5965777216267797,
+        0.6903186484106615
+       ],
+       "coverage": 0.7876984126984127,
+       "brier": 0.22614127132936507,
+       "log_loss": 0.6432134568150975,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.7": {
+       "threshold": 0.61,
+       "eligible": 504,
+       "right": 200,
+       "wrong": 82,
+       "wait": 222,
+       "accuracy": 0.7092198581560284,
+       "accuracy_ci95": [
+        0.6536868920633221,
+        0.7591291571051684
+       ],
+       "coverage": 0.5595238095238095,
+       "brier": 0.22614127132936507,
+       "log_loss": 0.6432134568150975,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.8": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      },
+      "0.9": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      }
+     }
+    }
+   }
+  },
+  "3": {
+   "matched_dev": 747,
+   "matched_test": 504,
+   "models": {
+    "engine": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 227,
+      "wrong": 110,
+      "wait": 167,
+      "accuracy": 0.6735905044510386,
+      "accuracy_ci95": [
+       0.6218150577215174,
+       0.7214529001803351
+      ],
+      "coverage": 0.6686507936507936,
+      "brier": 0.2243917462164407,
+      "log_loss": 0.6393758308549707
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 227,
+       "wrong": 110,
+       "wait": 167,
+       "accuracy": 0.6735905044510386,
+       "accuracy_ci95": [
+        0.6218150577215174,
+        0.7214529001803351
+       ],
+       "coverage": 0.6686507936507936,
+       "brier": 0.2243917462164407,
+       "log_loss": 0.6393758308549707,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 227,
+       "wrong": 110,
+       "wait": 167,
+       "accuracy": 0.6735905044510386,
+       "accuracy_ci95": [
+        0.6218150577215174,
+        0.7214529001803351
+       ],
+       "coverage": 0.6686507936507936,
+       "brier": 0.2243917462164407,
+       "log_loss": 0.6393758308549707,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.8": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      },
+      "0.9": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      }
+     },
+     "test_brier_minus_kalshi": {
+      "mean": 0.006764584510091498,
+      "ci95": [
+       0.00011707137860555994,
+       0.013412097641577437
+      ]
+     }
+    },
+    "dv": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 268,
+      "wrong": 139,
+      "wait": 97,
+      "accuracy": 0.6584766584766585,
+      "accuracy_ci95": [
+       0.6111145502455734,
+       0.7028750749530434
+      ],
+      "coverage": 0.8075396825396826,
+      "brier": 0.22128139917168974,
+      "log_loss": 0.6355284259405518
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 268,
+       "wrong": 139,
+       "wait": 97,
+       "accuracy": 0.6584766584766585,
+       "accuracy_ci95": [
+        0.6111145502455734,
+        0.7028750749530434
+       ],
+       "coverage": 0.8075396825396826,
+       "brier": 0.22128139917168974,
+       "log_loss": 0.6355284259405518,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.6,
+       "eligible": 504,
+       "right": 222,
+       "wrong": 103,
+       "wait": 179,
+       "accuracy": 0.683076923076923,
+       "accuracy_ci95": [
+        0.6306035533669152,
+        0.7312728029091762
+       ],
+       "coverage": 0.6448412698412699,
+       "brier": 0.22128139917168974,
+       "log_loss": 0.6355284259405518,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.8": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      },
+      "0.9": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      }
+     },
+     "test_brier_minus_kalshi": {
+      "mean": 0.0036542374653405507,
+      "ci95": [
+       -0.001815255390262008,
+       0.009123730320943109
+      ]
+     }
+    },
+    "kalshi": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 271,
+      "wrong": 133,
+      "wait": 100,
+      "accuracy": 0.6707920792079208,
+      "accuracy_ci95": [
+       0.6235471354745273,
+       0.7148195245228836
+      ],
+      "coverage": 0.8015873015873016,
+      "brier": 0.21762716170634921,
+      "log_loss": 0.6243771850194026
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 271,
+       "wrong": 133,
+       "wait": 100,
+       "accuracy": 0.6707920792079208,
+       "accuracy_ci95": [
+        0.6235471354745273,
+        0.7148195245228836
+       ],
+       "coverage": 0.8015873015873016,
+       "brier": 0.21762716170634921,
+       "log_loss": 0.6243771850194026,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.6,
+       "eligible": 504,
+       "right": 226,
+       "wrong": 88,
+       "wait": 190,
+       "accuracy": 0.7197452229299363,
+       "accuracy_ci95": [
+        0.6676418061275797,
+        0.7665367280856887
+       ],
+       "coverage": 0.623015873015873,
+       "brier": 0.21762716170634921,
+       "log_loss": 0.6243771850194026,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.8": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      },
+      "0.9": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      }
+     }
+    }
+   }
+  },
+  "4": {
+   "matched_dev": 747,
+   "matched_test": 504,
+   "models": {
+    "engine": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 255,
+      "wrong": 106,
+      "wait": 143,
+      "accuracy": 0.7063711911357341,
+      "accuracy_ci95": [
+       0.6574151371465188,
+       0.7509812737890763
+      ],
+      "coverage": 0.7162698412698413,
+      "brier": 0.217851785444497,
+      "log_loss": 0.6255863272082176
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 255,
+       "wrong": 106,
+       "wait": 143,
+       "accuracy": 0.7063711911357341,
+       "accuracy_ci95": [
+        0.6574151371465188,
+        0.7509812737890763
+       ],
+       "coverage": 0.7162698412698413,
+       "brier": 0.217851785444497,
+       "log_loss": 0.6255863272082176,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 255,
+       "wrong": 106,
+       "wait": 143,
+       "accuracy": 0.7063711911357341,
+       "accuracy_ci95": [
+        0.6574151371465188,
+        0.7509812737890763
+       ],
+       "coverage": 0.7162698412698413,
+       "brier": 0.217851785444497,
+       "log_loss": 0.6255863272082176,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.8": {
+       "threshold": 0.65,
+       "eligible": 504,
+       "right": 108,
+       "wrong": 29,
+       "wait": 367,
+       "accuracy": 0.7883211678832117,
+       "accuracy_ci95": [
+        0.712534729398542,
+        0.8483790915180054
+       ],
+       "coverage": 0.2718253968253968,
+       "brier": 0.217851785444497,
+       "log_loss": 0.6255863272082176,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.9": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      }
+     },
+     "test_brier_minus_kalshi": {
+      "mean": 0.005504931277830323,
+      "ci95": [
+       -0.0011986919473177685,
+       0.012208554502978416
+      ]
+     }
+    },
+    "dv": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 280,
+      "wrong": 141,
+      "wait": 83,
+      "accuracy": 0.665083135391924,
+      "accuracy_ci95": [
+       0.6186859589188854,
+       0.7084948068065048
+      ],
+      "coverage": 0.8353174603174603,
+      "brier": 0.21808205916621273,
+      "log_loss": 0.6298012979798534
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 280,
+       "wrong": 141,
+       "wait": 83,
+       "accuracy": 0.665083135391924,
+       "accuracy_ci95": [
+        0.6186859589188854,
+        0.7084948068065048
+       ],
+       "coverage": 0.8353174603174603,
+       "brier": 0.21808205916621273,
+       "log_loss": 0.6298012979798534,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.6,
+       "eligible": 504,
+       "right": 243,
+       "wrong": 103,
+       "wait": 158,
+       "accuracy": 0.7023121387283237,
+       "accuracy_ci95": [
+        0.652124686671907,
+        0.7480564238649758
+       ],
+       "coverage": 0.6865079365079365,
+       "brier": 0.21808205916621273,
+       "log_loss": 0.6298012979798534,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.8": {
+       "threshold": 0.73,
+       "eligible": 504,
+       "right": 129,
+       "wrong": 40,
+       "wait": 335,
+       "accuracy": 0.7633136094674556,
+       "accuracy_ci95": [
+        0.6938234738552493,
+        0.8210988596570532
+       ],
+       "coverage": 0.3353174603174603,
+       "brier": 0.21808205916621273,
+       "log_loss": 0.6298012979798534,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.9": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      }
+     },
+     "test_brier_minus_kalshi": {
+      "mean": 0.005735204999546068,
+      "ci95": [
+       0.0003686060992389509,
+       0.011101803899853185
+      ]
+     }
+    },
+    "kalshi": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 295,
+      "wrong": 129,
+      "wait": 80,
+      "accuracy": 0.6957547169811321,
+      "accuracy_ci95": [
+       0.6503648168978515,
+       0.7376292444556962
+      ],
+      "coverage": 0.8412698412698413,
+      "brier": 0.21234685416666665,
+      "log_loss": 0.6135423731412661
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 295,
+       "wrong": 129,
+       "wait": 80,
+       "accuracy": 0.6957547169811321,
+       "accuracy_ci95": [
+        0.6503648168978515,
+        0.7376292444556962
+       ],
+       "coverage": 0.8412698412698413,
+       "brier": 0.21234685416666665,
+       "log_loss": 0.6135423731412661,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.57,
+       "eligible": 504,
+       "right": 275,
+       "wrong": 115,
+       "wait": 114,
+       "accuracy": 0.7051282051282052,
+       "accuracy_ci95": [
+        0.6580483607474066,
+        0.7482063365725313
+       ],
+       "coverage": 0.7738095238095238,
+       "brier": 0.21234685416666665,
+       "log_loss": 0.6135423731412661,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.8": {
+       "threshold": 0.71,
+       "eligible": 504,
+       "right": 150,
+       "wrong": 45,
+       "wait": 309,
+       "accuracy": 0.7692307692307693,
+       "accuracy_ci95": [
+        0.7052361972756928,
+        0.8228223176427149
+       ],
+       "coverage": 0.3869047619047619,
+       "brier": 0.21234685416666665,
+       "log_loss": 0.6135423731412661,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.9": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      }
+     }
+    }
+   }
+  },
+  "5": {
+   "matched_dev": 746,
+   "matched_test": 504,
+   "models": {
+    "engine": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 274,
+      "wrong": 101,
+      "wait": 129,
+      "accuracy": 0.7306666666666667,
+      "accuracy_ci95": [
+       0.6835947776457922,
+       0.7730604576821127
+      ],
+      "coverage": 0.7440476190476191,
+      "brier": 0.20971187507635164,
+      "log_loss": 0.6074895033462681
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 274,
+       "wrong": 101,
+       "wait": 129,
+       "accuracy": 0.7306666666666667,
+       "accuracy_ci95": [
+        0.6835947776457922,
+        0.7730604576821127
+       ],
+       "coverage": 0.7440476190476191,
+       "brier": 0.20971187507635164,
+       "log_loss": 0.6074895033462681,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 274,
+       "wrong": 101,
+       "wait": 129,
+       "accuracy": 0.7306666666666667,
+       "accuracy_ci95": [
+        0.6835947776457922,
+        0.7730604576821127
+       ],
+       "coverage": 0.7440476190476191,
+       "brier": 0.20971187507635164,
+       "log_loss": 0.6074895033462681,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.8": {
+       "threshold": 0.63,
+       "eligible": 504,
+       "right": 162,
+       "wrong": 47,
+       "wait": 295,
+       "accuracy": 0.7751196172248804,
+       "accuracy_ci95": [
+        0.7138442534734055,
+        0.8264636562585268
+       ],
+       "coverage": 0.4146825396825397,
+       "brier": 0.20971187507635164,
+       "log_loss": 0.6074895033462681,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.9": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      }
+     },
+     "test_brier_minus_kalshi": {
+      "mean": 0.006016500076351639,
+      "ci95": [
+       -0.0006099092037320413,
+       0.01264290935643532
+      ]
+     }
+    },
+    "dv": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 307,
+      "wrong": 136,
+      "wait": 61,
+      "accuracy": 0.6930022573363431,
+      "accuracy_ci95": [
+       0.6485432644777454,
+       0.7341426806088358
+      ],
+      "coverage": 0.878968253968254,
+      "brier": 0.20872694229698147,
+      "log_loss": 0.606206667047819
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 307,
+       "wrong": 136,
+       "wait": 61,
+       "accuracy": 0.6930022573363431,
+       "accuracy_ci95": [
+        0.6485432644777454,
+        0.7341426806088358
+       ],
+       "coverage": 0.878968253968254,
+       "brier": 0.20872694229698147,
+       "log_loss": 0.606206667047819,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 307,
+       "wrong": 136,
+       "wait": 61,
+       "accuracy": 0.6930022573363431,
+       "accuracy_ci95": [
+        0.6485432644777454,
+        0.7341426806088358
+       ],
+       "coverage": 0.878968253968254,
+       "brier": 0.20872694229698147,
+       "log_loss": 0.606206667047819,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.8": {
+       "threshold": 0.7,
+       "eligible": 504,
+       "right": 177,
+       "wrong": 51,
+       "wait": 276,
+       "accuracy": 0.7763157894736842,
+       "accuracy_ci95": [
+        0.7179011601053739,
+        0.8255733500774406
+       ],
+       "coverage": 0.4523809523809524,
+       "brier": 0.20872694229698147,
+       "log_loss": 0.606206667047819,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.9": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      }
+     },
+     "test_brier_minus_kalshi": {
+      "mean": 0.005031567296981448,
+      "ci95": [
+       -0.0007084237466201734,
+       0.01077155834058307
+      ]
+     }
+    },
+    "kalshi": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 308,
+      "wrong": 121,
+      "wait": 75,
+      "accuracy": 0.717948717948718,
+      "accuracy_ci95": [
+       0.6735764513197113,
+       0.7584522631106947
+      ],
+      "coverage": 0.8511904761904762,
+      "brier": 0.203695375,
+      "log_loss": 0.5930845472563736
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 308,
+       "wrong": 121,
+       "wait": 75,
+       "accuracy": 0.717948717948718,
+       "accuracy_ci95": [
+        0.6735764513197113,
+        0.7584522631106947
+       ],
+       "coverage": 0.8511904761904762,
+       "brier": 0.203695375,
+       "log_loss": 0.5930845472563736,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 308,
+       "wrong": 121,
+       "wait": 75,
+       "accuracy": 0.717948717948718,
+       "accuracy_ci95": [
+        0.6735764513197113,
+        0.7584522631106947
+       ],
+       "coverage": 0.8511904761904762,
+       "brier": 0.203695375,
+       "log_loss": 0.5930845472563736,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.8": {
+       "threshold": 0.69,
+       "eligible": 504,
+       "right": 189,
+       "wrong": 53,
+       "wait": 262,
+       "accuracy": 0.78099173553719,
+       "accuracy_ci95": [
+        0.7247157761217901,
+        0.8284859602808367
+       ],
+       "coverage": 0.4801587301587302,
+       "brier": 0.203695375,
+       "log_loss": 0.5930845472563736,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.9": {
+       "status": "NOT_REACHED_ON_DEVELOPMENT_AT_MIN_COVERAGE"
+      }
+     }
+    }
+   }
+  },
+  "6": {
+   "matched_dev": 745,
+   "matched_test": 504,
+   "models": {
+    "engine": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 308,
+      "wrong": 90,
+      "wait": 106,
+      "accuracy": 0.7738693467336684,
+      "accuracy_ci95": [
+       0.7302656722705874,
+       0.812236647051255
+      ],
+      "coverage": 0.7896825396825397,
+      "brier": 0.19401025810276468,
+      "log_loss": 0.5719575713380813
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 308,
+       "wrong": 90,
+       "wait": 106,
+       "accuracy": 0.7738693467336684,
+       "accuracy_ci95": [
+        0.7302656722705874,
+        0.812236647051255
+       ],
+       "coverage": 0.7896825396825397,
+       "brier": 0.19401025810276468,
+       "log_loss": 0.5719575713380813,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 308,
+       "wrong": 90,
+       "wait": 106,
+       "accuracy": 0.7738693467336684,
+       "accuracy_ci95": [
+        0.7302656722705874,
+        0.812236647051255
+       ],
+       "coverage": 0.7896825396825397,
+       "brier": 0.19401025810276468,
+       "log_loss": 0.5719575713380813,
+       "status": "SUPPORTED"
+      },
+      "0.8": {
+       "threshold": 0.58,
+       "eligible": 504,
+       "right": 275,
+       "wrong": 70,
+       "wait": 159,
+       "accuracy": 0.7971014492753623,
+       "accuracy_ci95": [
+        0.751500495871448,
+        0.8361587741238736
+       ],
+       "coverage": 0.6845238095238095,
+       "brier": 0.19401025810276468,
+       "log_loss": 0.5719575713380813,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.9": {
+       "threshold": 0.74,
+       "eligible": 504,
+       "right": 74,
+       "wrong": 9,
+       "wait": 421,
+       "accuracy": 0.891566265060241,
+       "accuracy_ci95": [
+        0.8065934609334693,
+        0.9418957423976531
+       ],
+       "coverage": 0.16468253968253968,
+       "brier": 0.19401025810276468,
+       "log_loss": 0.5719575713380813,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      }
+     },
+     "test_brier_minus_kalshi": {
+      "mean": 0.00840766484879643,
+      "ci95": [
+       0.0016822332343793076,
+       0.015133096463213551
+      ]
+     }
+    },
+    "dv": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 324,
+      "wrong": 117,
+      "wait": 63,
+      "accuracy": 0.7346938775510204,
+      "accuracy_ci95": [
+       0.6915890692636306,
+       0.7737451081154636
+      ],
+      "coverage": 0.875,
+      "brier": 0.18839676848414147,
+      "log_loss": 0.5539732572107136
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 324,
+       "wrong": 117,
+       "wait": 63,
+       "accuracy": 0.7346938775510204,
+       "accuracy_ci95": [
+        0.6915890692636306,
+        0.7737451081154636
+       ],
+       "coverage": 0.875,
+       "brier": 0.18839676848414147,
+       "log_loss": 0.5539732572107136,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 324,
+       "wrong": 117,
+       "wait": 63,
+       "accuracy": 0.7346938775510204,
+       "accuracy_ci95": [
+        0.6915890692636306,
+        0.7737451081154636
+       ],
+       "coverage": 0.875,
+       "brier": 0.18839676848414147,
+       "log_loss": 0.5539732572107136,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.8": {
+       "threshold": 0.67,
+       "eligible": 504,
+       "right": 237,
+       "wrong": 60,
+       "wait": 207,
+       "accuracy": 0.797979797979798,
+       "accuracy_ci95": [
+        0.7486442440113211,
+        0.8397052395707368
+       ],
+       "coverage": 0.5892857142857143,
+       "brier": 0.18839676848414147,
+       "log_loss": 0.5539732572107136,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.9": {
+       "threshold": 0.78,
+       "eligible": 504,
+       "right": 163,
+       "wrong": 23,
+       "wait": 318,
+       "accuracy": 0.8763440860215054,
+       "accuracy_ci95": [
+        0.8212852811536403,
+        0.9161716302925339
+       ],
+       "coverage": 0.36904761904761907,
+       "brier": 0.18839676848414147,
+       "log_loss": 0.5539732572107136,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      }
+     },
+     "test_brier_minus_kalshi": {
+      "mean": 0.0027941752301732094,
+      "ci95": [
+       -0.002841367382010192,
+       0.008429717842356611
+      ]
+     }
+    },
+    "kalshi": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 332,
+      "wrong": 112,
+      "wait": 60,
+      "accuracy": 0.7477477477477478,
+      "accuracy_ci95": [
+       0.7053421170431478,
+       0.7859030017667172
+      ],
+      "coverage": 0.8809523809523809,
+      "brier": 0.18560259325396825,
+      "log_loss": 0.5483791091498361
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 332,
+       "wrong": 112,
+       "wait": 60,
+       "accuracy": 0.7477477477477478,
+       "accuracy_ci95": [
+        0.7053421170431478,
+        0.7859030017667172
+       ],
+       "coverage": 0.8809523809523809,
+       "brier": 0.18560259325396825,
+       "log_loss": 0.5483791091498361,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 332,
+       "wrong": 112,
+       "wait": 60,
+       "accuracy": 0.7477477477477478,
+       "accuracy_ci95": [
+        0.7053421170431478,
+        0.7859030017667172
+       ],
+       "coverage": 0.8809523809523809,
+       "brier": 0.18560259325396825,
+       "log_loss": 0.5483791091498361,
+       "status": "SUPPORTED"
+      },
+      "0.8": {
+       "threshold": 0.65,
+       "eligible": 504,
+       "right": 270,
+       "wrong": 67,
+       "wait": 167,
+       "accuracy": 0.8011869436201781,
+       "accuracy_ci95": [
+        0.7552854772468247,
+        0.8402990992837396
+       ],
+       "coverage": 0.6686507936507936,
+       "brier": 0.18560259325396825,
+       "log_loss": 0.5483791091498361,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.9": {
+       "threshold": 0.81,
+       "eligible": 504,
+       "right": 124,
+       "wrong": 21,
+       "wait": 359,
+       "accuracy": 0.8551724137931035,
+       "accuracy_ci95": [
+        0.7887283117130185,
+        0.9032825239673289
+       ],
+       "coverage": 0.2876984126984127,
+       "brier": 0.18560259325396825,
+       "log_loss": 0.5483791091498361,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      }
+     }
+    }
+   }
+  },
+  "7": {
+   "matched_dev": 745,
+   "matched_test": 504,
+   "models": {
+    "engine": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 321,
+      "wrong": 83,
+      "wait": 100,
+      "accuracy": 0.7945544554455446,
+      "accuracy_ci95": [
+       0.7524697746682313,
+       0.8310901172113613
+      ],
+      "coverage": 0.8015873015873016,
+      "brier": 0.18451017520273344,
+      "log_loss": 0.5507585514942708
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 321,
+       "wrong": 83,
+       "wait": 100,
+       "accuracy": 0.7945544554455446,
+       "accuracy_ci95": [
+        0.7524697746682313,
+        0.8310901172113613
+       ],
+       "coverage": 0.8015873015873016,
+       "brier": 0.18451017520273344,
+       "log_loss": 0.5507585514942708,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 321,
+       "wrong": 83,
+       "wait": 100,
+       "accuracy": 0.7945544554455446,
+       "accuracy_ci95": [
+        0.7524697746682313,
+        0.8310901172113613
+       ],
+       "coverage": 0.8015873015873016,
+       "brier": 0.18451017520273344,
+       "log_loss": 0.5507585514942708,
+       "status": "SUPPORTED"
+      },
+      "0.8": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 321,
+       "wrong": 83,
+       "wait": 100,
+       "accuracy": 0.7945544554455446,
+       "accuracy_ci95": [
+        0.7524697746682313,
+        0.8310901172113613
+       ],
+       "coverage": 0.8015873015873016,
+       "brier": 0.18451017520273344,
+       "log_loss": 0.5507585514942708,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.9": {
+       "threshold": 0.72,
+       "eligible": 504,
+       "right": 110,
+       "wrong": 15,
+       "wait": 379,
+       "accuracy": 0.88,
+       "accuracy_ci95": [
+        0.8114247249397563,
+        0.9259147678948562
+       ],
+       "coverage": 0.24801587301587302,
+       "brier": 0.18451017520273344,
+       "log_loss": 0.5507585514942708,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      }
+     },
+     "test_brier_minus_kalshi": {
+      "mean": 0.01299395546066996,
+      "ci95": [
+       0.006546928524054052,
+       0.019440982397285866
+      ]
+     }
+    },
+    "dv": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 352,
+      "wrong": 104,
+      "wait": 48,
+      "accuracy": 0.7719298245614035,
+      "accuracy_ci95": [
+       0.7312399883024907,
+       0.8080761588229541
+      ],
+      "coverage": 0.9047619047619048,
+      "brier": 0.17478581874138294,
+      "log_loss": 0.5262067002472249
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 352,
+       "wrong": 104,
+       "wait": 48,
+       "accuracy": 0.7719298245614035,
+       "accuracy_ci95": [
+        0.7312399883024907,
+        0.8080761588229541
+       ],
+       "coverage": 0.9047619047619048,
+       "brier": 0.17478581874138294,
+       "log_loss": 0.5262067002472249,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 352,
+       "wrong": 104,
+       "wait": 48,
+       "accuracy": 0.7719298245614035,
+       "accuracy_ci95": [
+        0.7312399883024907,
+        0.8080761588229541
+       ],
+       "coverage": 0.9047619047619048,
+       "brier": 0.17478581874138294,
+       "log_loss": 0.5262067002472249,
+       "status": "SUPPORTED"
+      },
+      "0.8": {
+       "threshold": 0.59,
+       "eligible": 504,
+       "right": 317,
+       "wrong": 86,
+       "wait": 101,
+       "accuracy": 0.7866004962779156,
+       "accuracy_ci95": [
+        0.7439901069122378,
+        0.8237984378186846
+       ],
+       "coverage": 0.7996031746031746,
+       "brier": 0.17478581874138294,
+       "log_loss": 0.5262067002472249,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.9": {
+       "threshold": 0.79,
+       "eligible": 504,
+       "right": 172,
+       "wrong": 23,
+       "wait": 309,
+       "accuracy": 0.882051282051282,
+       "accuracy_ci95": [
+        0.8292337268851314,
+        0.9201064514276561
+       ],
+       "coverage": 0.3869047619047619,
+       "brier": 0.17478581874138294,
+       "log_loss": 0.5262067002472249,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      }
+     },
+     "test_brier_minus_kalshi": {
+      "mean": 0.0032695989993194504,
+      "ci95": [
+       -0.0024203210245657995,
+       0.008959519023204701
+      ]
+     }
+    },
+    "kalshi": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 344,
+      "wrong": 104,
+      "wait": 56,
+      "accuracy": 0.7678571428571429,
+      "accuracy_ci95": [
+       0.7265835610452342,
+       0.8045760311658416
+      ],
+      "coverage": 0.8888888888888888,
+      "brier": 0.1715162197420635,
+      "log_loss": 0.5144344397359492
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 344,
+       "wrong": 104,
+       "wait": 56,
+       "accuracy": 0.7678571428571429,
+       "accuracy_ci95": [
+        0.7265835610452342,
+        0.8045760311658416
+       ],
+       "coverage": 0.8888888888888888,
+       "brier": 0.1715162197420635,
+       "log_loss": 0.5144344397359492,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 344,
+       "wrong": 104,
+       "wait": 56,
+       "accuracy": 0.7678571428571429,
+       "accuracy_ci95": [
+        0.7265835610452342,
+        0.8045760311658416
+       ],
+       "coverage": 0.8888888888888888,
+       "brier": 0.1715162197420635,
+       "log_loss": 0.5144344397359492,
+       "status": "SUPPORTED"
+      },
+      "0.8": {
+       "threshold": 0.57,
+       "eligible": 504,
+       "right": 329,
+       "wrong": 90,
+       "wait": 85,
+       "accuracy": 0.7852028639618138,
+       "accuracy_ci95": [
+        0.7433814264949763,
+        0.8218420519896381
+       ],
+       "coverage": 0.8313492063492064,
+       "brier": 0.1715162197420635,
+       "log_loss": 0.5144344397359492,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.9": {
+       "threshold": 0.81,
+       "eligible": 504,
+       "right": 156,
+       "wrong": 17,
+       "wait": 331,
+       "accuracy": 0.9017341040462428,
+       "accuracy_ci95": [
+        0.848273812573772,
+        0.9377403379428485
+       ],
+       "coverage": 0.34325396825396826,
+       "brier": 0.1715162197420635,
+       "log_loss": 0.5144344397359492,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      }
+     }
+    }
+   }
+  },
+  "8": {
+   "matched_dev": 745,
+   "matched_test": 504,
+   "models": {
+    "engine": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 337,
+      "wrong": 73,
+      "wait": 94,
+      "accuracy": 0.8219512195121951,
+      "accuracy_ci95": [
+       0.7819836724037574,
+       0.8559415627586815
+      ],
+      "coverage": 0.8134920634920635,
+      "brier": 0.17219667650199635,
+      "log_loss": 0.5219924146134723
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 337,
+       "wrong": 73,
+       "wait": 94,
+       "accuracy": 0.8219512195121951,
+       "accuracy_ci95": [
+        0.7819836724037574,
+        0.8559415627586815
+       ],
+       "coverage": 0.8134920634920635,
+       "brier": 0.17219667650199635,
+       "log_loss": 0.5219924146134723,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 337,
+       "wrong": 73,
+       "wait": 94,
+       "accuracy": 0.8219512195121951,
+       "accuracy_ci95": [
+        0.7819836724037574,
+        0.8559415627586815
+       ],
+       "coverage": 0.8134920634920635,
+       "brier": 0.17219667650199635,
+       "log_loss": 0.5219924146134723,
+       "status": "SUPPORTED"
+      },
+      "0.8": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 337,
+       "wrong": 73,
+       "wait": 94,
+       "accuracy": 0.8219512195121951,
+       "accuracy_ci95": [
+        0.7819836724037574,
+        0.8559415627586815
+       ],
+       "coverage": 0.8134920634920635,
+       "brier": 0.17219667650199635,
+       "log_loss": 0.5219924146134723,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.9": {
+       "threshold": 0.72,
+       "eligible": 504,
+       "right": 142,
+       "wrong": 12,
+       "wait": 350,
+       "accuracy": 0.922077922077922,
+       "accuracy_ci95": [
+        0.8687443442168858,
+        0.9548661615053065
+       ],
+       "coverage": 0.3055555555555556,
+       "brier": 0.17219667650199635,
+       "log_loss": 0.5219924146134723,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      }
+     },
+     "test_brier_minus_kalshi": {
+      "mean": 0.014069358049615384,
+      "ci95": [
+       0.007784813657974577,
+       0.02035390244125619
+      ]
+     }
+    },
+    "dv": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 353,
+      "wrong": 105,
+      "wait": 46,
+      "accuracy": 0.7707423580786026,
+      "accuracy_ci95": [
+       0.7300865331132604,
+       0.8068941113328008
+      ],
+      "coverage": 0.9087301587301587,
+      "brier": 0.16166208715175373,
+      "log_loss": 0.4912253790719281
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 353,
+       "wrong": 105,
+       "wait": 46,
+       "accuracy": 0.7707423580786026,
+       "accuracy_ci95": [
+        0.7300865331132604,
+        0.8068941113328008
+       ],
+       "coverage": 0.9087301587301587,
+       "brier": 0.16166208715175373,
+       "log_loss": 0.4912253790719281,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 353,
+       "wrong": 105,
+       "wait": 46,
+       "accuracy": 0.7707423580786026,
+       "accuracy_ci95": [
+        0.7300865331132604,
+        0.8068941113328008
+       ],
+       "coverage": 0.9087301587301587,
+       "brier": 0.16166208715175373,
+       "log_loss": 0.4912253790719281,
+       "status": "SUPPORTED"
+      },
+      "0.8": {
+       "threshold": 0.57,
+       "eligible": 504,
+       "right": 344,
+       "wrong": 97,
+       "wait": 63,
+       "accuracy": 0.780045351473923,
+       "accuracy_ci95": [
+        0.7390581814300011,
+        0.8161956437518164
+       ],
+       "coverage": 0.875,
+       "brier": 0.16166208715175373,
+       "log_loss": 0.4912253790719281,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.9": {
+       "threshold": 0.8,
+       "eligible": 504,
+       "right": 190,
+       "wrong": 22,
+       "wait": 292,
+       "accuracy": 0.8962264150943396,
+       "accuracy_ci95": [
+        0.8478820202398043,
+        0.9304665464869064
+       ],
+       "coverage": 0.42063492063492064,
+       "brier": 0.16166208715175373,
+       "log_loss": 0.4912253790719281,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      }
+     },
+     "test_brier_minus_kalshi": {
+      "mean": 0.003534768699372777,
+      "ci95": [
+       -0.0024161118455934484,
+       0.009485649244339003
+      ]
+     }
+    },
+    "kalshi": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 351,
+      "wrong": 101,
+      "wait": 52,
+      "accuracy": 0.7765486725663717,
+      "accuracy_ci95": [
+       0.7359064887765296,
+       0.8125296346488007
+      ],
+      "coverage": 0.8968253968253969,
+      "brier": 0.15812731845238095,
+      "log_loss": 0.48061868181922224
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 351,
+       "wrong": 101,
+       "wait": 52,
+       "accuracy": 0.7765486725663717,
+       "accuracy_ci95": [
+        0.7359064887765296,
+        0.8125296346488007
+       ],
+       "coverage": 0.8968253968253969,
+       "brier": 0.15812731845238095,
+       "log_loss": 0.48061868181922224,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 351,
+       "wrong": 101,
+       "wait": 52,
+       "accuracy": 0.7765486725663717,
+       "accuracy_ci95": [
+        0.7359064887765296,
+        0.8125296346488007
+       ],
+       "coverage": 0.8968253968253969,
+       "brier": 0.15812731845238095,
+       "log_loss": 0.48061868181922224,
+       "status": "SUPPORTED"
+      },
+      "0.8": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 351,
+       "wrong": 101,
+       "wait": 52,
+       "accuracy": 0.7765486725663717,
+       "accuracy_ci95": [
+        0.7359064887765296,
+        0.8125296346488007
+       ],
+       "coverage": 0.8968253968253969,
+       "brier": 0.15812731845238095,
+       "log_loss": 0.48061868181922224,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.9": {
+       "threshold": 0.76,
+       "eligible": 504,
+       "right": 231,
+       "wrong": 24,
+       "wait": 249,
+       "accuracy": 0.9058823529411765,
+       "accuracy_ci95": [
+        0.8637798190466812,
+        0.9359370734466428
+       ],
+       "coverage": 0.5059523809523809,
+       "brier": 0.15812731845238095,
+       "log_loss": 0.48061868181922224,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      }
+     }
+    }
+   }
+  },
+  "9": {
+   "matched_dev": 744,
+   "matched_test": 504,
+   "models": {
+    "engine": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 365,
+      "wrong": 71,
+      "wait": 68,
+      "accuracy": 0.8371559633027523,
+      "accuracy_ci95": [
+       0.79957960972386,
+       0.8688428405400533
+      ],
+      "coverage": 0.8650793650793651,
+      "brier": 0.15896376788209826,
+      "log_loss": 0.49070038592676585
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 365,
+       "wrong": 71,
+       "wait": 68,
+       "accuracy": 0.8371559633027523,
+       "accuracy_ci95": [
+        0.79957960972386,
+        0.8688428405400533
+       ],
+       "coverage": 0.8650793650793651,
+       "brier": 0.15896376788209826,
+       "log_loss": 0.49070038592676585,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 365,
+       "wrong": 71,
+       "wait": 68,
+       "accuracy": 0.8371559633027523,
+       "accuracy_ci95": [
+        0.79957960972386,
+        0.8688428405400533
+       ],
+       "coverage": 0.8650793650793651,
+       "brier": 0.15896376788209826,
+       "log_loss": 0.49070038592676585,
+       "status": "SUPPORTED"
+      },
+      "0.8": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 365,
+       "wrong": 71,
+       "wait": 68,
+       "accuracy": 0.8371559633027523,
+       "accuracy_ci95": [
+        0.79957960972386,
+        0.8688428405400533
+       ],
+       "coverage": 0.8650793650793651,
+       "brier": 0.15896376788209826,
+       "log_loss": 0.49070038592676585,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.9": {
+       "threshold": 0.68,
+       "eligible": 504,
+       "right": 214,
+       "wrong": 24,
+       "wait": 266,
+       "accuracy": 0.8991596638655462,
+       "accuracy_ci95": [
+        0.8543418311324636,
+        0.9312963717242823
+       ],
+       "coverage": 0.4722222222222222,
+       "brier": 0.15896376788209826,
+       "log_loss": 0.49070038592676585,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      }
+     },
+     "test_brier_minus_kalshi": {
+      "mean": 0.01609312651305066,
+      "ci95": [
+       0.009669030140293126,
+       0.022517222885808194
+      ]
+     }
+    },
+    "dv": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 371,
+      "wrong": 87,
+      "wait": 46,
+      "accuracy": 0.8100436681222707,
+      "accuracy_ci95": [
+       0.7715959845529792,
+       0.8433334631191229
+      ],
+      "coverage": 0.9087301587301587,
+      "brier": 0.1496736775339032,
+      "log_loss": 0.4588948547212783
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 371,
+       "wrong": 87,
+       "wait": 46,
+       "accuracy": 0.8100436681222707,
+       "accuracy_ci95": [
+        0.7715959845529792,
+        0.8433334631191229
+       ],
+       "coverage": 0.9087301587301587,
+       "brier": 0.1496736775339032,
+       "log_loss": 0.4588948547212783,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 371,
+       "wrong": 87,
+       "wait": 46,
+       "accuracy": 0.8100436681222707,
+       "accuracy_ci95": [
+        0.7715959845529792,
+        0.8433334631191229
+       ],
+       "coverage": 0.9087301587301587,
+       "brier": 0.1496736775339032,
+       "log_loss": 0.4588948547212783,
+       "status": "SUPPORTED"
+      },
+      "0.8": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 371,
+       "wrong": 87,
+       "wait": 46,
+       "accuracy": 0.8100436681222707,
+       "accuracy_ci95": [
+        0.7715959845529792,
+        0.8433334631191229
+       ],
+       "coverage": 0.9087301587301587,
+       "brier": 0.1496736775339032,
+       "log_loss": 0.4588948547212783,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.9": {
+       "threshold": 0.76,
+       "eligible": 504,
+       "right": 248,
+       "wrong": 28,
+       "wait": 228,
+       "accuracy": 0.8985507246376812,
+       "accuracy_ci95": [
+        0.8572839760274691,
+        0.9288750510792942
+       ],
+       "coverage": 0.5476190476190477,
+       "brier": 0.1496736775339032,
+       "log_loss": 0.4588948547212783,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      }
+     },
+     "test_brier_minus_kalshi": {
+      "mean": 0.006803036164855604,
+      "ci95": [
+       0.000660178884354979,
+       0.01294589344535623
+      ]
+     }
+    },
+    "kalshi": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 380,
+      "wrong": 84,
+      "wait": 40,
+      "accuracy": 0.8189655172413793,
+      "accuracy_ci95": [
+       0.7813566849898695,
+       0.851336089658644
+      ],
+      "coverage": 0.9206349206349206,
+      "brier": 0.14287064136904762,
+      "log_loss": 0.4426142473743598
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 380,
+       "wrong": 84,
+       "wait": 40,
+       "accuracy": 0.8189655172413793,
+       "accuracy_ci95": [
+        0.7813566849898695,
+        0.851336089658644
+       ],
+       "coverage": 0.9206349206349206,
+       "brier": 0.14287064136904762,
+       "log_loss": 0.4426142473743598,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 380,
+       "wrong": 84,
+       "wait": 40,
+       "accuracy": 0.8189655172413793,
+       "accuracy_ci95": [
+        0.7813566849898695,
+        0.851336089658644
+       ],
+       "coverage": 0.9206349206349206,
+       "brier": 0.14287064136904762,
+       "log_loss": 0.4426142473743598,
+       "status": "SUPPORTED"
+      },
+      "0.8": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 380,
+       "wrong": 84,
+       "wait": 40,
+       "accuracy": 0.8189655172413793,
+       "accuracy_ci95": [
+        0.7813566849898695,
+        0.851336089658644
+       ],
+       "coverage": 0.9206349206349206,
+       "brier": 0.14287064136904762,
+       "log_loss": 0.4426142473743598,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.9": {
+       "threshold": 0.75,
+       "eligible": 504,
+       "right": 261,
+       "wrong": 32,
+       "wait": 211,
+       "accuracy": 0.8907849829351536,
+       "accuracy_ci95": [
+        0.849885926881805,
+        0.9215692869426727
+       ],
+       "coverage": 0.5813492063492064,
+       "brier": 0.14287064136904762,
+       "log_loss": 0.4426142473743598,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      }
+     }
+    }
+   }
+  },
+  "10": {
+   "matched_dev": 746,
+   "matched_test": 504,
+   "models": {
+    "engine": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 377,
+      "wrong": 66,
+      "wait": 61,
+      "accuracy": 0.8510158013544018,
+      "accuracy_ci95": [
+       0.8148448826711822,
+       0.8811511928956407
+      ],
+      "coverage": 0.878968253968254,
+      "brier": 0.14375517892900286,
+      "log_loss": 0.4504156492634271
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 377,
+       "wrong": 66,
+       "wait": 61,
+       "accuracy": 0.8510158013544018,
+       "accuracy_ci95": [
+        0.8148448826711822,
+        0.8811511928956407
+       ],
+       "coverage": 0.878968253968254,
+       "brier": 0.14375517892900286,
+       "log_loss": 0.4504156492634271,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 377,
+       "wrong": 66,
+       "wait": 61,
+       "accuracy": 0.8510158013544018,
+       "accuracy_ci95": [
+        0.8148448826711822,
+        0.8811511928956407
+       ],
+       "coverage": 0.878968253968254,
+       "brier": 0.14375517892900286,
+       "log_loss": 0.4504156492634271,
+       "status": "SUPPORTED"
+      },
+      "0.8": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 377,
+       "wrong": 66,
+       "wait": 61,
+       "accuracy": 0.8510158013544018,
+       "accuracy_ci95": [
+        0.8148448826711822,
+        0.8811511928956407
+       ],
+       "coverage": 0.878968253968254,
+       "brier": 0.14375517892900286,
+       "log_loss": 0.4504156492634271,
+       "status": "SUPPORTED"
+      },
+      "0.9": {
+       "threshold": 0.67,
+       "eligible": 504,
+       "right": 263,
+       "wrong": 23,
+       "wait": 218,
+       "accuracy": 0.9195804195804196,
+       "accuracy_ci95": [
+        0.8822214426524181,
+        0.9458170445764683
+       ],
+       "coverage": 0.5674603174603174,
+       "brier": 0.14375517892900286,
+       "log_loss": 0.4504156492634271,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      }
+     },
+     "test_brier_minus_kalshi": {
+      "mean": 0.014749977044082218,
+      "ci95": [
+       0.008147132587375296,
+       0.02135282150078914
+      ]
+     }
+    },
+    "dv": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 390,
+      "wrong": 78,
+      "wait": 36,
+      "accuracy": 0.8333333333333334,
+      "accuracy_ci95": [
+       0.796882814864672,
+       0.8643560415651128
+      ],
+      "coverage": 0.9285714285714286,
+      "brier": 0.1358886568345046,
+      "log_loss": 0.4188026207273907
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 390,
+       "wrong": 78,
+       "wait": 36,
+       "accuracy": 0.8333333333333334,
+       "accuracy_ci95": [
+        0.796882814864672,
+        0.8643560415651128
+       ],
+       "coverage": 0.9285714285714286,
+       "brier": 0.1358886568345046,
+       "log_loss": 0.4188026207273907,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 390,
+       "wrong": 78,
+       "wait": 36,
+       "accuracy": 0.8333333333333334,
+       "accuracy_ci95": [
+        0.796882814864672,
+        0.8643560415651128
+       ],
+       "coverage": 0.9285714285714286,
+       "brier": 0.1358886568345046,
+       "log_loss": 0.4188026207273907,
+       "status": "SUPPORTED"
+      },
+      "0.8": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 390,
+       "wrong": 78,
+       "wait": 36,
+       "accuracy": 0.8333333333333334,
+       "accuracy_ci95": [
+        0.796882814864672,
+        0.8643560415651128
+       ],
+       "coverage": 0.9285714285714286,
+       "brier": 0.1358886568345046,
+       "log_loss": 0.4188026207273907,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.9": {
+       "threshold": 0.76,
+       "eligible": 504,
+       "right": 270,
+       "wrong": 29,
+       "wait": 205,
+       "accuracy": 0.903010033444816,
+       "accuracy_ci95": [
+        0.86417627090066,
+        0.9316192869090993
+       ],
+       "coverage": 0.5932539682539683,
+       "brier": 0.1358886568345046,
+       "log_loss": 0.4188026207273907,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      }
+     },
+     "test_brier_minus_kalshi": {
+      "mean": 0.006883454949583955,
+      "ci95": [
+       0.000231977526362258,
+       0.01353493237280565
+      ]
+     }
+    },
+    "kalshi": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 399,
+      "wrong": 74,
+      "wait": 31,
+      "accuracy": 0.8435517970401691,
+      "accuracy_ci95": [
+       0.8080598187539401,
+       0.8735082323556946
+      ],
+      "coverage": 0.9384920634920635,
+      "brier": 0.12900520188492062,
+      "log_loss": 0.40329475296718353
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 399,
+       "wrong": 74,
+       "wait": 31,
+       "accuracy": 0.8435517970401691,
+       "accuracy_ci95": [
+        0.8080598187539401,
+        0.8735082323556946
+       ],
+       "coverage": 0.9384920634920635,
+       "brier": 0.12900520188492062,
+       "log_loss": 0.40329475296718353,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 399,
+       "wrong": 74,
+       "wait": 31,
+       "accuracy": 0.8435517970401691,
+       "accuracy_ci95": [
+        0.8080598187539401,
+        0.8735082323556946
+       ],
+       "coverage": 0.9384920634920635,
+       "brier": 0.12900520188492062,
+       "log_loss": 0.40329475296718353,
+       "status": "SUPPORTED"
+      },
+      "0.8": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 399,
+       "wrong": 74,
+       "wait": 31,
+       "accuracy": 0.8435517970401691,
+       "accuracy_ci95": [
+        0.8080598187539401,
+        0.8735082323556946
+       ],
+       "coverage": 0.9384920634920635,
+       "brier": 0.12900520188492062,
+       "log_loss": 0.40329475296718353,
+       "status": "SUPPORTED"
+      },
+      "0.9": {
+       "threshold": 0.72,
+       "eligible": 504,
+       "right": 324,
+       "wrong": 39,
+       "wait": 141,
+       "accuracy": 0.8925619834710744,
+       "accuracy_ci95": [
+        0.8564960322396593,
+        0.9204060421161391
+       ],
+       "coverage": 0.7202380952380952,
+       "brier": 0.12900520188492062,
+       "log_loss": 0.40329475296718353,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      }
+     }
+    }
+   }
+  },
+  "11": {
+   "matched_dev": 744,
+   "matched_test": 504,
+   "models": {
+    "engine": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 390,
+      "wrong": 67,
+      "wait": 47,
+      "accuracy": 0.8533916849015317,
+      "accuracy_ci95": [
+       0.8180168267786277,
+       0.8828747593976202
+      ],
+      "coverage": 0.9067460317460317,
+      "brier": 0.12996780444366288,
+      "log_loss": 0.4108818368865529
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 390,
+       "wrong": 67,
+       "wait": 47,
+       "accuracy": 0.8533916849015317,
+       "accuracy_ci95": [
+        0.8180168267786277,
+        0.8828747593976202
+       ],
+       "coverage": 0.9067460317460317,
+       "brier": 0.12996780444366288,
+       "log_loss": 0.4108818368865529,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 390,
+       "wrong": 67,
+       "wait": 47,
+       "accuracy": 0.8533916849015317,
+       "accuracy_ci95": [
+        0.8180168267786277,
+        0.8828747593976202
+       ],
+       "coverage": 0.9067460317460317,
+       "brier": 0.12996780444366288,
+       "log_loss": 0.4108818368865529,
+       "status": "SUPPORTED"
+      },
+      "0.8": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 390,
+       "wrong": 67,
+       "wait": 47,
+       "accuracy": 0.8533916849015317,
+       "accuracy_ci95": [
+        0.8180168267786277,
+        0.8828747593976202
+       ],
+       "coverage": 0.9067460317460317,
+       "brier": 0.12996780444366288,
+       "log_loss": 0.4108818368865529,
+       "status": "SUPPORTED"
+      },
+      "0.9": {
+       "threshold": 0.6,
+       "eligible": 504,
+       "right": 357,
+       "wrong": 47,
+       "wait": 100,
+       "accuracy": 0.8836633663366337,
+       "accuracy_ci95": [
+        0.848722344692017,
+        0.9113766741427464
+       ],
+       "coverage": 0.8015873015873016,
+       "brier": 0.12996780444366288,
+       "log_loss": 0.4108818368865529,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      }
+     },
+     "test_brier_minus_kalshi": {
+      "mean": 0.01314459710239304,
+      "ci95": [
+       0.00680302236987182,
+       0.01948617183491426
+      ]
+     }
+    },
+    "dv": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 396,
+      "wrong": 79,
+      "wait": 29,
+      "accuracy": 0.8336842105263158,
+      "accuracy_ci95": [
+       0.7975474553588057,
+       0.8644668725525538
+      ],
+      "coverage": 0.9424603174603174,
+      "brier": 0.12340019726180845,
+      "log_loss": 0.37750339599217425
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 396,
+       "wrong": 79,
+       "wait": 29,
+       "accuracy": 0.8336842105263158,
+       "accuracy_ci95": [
+        0.7975474553588057,
+        0.8644668725525538
+       ],
+       "coverage": 0.9424603174603174,
+       "brier": 0.12340019726180845,
+       "log_loss": 0.37750339599217425,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 396,
+       "wrong": 79,
+       "wait": 29,
+       "accuracy": 0.8336842105263158,
+       "accuracy_ci95": [
+        0.7975474553588057,
+        0.8644668725525538
+       ],
+       "coverage": 0.9424603174603174,
+       "brier": 0.12340019726180845,
+       "log_loss": 0.37750339599217425,
+       "status": "SUPPORTED"
+      },
+      "0.8": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 396,
+       "wrong": 79,
+       "wait": 29,
+       "accuracy": 0.8336842105263158,
+       "accuracy_ci95": [
+        0.7975474553588057,
+        0.8644668725525538
+       ],
+       "coverage": 0.9424603174603174,
+       "brier": 0.12340019726180845,
+       "log_loss": 0.37750339599217425,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.9": {
+       "threshold": 0.7,
+       "eligible": 504,
+       "right": 348,
+       "wrong": 42,
+       "wait": 114,
+       "accuracy": 0.8923076923076924,
+       "accuracy_ci95": [
+        0.8576270844266265,
+        0.9193350241977545
+       ],
+       "coverage": 0.7738095238095238,
+       "brier": 0.12340019726180845,
+       "log_loss": 0.37750339599217425,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      }
+     },
+     "test_brier_minus_kalshi": {
+      "mean": 0.0065769899205385994,
+      "ci95": [
+       0.0002795980581458586,
+       0.01287438178293134
+      ]
+     }
+    },
+    "kalshi": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 400,
+      "wrong": 80,
+      "wait": 24,
+      "accuracy": 0.8333333333333334,
+      "accuracy_ci95": [
+       0.79737378347535,
+       0.8639996908187164
+      ],
+      "coverage": 0.9523809523809523,
+      "brier": 0.11682320734126984,
+      "log_loss": 0.3602149986146811
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 400,
+       "wrong": 80,
+       "wait": 24,
+       "accuracy": 0.8333333333333334,
+       "accuracy_ci95": [
+        0.79737378347535,
+        0.8639996908187164
+       ],
+       "coverage": 0.9523809523809523,
+       "brier": 0.11682320734126984,
+       "log_loss": 0.3602149986146811,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 400,
+       "wrong": 80,
+       "wait": 24,
+       "accuracy": 0.8333333333333334,
+       "accuracy_ci95": [
+        0.79737378347535,
+        0.8639996908187164
+       ],
+       "coverage": 0.9523809523809523,
+       "brier": 0.11682320734126984,
+       "log_loss": 0.3602149986146811,
+       "status": "SUPPORTED"
+      },
+      "0.8": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 400,
+       "wrong": 80,
+       "wait": 24,
+       "accuracy": 0.8333333333333334,
+       "accuracy_ci95": [
+        0.79737378347535,
+        0.8639996908187164
+       ],
+       "coverage": 0.9523809523809523,
+       "brier": 0.11682320734126984,
+       "log_loss": 0.3602149986146811,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      },
+      "0.9": {
+       "threshold": 0.68,
+       "eligible": 504,
+       "right": 363,
+       "wrong": 46,
+       "wait": 95,
+       "accuracy": 0.8875305623471883,
+       "accuracy_ci95": [
+        0.8532348190781017,
+        0.914614157381635
+       ],
+       "coverage": 0.8115079365079365,
+       "brier": 0.11682320734126984,
+       "log_loss": 0.3602149986146811,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      }
+     }
+    }
+   }
+  },
+  "12": {
+   "matched_dev": 743,
+   "matched_test": 504,
+   "models": {
+    "engine": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 408,
+      "wrong": 55,
+      "wait": 41,
+      "accuracy": 0.8812095032397408,
+      "accuracy_ci95": [
+       0.8485558280342139,
+       0.9075892969932043
+      ],
+      "coverage": 0.9186507936507936,
+      "brier": 0.11244685717882824,
+      "log_loss": 0.361135062424458
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 408,
+       "wrong": 55,
+       "wait": 41,
+       "accuracy": 0.8812095032397408,
+       "accuracy_ci95": [
+        0.8485558280342139,
+        0.9075892969932043
+       ],
+       "coverage": 0.9186507936507936,
+       "brier": 0.11244685717882824,
+       "log_loss": 0.361135062424458,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 408,
+       "wrong": 55,
+       "wait": 41,
+       "accuracy": 0.8812095032397408,
+       "accuracy_ci95": [
+        0.8485558280342139,
+        0.9075892969932043
+       ],
+       "coverage": 0.9186507936507936,
+       "brier": 0.11244685717882824,
+       "log_loss": 0.361135062424458,
+       "status": "SUPPORTED"
+      },
+      "0.8": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 408,
+       "wrong": 55,
+       "wait": 41,
+       "accuracy": 0.8812095032397408,
+       "accuracy_ci95": [
+        0.8485558280342139,
+        0.9075892969932043
+       ],
+       "coverage": 0.9186507936507936,
+       "brier": 0.11244685717882824,
+       "log_loss": 0.361135062424458,
+       "status": "SUPPORTED"
+      },
+      "0.9": {
+       "threshold": 0.57,
+       "eligible": 504,
+       "right": 393,
+       "wrong": 50,
+       "wait": 61,
+       "accuracy": 0.8871331828442438,
+       "accuracy_ci95": [
+        0.8542769574180978,
+        0.9133328622584945
+       ],
+       "coverage": 0.878968253968254,
+       "brier": 0.11244685717882824,
+       "log_loss": 0.361135062424458,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      }
+     },
+     "test_brier_minus_kalshi": {
+      "mean": 0.010972620571685382,
+      "ci95": [
+       0.004567637277091628,
+       0.017377603866279137
+      ]
+     }
+    },
+    "dv": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 420,
+      "wrong": 63,
+      "wait": 21,
+      "accuracy": 0.8695652173913043,
+      "accuracy_ci95": [
+       0.836590786025687,
+       0.8967072723160815
+      ],
+      "coverage": 0.9583333333333334,
+      "brier": 0.10814791912930063,
+      "log_loss": 0.33869193288681454
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 420,
+       "wrong": 63,
+       "wait": 21,
+       "accuracy": 0.8695652173913043,
+       "accuracy_ci95": [
+        0.836590786025687,
+        0.8967072723160815
+       ],
+       "coverage": 0.9583333333333334,
+       "brier": 0.10814791912930063,
+       "log_loss": 0.33869193288681454,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 420,
+       "wrong": 63,
+       "wait": 21,
+       "accuracy": 0.8695652173913043,
+       "accuracy_ci95": [
+        0.836590786025687,
+        0.8967072723160815
+       ],
+       "coverage": 0.9583333333333334,
+       "brier": 0.10814791912930063,
+       "log_loss": 0.33869193288681454,
+       "status": "SUPPORTED"
+      },
+      "0.8": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 420,
+       "wrong": 63,
+       "wait": 21,
+       "accuracy": 0.8695652173913043,
+       "accuracy_ci95": [
+        0.836590786025687,
+        0.8967072723160815
+       ],
+       "coverage": 0.9583333333333334,
+       "brier": 0.10814791912930063,
+       "log_loss": 0.33869193288681454,
+       "status": "SUPPORTED"
+      },
+      "0.9": {
+       "threshold": 0.63,
+       "eligible": 504,
+       "right": 391,
+       "wrong": 54,
+       "wait": 59,
+       "accuracy": 0.8786516853932584,
+       "accuracy_ci95": [
+        0.8450286013211639,
+        0.905793069397415
+       ],
+       "coverage": 0.8829365079365079,
+       "brier": 0.10814791912930063,
+       "log_loss": 0.33869193288681454,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      }
+     },
+     "test_brier_minus_kalshi": {
+      "mean": 0.0066736825221577825,
+      "ci95": [
+       -0.00026657073803242667,
+       0.013613935782347993
+      ]
+     }
+    },
+    "kalshi": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 504,
+      "right": 414,
+      "wrong": 62,
+      "wait": 28,
+      "accuracy": 0.8697478991596639,
+      "accuracy_ci95": [
+       0.836526649294786,
+       0.8970487639249098
+      ],
+      "coverage": 0.9444444444444444,
+      "brier": 0.10147423660714286,
+      "log_loss": 0.3164016740958732
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 414,
+       "wrong": 62,
+       "wait": 28,
+       "accuracy": 0.8697478991596639,
+       "accuracy_ci95": [
+        0.836526649294786,
+        0.8970487639249098
+       ],
+       "coverage": 0.9444444444444444,
+       "brier": 0.10147423660714286,
+       "log_loss": 0.3164016740958732,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 414,
+       "wrong": 62,
+       "wait": 28,
+       "accuracy": 0.8697478991596639,
+       "accuracy_ci95": [
+        0.836526649294786,
+        0.8970487639249098
+       ],
+       "coverage": 0.9444444444444444,
+       "brier": 0.10147423660714286,
+       "log_loss": 0.3164016740958732,
+       "status": "SUPPORTED"
+      },
+      "0.8": {
+       "threshold": 0.55,
+       "eligible": 504,
+       "right": 414,
+       "wrong": 62,
+       "wait": 28,
+       "accuracy": 0.8697478991596639,
+       "accuracy_ci95": [
+        0.836526649294786,
+        0.8970487639249098
+       ],
+       "coverage": 0.9444444444444444,
+       "brier": 0.10147423660714286,
+       "log_loss": 0.3164016740958732,
+       "status": "SUPPORTED"
+      },
+      "0.9": {
+       "threshold": 0.6,
+       "eligible": 504,
+       "right": 403,
+       "wrong": 50,
+       "wait": 51,
+       "accuracy": 0.8896247240618101,
+       "accuracy_ci95": [
+        0.8574270803827041,
+        0.9152696267472945
+       ],
+       "coverage": 0.8988095238095238,
+       "brier": 0.10147423660714286,
+       "log_loss": 0.3164016740958732,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      }
+     }
+    }
+   }
+  },
+  "13": {
+   "matched_dev": 746,
+   "matched_test": 503,
+   "models": {
+    "engine": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 503,
+      "right": 428,
+      "wrong": 39,
+      "wait": 36,
+      "accuracy": 0.9164882226980728,
+      "accuracy_ci95": [
+       0.8878706990519415,
+       0.9383094855366761
+      ],
+      "coverage": 0.9284294234592445,
+      "brier": 0.08609974346723165,
+      "log_loss": 0.2853076015713861
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 503,
+       "right": 428,
+       "wrong": 39,
+       "wait": 36,
+       "accuracy": 0.9164882226980728,
+       "accuracy_ci95": [
+        0.8878706990519415,
+        0.9383094855366761
+       ],
+       "coverage": 0.9284294234592445,
+       "brier": 0.08609974346723165,
+       "log_loss": 0.2853076015713861,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.55,
+       "eligible": 503,
+       "right": 428,
+       "wrong": 39,
+       "wait": 36,
+       "accuracy": 0.9164882226980728,
+       "accuracy_ci95": [
+        0.8878706990519415,
+        0.9383094855366761
+       ],
+       "coverage": 0.9284294234592445,
+       "brier": 0.08609974346723165,
+       "log_loss": 0.2853076015713861,
+       "status": "SUPPORTED"
+      },
+      "0.8": {
+       "threshold": 0.55,
+       "eligible": 503,
+       "right": 428,
+       "wrong": 39,
+       "wait": 36,
+       "accuracy": 0.9164882226980728,
+       "accuracy_ci95": [
+        0.8878706990519415,
+        0.9383094855366761
+       ],
+       "coverage": 0.9284294234592445,
+       "brier": 0.08609974346723165,
+       "log_loss": 0.2853076015713861,
+       "status": "SUPPORTED"
+      },
+      "0.9": {
+       "threshold": 0.55,
+       "eligible": 503,
+       "right": 428,
+       "wrong": 39,
+       "wait": 36,
+       "accuracy": 0.9164882226980728,
+       "accuracy_ci95": [
+        0.8878706990519415,
+        0.9383094855366761
+       ],
+       "coverage": 0.9284294234592445,
+       "brier": 0.08609974346723165,
+       "log_loss": 0.2853076015713861,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      }
+     },
+     "test_brier_minus_kalshi": {
+      "mean": 0.0100299293519235,
+      "ci95": [
+       0.003862846888700468,
+       0.016197011815146534
+      ]
+     }
+    },
+    "dv": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 503,
+      "right": 427,
+      "wrong": 48,
+      "wait": 28,
+      "accuracy": 0.8989473684210526,
+      "accuracy_ci95": [
+       0.8685615622024396,
+       0.922931908707356
+      ],
+      "coverage": 0.9443339960238568,
+      "brier": 0.08664500278766718,
+      "log_loss": 0.2803490607526257
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 503,
+       "right": 427,
+       "wrong": 48,
+       "wait": 28,
+       "accuracy": 0.8989473684210526,
+       "accuracy_ci95": [
+        0.8685615622024396,
+        0.922931908707356
+       ],
+       "coverage": 0.9443339960238568,
+       "brier": 0.08664500278766718,
+       "log_loss": 0.2803490607526257,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.55,
+       "eligible": 503,
+       "right": 427,
+       "wrong": 48,
+       "wait": 28,
+       "accuracy": 0.8989473684210526,
+       "accuracy_ci95": [
+        0.8685615622024396,
+        0.922931908707356
+       ],
+       "coverage": 0.9443339960238568,
+       "brier": 0.08664500278766718,
+       "log_loss": 0.2803490607526257,
+       "status": "SUPPORTED"
+      },
+      "0.8": {
+       "threshold": 0.55,
+       "eligible": 503,
+       "right": 427,
+       "wrong": 48,
+       "wait": 28,
+       "accuracy": 0.8989473684210526,
+       "accuracy_ci95": [
+        0.8685615622024396,
+        0.922931908707356
+       ],
+       "coverage": 0.9443339960238568,
+       "brier": 0.08664500278766718,
+       "log_loss": 0.2803490607526257,
+       "status": "SUPPORTED"
+      },
+      "0.9": {
+       "threshold": 0.55,
+       "eligible": 503,
+       "right": 427,
+       "wrong": 48,
+       "wait": 28,
+       "accuracy": 0.8989473684210526,
+       "accuracy_ci95": [
+        0.8685615622024396,
+        0.922931908707356
+       ],
+       "coverage": 0.9443339960238568,
+       "brier": 0.08664500278766718,
+       "log_loss": 0.2803490607526257,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      }
+     },
+     "test_brier_minus_kalshi": {
+      "mean": 0.010575188672359037,
+      "ci95": [
+       0.0021950024459582267,
+       0.01895537489875985
+      ]
+     }
+    },
+    "kalshi": {
+     "test_at_0.55": {
+      "threshold": 0.55,
+      "eligible": 503,
+      "right": 436,
+      "wrong": 50,
+      "wait": 17,
+      "accuracy": 0.897119341563786,
+      "accuracy_ci95": [
+       0.8669210484778823,
+       0.9210887898045338
+      ],
+      "coverage": 0.9662027833001988,
+      "brier": 0.07606981411530815,
+      "log_loss": 0.23940345404271482
+     },
+     "targets": {
+      "0.6": {
+       "threshold": 0.55,
+       "eligible": 503,
+       "right": 436,
+       "wrong": 50,
+       "wait": 17,
+       "accuracy": 0.897119341563786,
+       "accuracy_ci95": [
+        0.8669210484778823,
+        0.9210887898045338
+       ],
+       "coverage": 0.9662027833001988,
+       "brier": 0.07606981411530815,
+       "log_loss": 0.23940345404271482,
+       "status": "SUPPORTED"
+      },
+      "0.7": {
+       "threshold": 0.55,
+       "eligible": 503,
+       "right": 436,
+       "wrong": 50,
+       "wait": 17,
+       "accuracy": 0.897119341563786,
+       "accuracy_ci95": [
+        0.8669210484778823,
+        0.9210887898045338
+       ],
+       "coverage": 0.9662027833001988,
+       "brier": 0.07606981411530815,
+       "log_loss": 0.23940345404271482,
+       "status": "SUPPORTED"
+      },
+      "0.8": {
+       "threshold": 0.55,
+       "eligible": 503,
+       "right": 436,
+       "wrong": 50,
+       "wait": 17,
+       "accuracy": 0.897119341563786,
+       "accuracy_ci95": [
+        0.8669210484778823,
+        0.9210887898045338
+       ],
+       "coverage": 0.9662027833001988,
+       "brier": 0.07606981411530815,
+       "log_loss": 0.23940345404271482,
+       "status": "SUPPORTED"
+      },
+      "0.9": {
+       "threshold": 0.55,
+       "eligible": 503,
+       "right": 436,
+       "wrong": 50,
+       "wait": 17,
+       "accuracy": 0.897119341563786,
+       "accuracy_ci95": [
+        0.8669210484778823,
+        0.9210887898045338
+       ],
+       "coverage": 0.9662027833001988,
+       "brier": 0.07606981411530815,
+       "log_loss": 0.23940345404271482,
+       "status": "NOT_CONFIRMED_ON_HOLDOUT"
+      }
+     }
+    }
+   }
+  }
+ }
+}

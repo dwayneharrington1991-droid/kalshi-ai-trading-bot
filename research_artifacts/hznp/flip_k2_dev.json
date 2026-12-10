@@ -1,0 +1,46 @@
+{
+ "study": "FLIP-K2 development (research)",
+ "rows": 455,
+ "train_rows": 277,
+ "val_rows": 178,
+ "train_markets": 97,
+ "val_markets": 65,
+ "train_flips": 34,
+ "val_flips": 15,
+ "val_brier": {
+  "kalshi_mid": 0.06009,
+  "flipg": 0.0649,
+  "flip_k2": 0.06055
+ },
+ "k2_minus_kalshi_ci95_markets": [
+  -0.00719,
+  0.00643
+ ],
+ "val_by_tau": {
+  "120": {
+   "n": 65,
+   "brier_k2": 0.08346,
+   "brier_kalshi": 0.08175
+  },
+  "15": {
+   "n": 4,
+   "brier_k2": 0.04437,
+   "brier_kalshi": 0.02784
+  },
+  "30": {
+   "n": 15,
+   "brier_k2": 0.0348,
+   "brier_kalshi": 0.02364
+  },
+  "60": {
+   "n": 39,
+   "brier_k2": 0.04054,
+   "brier_kalshi": 0.03944
+  },
+  "90": {
+   "n": 55,
+   "brier_k2": 0.05588,
+   "brier_kalshi": 0.06142
+  }
+ }
+}

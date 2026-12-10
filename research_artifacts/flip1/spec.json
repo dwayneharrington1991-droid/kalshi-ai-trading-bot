@@ -1,0 +1,15 @@
+{
+ "name": "FLIP1 - LAST 2 MIN FLIP: probability the currently losing side wins the official settlement (research only)",
+ "registered_at": "2026-11-29T19:10:00Z",
+ "prospective_start": "2026-11-30T00:00:00Z",
+ "official_rule": "YES iff the simple average of the 60 one-second CF Benchmarks BRTI prices before the close >= the same average before the open (Kalshi market text).",
+ "reference_limitation": "BRTI is licensed and not collected. Proxy = per-second mean of Coinbase and Kraken mids (collector, both LIVE) + basis anchored at the open (strike - proxy 60 s average before the open). Label is the OFFICIAL outcome; proxy error is part of the measured error.",
+ "model": "FLIP-G exactly as in scripts/research_last2_flip.py at this commit: leader from the expected final 60 s average including the already-observed part; Gaussian variance of the unknown remainder with trailing 300 s realised proxy volatility; BASIS_SD_USD = 3.0. Nothing fitted on outcomes.",
+ "checkpoints_s": [120, 90, 60, 30, 15],
+ "label": "official_flip = official winner != checkpoint leader. Temporary proxy crossings are reported separately and never used as labels.",
+ "comparators": "(1) constant flip rate per checkpoint frozen from the retrospective FLIP0 run (Nov 27-29, 251 markets): 120 s 0.1394, 90 s 0.0876, 60 s 0.0518, 30 s 0.0199, 15 s 0.0159; (2) Kalshi trailing-side mid from last2_quotes captured at the checkpoint (receipt <= checkpoint, <= 2 s old), evaluation only.",
+ "min_markets": 300,
+ "pass_rule": "Per checkpoint after >= 300 markets with complete proxy coverage: the 95% paired bootstrap CI of Brier(FLIP-G) - Brier(constant) lies entirely below 0. Calibration bins, log loss, flip recall and false positives at p >= 0.3 reported. The Kalshi comparison is reported where coverage allows; no economic claim is made.",
+ "retrospective_evidence": "FLIP0 (not a test): Brier FLIP-G vs constant 120 s 0.091 vs 0.120, 90 s 0.068 vs 0.080, 60 s 0.044 vs 0.049, 30 s 0.018 vs 0.020, 15 s 0.014 vs 0.016; tail underestimated (p<0.1 bin: predicted 1%, observed 4.4% at 120 s).",
+ "note": "No alert, no dashboard probability and no trading use without explicit approval. The dashboard panel must show INSUFFICIENT VERIFIED DATA until FLIP1 passes."
+}

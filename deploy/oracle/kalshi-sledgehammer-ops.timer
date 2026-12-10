@@ -1,0 +1,10 @@
+[Unit]
+Description=SLEDGEHAMMER ops monitor 8 times an hour, outside opening windows and lifecycle cron minutes
+
+[Timer]
+OnBootSec=3min
+OnCalendar=*:05,10,20,25,35,40,50,55
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,10 @@
+[Unit]
+Description=SLEDGEHAMMER one-time guarded 8770 install (recorder provenance + BIDSHADOW-2 hook; fallback 81635c5)
+After=network-online.target
+[Service]
+Type=oneshot
+User=opc
+# The script redirects its own output: systemd's StandardOutput=append: into /home/opc failed with 209/STDOUT
+# on 2026-12-07 00:20Z (the timer fired, the script never started; installed manually at 00:35Z).
+ExecStart=/bin/bash -c "exec /bin/bash /home/opc/dual-ai-alerts/ops/inst_8770_prov.sh >> /home/opc/dual-ai-alerts/ops/inst_8770_prov.log 2>&1"
+TimeoutStartSec=23h

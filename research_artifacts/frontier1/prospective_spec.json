@@ -1,0 +1,17 @@
+{
+ "study": "FRONTIER1-P - prospective check of the late-market 90% cells",
+ "registered_at": "2026-11-29T21:55:00Z",
+ "start": "2026-11-30T00:00:00+00:00",
+ "minimum_markets": 600,
+ "target_accuracy": 0.90,
+ "required_lower_bound": 0.85,
+ "minimum_coverage": 0.25,
+ "frozen_cells": [
+  {"model": "engine", "elapsed_min": 8, "threshold": 0.72, "source": "FRONTIER1 development selection; holdout 142/154 = 92.2% at 31% coverage"},
+  {"model": "engine", "elapsed_min": 10, "threshold": 0.67, "source": "FRONTIER1 development selection; holdout 263/286 = 92.0% at 57% coverage"},
+  {"model": "kalshi", "elapsed_min": 8, "threshold": 0.76, "source": "benchmark, same rule"},
+  {"model": "kalshi", "elapsed_min": 10, "threshold": 0.72, "source": "benchmark, same rule"}
+ ],
+ "pass_rule": "point accuracy >= 0.90 AND Wilson 95% lower bound >= 0.85 AND coverage >= 0.25, after >= 600 prospective markets; no threshold change after registration",
+ "note": "These calls come 8-10 minutes into a 15-minute market, when Kalshi prices already reflect the move (engine Brier is worse than Kalshi there). High accuracy here is NOT a trading edge."
+}

@@ -1,0 +1,20 @@
+{
+ "frozen_at_utc": "2026-12-02T16:09:39Z",
+ "study": "XEX-CHART2 prospective test (Engine A; research only; no alerts; no production change)",
+ "candidate": "CHART2 logistic model on a_vwap_dev, a_atr_ratio_x_mom, a_eff300, a_range_pos, a_div60 (+missing flags), fitted ONLY on markets opening 2026-12-01 (research_artifacts/hznp/xex_chart2_model.json; scripts/research_xex.py extra_features); BUY call = predicted probability that this contract's executable bid rises within 300 s >= 0.70",
+ "development_evidence": "Dec 2 00:00-16:00Z (64 markets, examined repeatedly, threshold chosen there): p>=0.70 117 calls / 38 markets, accuracy 76.1%, net +0.7c (5 s) / +1.1c (10 s) per signal; p>=0.65 318 calls 72.0%, +0.45c / +0.42c. Selection-biased; not a validated result.",
+ "primary": "net per BUY call after both fees at the 300 s horizon, human delay 5 s and 10 s, entry at an ask <= the decision ask with size >= 1 (else $0), exit at the first executable bid at decision+delay+300 s",
+ "decision_rule": "SUPPORTED only if the market-clustered 95% bootstrap CI lower bound of primary net per call > 0 at BOTH 5 s and 10 s; otherwise NOT SUPPORTED. One look at the end.",
+ "sample": "first 100 complete markets opening at or after 2026-12-02T16:30:00Z with continuous Coinbase book data (gaps listed, never filled)",
+ "evaluation": "apply the frozen parameter file as-is (no refit); same feature code at the freeze commit",
+ "secondary": [
+  "accuracy, coverage, calibration for p>=0.65 and p>=0.70",
+  "drawdown",
+  "comparison with BASE momentum on the same markets"
+ ],
+ "independence": "separate from XEX-TOX (03:30Z start) and FLIP1; neither is modified",
+ "clarifications": [
+  "2026-12-02T18:45Z, BEFORE any prospective look (pipeline checked on pre-start data only): evaluation by scripts/research_xex_frozen.py. (1) Calls only where >= horizon + delay + 10 s remain before the close (same rule as the live scanner; later decisions have no horizon). (2) If no executable bid exists at the horizon (+4 s tolerance), exit at the first later executable bid before the close, else at settlement value (no fee); unknown outcome = total loss. (3) Markets need >= 95% Coinbase-second coverage; exclusions listed. Decision rule, threshold, model and sample size unchanged."
+ ],
+ "provenance": "PROVENANCE (recorded 2026-12-02 ~19:40Z after an independent review by Copilot): (a) the live 8770 SHADOW scanner runs this same frozen model during the prospective window and its ledger totals (signals, scored, net) were viewed during the window: XEX-TOX at ~15:33, 16:48, 18:02, 19:00Z; XEX-CHART2 at ~16:51, 18:02, 19:00Z (live-execution ledger, not this evaluator's sample, but the same model's out-of-sample behaviour). (b) Before 03:30Z-window protection was considered, TOXICITY-family REFITS were evaluated on Dec 2 markets that overlap the XEX-TOX window (research_xex, Engine D v2 incremental tests). (c) The 18:45Z clarifications were written after (a); they changed no model, threshold, horizon or sample size and were tuned only on pre-start data. MITIGATION: the decision now requires BOTH the strict original reading (no clarification; any call without an executable horizon bid = total loss) and the clarified reading to pass, so the clarifications cannot make SUPPORTED easier. The 'one look at the end' condition is therefore NOT strictly met for the frozen model's behaviour; interpret any SUPPORTED result as weaker evidence and require a fresh prospective replication before any activation."
+}

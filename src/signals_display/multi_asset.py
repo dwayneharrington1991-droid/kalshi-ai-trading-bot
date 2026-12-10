@@ -1,5 +1,6 @@
 """Independent 15-minute market strip with immutable per-asset openings."""
 from datetime import timedelta
+from functools import lru_cache
 import math
 import re
 from statistics import pstdev
@@ -28,14 +29,25 @@ def asset_of(market):
     text = " ".join(str(market.get(k, "")) for k in (
         "ticker", "series", "series_ticker", "title", "subtitle"
     )).upper()
-    matches = [
-        asset for asset, words in ALIASES.items()
-        if any(
-            re.search(r"\b" + re.escape(word) + r"\b", text)
-            or re.search(r"\bKX" + re.escape(word) + r"15M(?:\b|-)", text)
-            for word in words
-        )
-    ]
+    return _asset_from_text(text)
+
+
+# One precompiled alternation per asset is equivalent to testing each alias with the two
+# patterns separately (a search succeeds iff some alternative matches somewhere). Discovery
+# runs this for up to 10,000 markets per poll (8768 CPU, 2026-12-06 profile), so results are
+# also memoized by text.
+_ASSET_PATTERNS = {
+    asset: re.compile(
+        r"\b(?:" + "|".join(map(re.escape, words)) + r")\b"
+        r"|\bKX(?:" + "|".join(map(re.escape, words)) + r")15M(?:\b|-)"
+    )
+    for asset, words in ALIASES.items()
+}
+
+
+@lru_cache(maxsize=32768)
+def _asset_from_text(text):
+    matches = [asset for asset, pattern in _ASSET_PATTERNS.items() if pattern.search(text)]
     return matches[0] if len(matches) == 1 else None
 
 

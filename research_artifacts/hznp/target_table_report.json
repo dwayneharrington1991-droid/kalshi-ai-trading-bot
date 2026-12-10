@@ -1,0 +1,29 @@
+{
+ "study": "Engine E empirical SELL-target table (research)",
+ "hit_p": 0.7,
+ "min_net": 0.01,
+ "train_samples": 5832,
+ "test_samples": 910,
+ "buckets_with_target": 7,
+ "test": {
+  "signals_with_target": 60,
+  "target_hit_rate": 0.7,
+  "net_per_signal": 0.0176,
+  "net_ci95_markets": [
+   -0.1617,
+   0.1436
+  ],
+  "markets": 11
+ },
+ "train_in_sample": {
+  "signals_with_target": 364,
+  "target_hit_rate": 0.736,
+  "net_per_signal": 0.0382,
+  "net_ci95_markets": [
+   -0.0115,
+   0.085
+  ],
+  "markets": 81
+ },
+ "table_sha256_lf": "7f4fc157bb1b0a97fd8a13ffd245e45b6703dd4fdb1935e51708808b5d844359"
+}

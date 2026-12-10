@@ -1,0 +1,5 @@
+research_artifacts/cohorts/*.json -text
+scripts/*.py text eol=lf
+src/**/*.py text eol=lf
+tests/*.py text eol=lf
+research_artifacts/bidshadow2/*.json -text

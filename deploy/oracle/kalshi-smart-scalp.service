@@ -1,0 +1,29 @@
+# SMART SCALP - PAPER / SHADOW ONLY. Reads the public Kalshi order book and the public Coinbase ticker (no
+# credentials); never submits, cancels or modifies an order; never talks to Telegram (paper notices are QUEUED in
+# its own outbox and delivered by the separate kalshi-scalp-telegram unit). Separate from 8768. Serves a private page on 127.0.0.1:8770 only (Tailscale serve path /scalp).
+# Install: deploy/oracle/install_smart_scalp.sh <sha> (copies scripts/{smart_scalp_service.py,smart_scalp_page.html,
+# research_scalp.py,scalp_alert_preview.py,scalp_notify.py}
+# from a CI-green commit into /home/opc/dual-ai-alerts/scalp_code/scripts/, then
+#   sudo cp deploy/oracle/kalshi-smart-scalp.service /etc/systemd/system/ && sudo systemctl enable --now kalshi-smart-scalp
+# Undo: sudo systemctl disable --now kalshi-smart-scalp   (ledger ~/dual-ai-alerts/scalp/scalp.sqlite3 is kept)
+[Unit]
+Description=Kalshi BTC 15m SMART SCALP (paper/shadow only; no orders, no credentials)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=opc
+WorkingDirectory=/home/opc/dual-ai-alerts/scalp_code
+ExecStart=/bin/bash -c "exec /home/opc/kalshi-ai-trading-bot/.venv/bin/python -P /home/opc/dual-ai-alerts/scalp_code/scripts/smart_scalp_service.py"
+Restart=always
+RestartSec=15
+Nice=19
+CPUQuota=10%
+# 2026-12-10: 150M forced ~330 MB of the service into swap (memory.events max 825k, 78% CPU-throttled periods,
+# 1-3 min FEED DOWN stalls every ~3.5 h). Raised live with systemctl set-property; keep this file in step.
+MemoryMax=768M
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target

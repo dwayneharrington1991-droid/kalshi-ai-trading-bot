@@ -1,0 +1,145 @@
+{
+ "code_commit": "f53da14bcfca488bac12f3b2fc9e7cd51ab059af",
+ "dependency_fingerprints": {
+  "entries": [
+   "research_master_feature_packet",
+   "research_master_executable_labels",
+   "research_master_v1_frozen",
+   "scalp_master"
+  ],
+  "files": {
+   "scripts/export_sledgehammer_development.py": "061040ee0930ab2446a3199759ed3dc6dedfdac12ac74f1add44da6e459f59fc",
+   "scripts/research_contract_price.py": "98ec4f19b2a9eb2501f5a6883607027b93527ab00bb0fe0adaef2bace0675852",
+   "scripts/research_horizon_predictors.py": "99722a5386dc5eff668896abdcac64d41e616661c4db58a97b9b75fa95e087ca",
+   "scripts/research_lower_price_scalps.py": "9195b80b55151b50bef1102ac52a0ad747ae434e4b2432dde30b4baabc1a0e82",
+   "scripts/research_master.py": "d64fc3ca5c69612a973bce0c184d12ff4c5e4b2106705ccd0e32befb9725fcf3",
+   "scripts/research_master_executable_labels.py": "a383337be5a48b908b68db017ae849bb4284c24bcd0f98d06e35d247ecc8081e",
+   "scripts/research_master_feature_packet.py": "0d66e83ff54870d81ca097ef5698cb35acf7bc9a35ba69d8607ee7e3db1abf3c",
+   "scripts/research_master_v1.py": "672d91fc6650b771b1781b06d0ff17c9fa3194f5160c4c9593af149923eebbb5",
+   "scripts/research_master_v1_frozen.py": "23d0e976968eb3b5ada0eacfd3ca2cbb9bb2b14fbf437124c06529f2da19b0dd",
+   "scripts/research_scalp.py": "14fea2bdf5c6a371a54ec537f5c95ce52ecebf1c76ae83806d3ddaa9fe536e1d",
+   "scripts/research_scalp3_tpx.py": "1e1861dd14425e4c8519c1a1c6712796fcc8852107aea0ab1c38d63f0fad0cbe",
+   "scripts/research_scalp_adaptive_targets.py": "3c2cc3ac108fe3e1ed189b931f06d9552070ce1c1c0d1e36f056db85f2ef7f5f",
+   "scripts/research_scalp_execution_audit.py": "2e3b62657399bda0864e4bb5d7bb4b67bec654a7f6a291d19917486061a32ae6",
+   "scripts/research_scalp_hazard.py": "bb9a7c9053b1624509ba7ddc3053926dc2973f9a4c9995b500d6c6ef7d50a617",
+   "scripts/research_sledgehammer_cohort.py": "f3610fe8f245ef95e616991f4c64e13a5e6e023411a3997befdaea8c7f08ad7d",
+   "scripts/research_xex.py": "33879ec4ef68c2dd87b8790ec67ad2f5ddc9cf20b54956e2b7b2e13a3332dd6e",
+   "scripts/research_xex_frozen.py": "84fc2f10ab30bec6783a70204aee86c0e7641c90a0ca66579d5a4371e016e681",
+   "scripts/scalp_chart2.py": "1cbe9ae886f36ce96e18a2de217208f6c64a9b97673c851fd8e9deda174a8a37",
+   "scripts/scalp_master.py": "f4be1a86f1c22646583848d62693b2cc256d30ffbc47d1b7e870c9685b018988",
+   "scripts/scalp_notify.py": "96fcf43e49634a8314d53dc63ef8abb1dc471c255d315e2dd4152b9132397119",
+   "scripts/scalp_opportunity.py": "c9436a618c79d53893baa79baf1d424496e63eac15e21cabf0ba5a39ca0c5d59",
+   "scripts/scalp_targets.py": "11f2134a05b53954d17bc255db9ba272db3f94f53200cb7864eca2571afe47eb",
+   "scripts/telegram_policy.py": "4845e8ba650d9abbff39710fed7c4650d246c47a1b9657f43da14f6f69fc1aa0",
+   "scripts/verify_sledgehammer_development.py": "c51703a8f18b2d116ff70fa6ffdb7359382e82fe089eb5fba8b68c567a760eb9"
+  }
+ },
+ "master_executable_label_protocol_sha256": "fc37d30eb9411df79b93bfbd29d4fef279ffd806e13aab44c65e77ddfdec2d4d",
+ "master_v1": {
+  "executable_delay_seconds": 5,
+  "feature_packet_protocol_sha256": "71eb0de0b2c897f9a5827380756b9b217977615f5535ba3794afc0ee5e3e8c43",
+  "frozen_protocol_sha256": "292a414c5f90b2e3e75baefaf2ef5031782c73abcd7d50228177cae8e2d14892",
+  "quote_clock": "kalshi_journal_local_observation_v1",
+  "versions_by_head": {
+   "adverse_excursion_120": {
+    "A": "xex-chart2:22f6b5a2ad74986f5f093402a5fe9da7c653df255bf9e9f3c203df82a7a88038",
+    "B": "flow:2cef208b8c7ff136b77f5d5843e47c0b2be6d2d48c9d0b658813bf45d05bdc4b",
+    "D": "mom:1a1a20a5e8545b98312b57156b6a73849a7cf8de8673cd12df16f71d0924cc35",
+    "I": "xex-tox:02df9a18552e58034861bd98f2f6b1a927bc04f41f16fc872ddb1e5e330630fd"
+   },
+   "conditional_time_to_target_120": {
+    "A": "xex-chart2:22f6b5a2ad74986f5f093402a5fe9da7c653df255bf9e9f3c203df82a7a88038",
+    "B": "flow:2cef208b8c7ff136b77f5d5843e47c0b2be6d2d48c9d0b658813bf45d05bdc4b",
+    "D": "mom:1a1a20a5e8545b98312b57156b6a73849a7cf8de8673cd12df16f71d0924cc35",
+    "I": "xex-tox:02df9a18552e58034861bd98f2f6b1a927bc04f41f16fc872ddb1e5e330630fd"
+   },
+   "deterioration_120": {
+    "A": "xex-chart2:22f6b5a2ad74986f5f093402a5fe9da7c653df255bf9e9f3c203df82a7a88038",
+    "B": "flow:2cef208b8c7ff136b77f5d5843e47c0b2be6d2d48c9d0b658813bf45d05bdc4b",
+    "D": "mom:1a1a20a5e8545b98312b57156b6a73849a7cf8de8673cd12df16f71d0924cc35",
+    "I": "xex-tox:02df9a18552e58034861bd98f2f6b1a927bc04f41f16fc872ddb1e5e330630fd"
+   },
+   "expected_net_120": {
+    "A": "xex-chart2:22f6b5a2ad74986f5f093402a5fe9da7c653df255bf9e9f3c203df82a7a88038",
+    "B": "flow:2cef208b8c7ff136b77f5d5843e47c0b2be6d2d48c9d0b658813bf45d05bdc4b",
+    "D": "mom:1a1a20a5e8545b98312b57156b6a73849a7cf8de8673cd12df16f71d0924cc35",
+    "I": "xex-tox:02df9a18552e58034861bd98f2f6b1a927bc04f41f16fc872ddb1e5e330630fd"
+   },
+   "future_bid_120": {
+    "A": "xex-chart2:22f6b5a2ad74986f5f093402a5fe9da7c653df255bf9e9f3c203df82a7a88038",
+    "B": "flow:2cef208b8c7ff136b77f5d5843e47c0b2be6d2d48c9d0b658813bf45d05bdc4b",
+    "D": "mom:1a1a20a5e8545b98312b57156b6a73849a7cf8de8673cd12df16f71d0924cc35",
+    "I": "xex-tox:02df9a18552e58034861bd98f2f6b1a927bc04f41f16fc872ddb1e5e330630fd"
+   },
+   "target_hit_120": {
+    "A": "xex-chart2:22f6b5a2ad74986f5f093402a5fe9da7c653df255bf9e9f3c203df82a7a88038",
+    "B": "flow:2cef208b8c7ff136b77f5d5843e47c0b2be6d2d48c9d0b658813bf45d05bdc4b",
+    "D": "mom:1a1a20a5e8545b98312b57156b6a73849a7cf8de8673cd12df16f71d0924cc35",
+    "I": "xex-tox:02df9a18552e58034861bd98f2f6b1a927bc04f41f16fc872ddb1e5e330630fd"
+   }
+  }
+ },
+ "protected_windows": {
+  "BIDSHADOW_1_prospective": [
+   "2026-12-05T22:00:00Z",
+   "2026-12-08T00:00:00Z"
+  ],
+  "BIDSHADOW_2_prospective": [
+   "2026-12-12T00:00:00+00:00",
+   "2026-12-14T00:00:00+00:00"
+  ],
+  "FLIP1_prospective": [
+   "2026-11-30T00:00:00Z",
+   "2026-12-03T06:00:00Z"
+  ],
+  "MASTER_v0_prospective": [
+   "2026-12-05T07:15:00Z",
+   "2026-12-07T00:00:00Z"
+  ],
+  "XEX_CHART2_prospective_100_markets": [
+   "2026-12-02T16:30:00Z",
+   "2026-12-03T17:30:00Z"
+  ],
+  "XEX_TOX_prospective_100_markets": [
+   "2026-12-02T03:30:00Z",
+   "2026-12-03T04:30:00Z"
+  ],
+  "dec3_4_forward_protected": [
+   "2026-12-03T00:00:00Z",
+   "2026-12-05T00:00:00Z"
+  ],
+  "explored_dec1_7_bundle_and_forward": [
+   "2026-12-01T00:00:00Z",
+   "2026-12-07T00:00:00Z"
+  ],
+  "r3_calibration": [
+   "2026-12-09T04:00:00Z",
+   "2026-12-10T04:00:00Z"
+  ],
+  "r3_fit": [
+   "2026-12-08T00:00:00Z",
+   "2026-12-09T04:00:00Z"
+  ],
+  "r3_prospective": [
+   "2026-12-10T10:00:00Z",
+   "2026-12-11T14:00:00Z"
+  ]
+ },
+ "registered_at": "2026-12-06T04:40:41+00:00",
+ "schema": "sledgehammer-cohort.v1",
+ "status": "PROPOSED_PENDING_RECORDED_VERSIONS_AND_CLAUDE_ADOPTION",
+ "windows": {
+  "calibration": [
+   "2026-12-15T08:00:00Z",
+   "2026-12-16T08:00:00Z"
+  ],
+  "fit": [
+   "2026-12-14T04:00:00Z",
+   "2026-12-15T08:00:00Z"
+  ],
+  "prospective": [
+   "2026-12-16T14:00:00Z",
+   "2026-12-17T18:00:00Z"
+  ]
+ }
+}

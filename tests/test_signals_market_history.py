@@ -117,6 +117,78 @@ def test_market_history_pages_preserve_openings_and_score_only_verified_pairs(tm
     assert summary["accuracy"] == 1
 
 
+def test_opening_coverage_bounds_recent_rows_and_counts_missing_openings(tmp_path):
+    from src.signals_display import opening_models
+
+    journal = Journal(tmp_path / "market-history-coverage.db")
+    with journal.connect() as db:
+        for index in range(25):
+            ticker = f"KXBTC15M-COVERAGE-{index:02d}"
+            observed_at = NOW - timedelta(minutes=25 - index)
+            db.execute(
+                "INSERT INTO forecast_outcomes VALUES (?,?,?,?)",
+                (ticker, "official", observed_at.isoformat(), index % 2),
+            )
+        db.execute(
+            "INSERT INTO forecast_outcomes VALUES (?,?,?,?)",
+            ("KXBTC15M-FUTURE", "official", (NOW + timedelta(seconds=1)).isoformat(), 1),
+        )
+
+    with journal.read() as db:
+        coverage = opening_models.dataset_coverage(db, NOW)
+
+    assert coverage["official_settled_contracts"] == 25
+    assert coverage["eligible_frozen_openings"] == 0
+    assert coverage["exclusion_reasons"] == {"NO_FROZEN_OPENING_RECORD": 25}
+    assert [row["ticker"] for row in coverage["recent_official_eligibility"]] == [
+        f"KXBTC15M-COVERAGE-{index:02d}" for index in range(5, 25)
+    ]
+
+
+def test_market_history_summary_refreshes_after_market_rollover(tmp_path):
+    journal = Journal(tmp_path / "market-history-rollover.db")
+    with journal.connect() as db:
+        _insert_market(db, "KXBTC15M-ROLLOVER-OLD", NOW - timedelta(minutes=5))
+
+    before = journal.market_history_page(limit=1, now=NOW)
+    assert before["summary"]["observed_markets"] == 1
+    assert before["markets"][0]["ticker"] == "KXBTC15M-ROLLOVER-OLD"
+
+    with journal.connect() as db:
+        _insert_market(db, "KXBTC15M-ROLLOVER-NEW", NOW + timedelta(minutes=10))
+
+    after = journal.market_history_page(limit=1, now=NOW)
+    assert after["summary"]["observed_markets"] == 2
+    assert after["markets"][0]["ticker"] == "KXBTC15M-ROLLOVER-NEW"
+    assert after["markets"][0]["status"] == "OPEN"
+
+
+def test_market_history_summary_counts_stored_recorded_status(tmp_path):
+    journal = Journal(tmp_path / "market-history-recorded-status.db")
+    with journal.connect() as db:
+        db.execute(
+            "INSERT INTO btc_engine_contracts(mode,ticker,closes_at,revisions,latest_at) "
+            "VALUES ('PUBLIC MARKET DATA','KXBTC15M-RECORDED-STATUS',?,0,NULL)",
+            (NOW.isoformat(),),
+        )
+        db.execute(
+            "INSERT INTO btc_engine_opening "
+            "(mode,ticker,generated_at,cutoff,closes_at,up,status,payload) "
+            "VALUES ('PUBLIC MARKET DATA','KXBTC15M-RECORDED-STATUS',?,?,?,?,'RECORDED','{}')",
+            (
+                NOW.isoformat(),
+                (NOW - timedelta(minutes=15)).isoformat(),
+                NOW.isoformat(),
+                None,
+            ),
+        )
+
+    result = journal.market_history_page(limit=1, now=NOW)
+
+    assert result["markets"][0]["opening_status"] == "RECORDED"
+    assert result["summary"]["opening_forecasts"] == 1
+
+
 def test_market_history_http_route_is_bounded_and_validates_cursor(tmp_path):
     monitor = Monitor(None, Journal(tmp_path / "market-history-http.db"))
     server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(monitor))

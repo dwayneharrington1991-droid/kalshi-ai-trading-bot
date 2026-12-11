@@ -45,6 +45,14 @@ python scripts/research_master_coordination.py \
 
 The assessor compares price-only, one engine plus price, equal weighting, existing MASTER methodology, the purged out-of-fold stack, its spread interactions, and leave-one-out versions on identical rows. It reports single-engine forecast residual correlations, qualification disagreement, forecast error versus price-only, coverage, score-level mean calibration, and conservative expected-net results. The 0/1/3¢ selection comparisons and five price bands are fixed. The reports are exploratory; correlated rows are clustered by market and comparisons are not promotion tests. Treat high residual correlation as a reason to investigate redundancy on a fresh cohort. Expect at least 30 observed assessment markets and 30 usable out-of-fold fit markets; more are needed for useful narrow-band intervals.
 
+The exit replay uses the same decision and delayed entry for fixed-time, fixed +3¢ target, target-with-stop and target-with-deterioration rules. It accepts a checksum-pinned calibration archive with no settlement outcomes, records separate cells at 60/120/180/240/300 seconds and 3/5/10/15 seconds across the five entry bands, and measures persistence error against an independently received bid after the same manual delay. It reports both the observed matched net difference and each policy's conservative absolute results; missing fills and missing exit quotes retain their own counts. Put the output of `PYTHONPATH="$PWD:$PWD/scripts" python -c 'from research_matched_exit_horizons import protocol_sha256; print(protocol_sha256())'` in the new registry's `matched_exit_horizons_sha256` field before evaluating.
+
+```bash
+PYTHONPATH="$PWD:$PWD/scripts" python scripts/research_matched_exit_horizons.py \
+  --registry "$REGISTRY" --registry-sha256 "$REGISTRY_SHA256" \
+  --calibration "$QUOTE_BUNDLE" --manifest-sha256 "$QUOTE_MANIFEST_SHA256"
+```
+
 For mature BIDSHADOW-1 choose the existing bounded recorder snapshot from install `8281563cad54daa69b464dcbb6299ff8873b93f2`. Acquire it via an approved private path, separate from BIDSHADOW-2. Bind it with a private JSON receipt carrying `schema: bidshadow1-private-snapshot.v1`, `installed_commit`, `installed_at` (Unix seconds), `captured_at` (Unix seconds), `artifact_sha256`, `bytes` and `sha256`. Independently verify the receipt checksum and original installation record. Never upload raw tapes or receipts to GitHub.
 
 ```bash

@@ -15,6 +15,7 @@ Each `tick`:
 """
 from contextlib import contextmanager
 import hashlib
+from math import prod
 import io
 import json
 import os
@@ -25,6 +26,7 @@ import subprocess
 import sys
 import tarfile
 import time
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -55,16 +57,14 @@ JOB_MEM_GB = (("freeze-", 0.6), ("eval-", 0.6), ("enginec-compare-", 4.0))
 # synthetic tensors of the registered shape (window 100 x 10 levels x 5 channels, float32):
 #   1,500/1,250 examples: peak commit 1,357 MB (working set 1,033 MB), 204 s
 #   3,000/2,500 examples: peak commit 1,486 MB (working set 1,138 MB), 437 s
-# -> commit ~= 1.23 GB + 2.35 x raw tensor bytes. The floor is 1.5x that, from the ACTUAL input sizes, capped at
-# the original 4 GB gate (never above it, never below 1.5 GB). Headroom 2.0x (2026-12-07): Codex measured the full
-# 6,000/5,000 pinned compare on Linux at 1.44 GiB peak RSS; the Windows full-scale figure is extrapolated, so stay
-# conservative (~3.5 GB at r3 scale).
+# Estimated commit ~= 1.23 GB + 2.35 x raw bytes. Doubling that estimate yields about 3.5 GB at r3 scale.
+# The full pinned Linux run peaked at 1.44 GiB RSS. Windows full-scale commit has yet to be measured,
+# so the actual launch still requires at least 4 GB of both available physical memory and commit.
 ENGINE_C_BASE_GB, ENGINE_C_PER_RAW, ENGINE_C_HEADROOM = 1.23, 2.35, 2.0
 
 
 def _npz_raw_bytes(path):
     """Uncompressed bytes of the arrays in an .npz, read from the .npy headers only (no array is loaded)."""
-    import zipfile
     import numpy as np
     total = 0
     with zipfile.ZipFile(path) as archive:
@@ -73,14 +73,14 @@ def _npz_raw_bytes(path):
                 version = np.lib.format.read_magic(member)
                 shape, _, dtype = (np.lib.format.read_array_header_1_0(member) if version == (1, 0)
                                    else np.lib.format.read_array_header_2_0(member))
-                total += int(np.prod(shape)) * np.dtype(dtype).itemsize
+                total += prod(shape) * np.dtype(dtype).itemsize
     return total
 
 
 def engine_c_floor_gb(argv):
     try:
         raw = sum(_npz_raw_bytes(Path(argv[argv.index(flag) + 1])) for flag in ("--fit", "--calibration"))
-    except (ValueError, IndexError, OSError, KeyError):
+    except (EOFError, ValueError, IndexError, OSError, KeyError, zipfile.BadZipFile):
         return 4.0                                   # inputs unreadable -> keep the original conservative gate
     need = ENGINE_C_HEADROOM * (ENGINE_C_BASE_GB + ENGINE_C_PER_RAW * raw / 1e9)
     return round(min(4.0, max(1.5, need)), 2)
@@ -163,6 +163,29 @@ def resources():
     except Exception:                            # noqa: BLE001
         pass
     return round(free, 2), None if mem is None else round(mem, 2)
+
+
+def windows_commit_gb():
+    """Return current system commit headroom, without counting a possible pagefile expansion."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Performance(ctypes.Structure):
+        _fields_ = [("cb", wintypes.DWORD),
+                    *((name, ctypes.c_size_t) for name in
+                      ("commit_total", "commit_limit", "commit_peak", "physical_total", "physical_available",
+                       "system_cache", "kernel_total", "kernel_paged", "kernel_nonpaged", "page_size")),
+                    ("handle_count", wintypes.DWORD), ("process_count", wintypes.DWORD),
+                    ("thread_count", wintypes.DWORD)]
+
+    try:
+        info = Performance()
+        info.cb = ctypes.sizeof(info)
+        if ctypes.windll.psapi.GetPerformanceInfo(ctypes.byref(info), info.cb) and info.page_size:
+            return max(0, info.commit_limit - info.commit_total) * info.page_size / 1e9
+    except (AttributeError, OSError):
+        pass
+    return None
 
 
 # ------------------------------------------------------------------------------------------------ pull + verify
@@ -357,14 +380,23 @@ def run_job(st, code, name, argv, out, deadline=None):
         return
     free, mem = resources()
     memory_floor = next((gb for prefix, gb in JOB_MEM_GB if name.startswith(prefix)), MIN_MEM_GB)
-    if name.startswith("enginec-compare-"):
-        memory_floor = engine_c_floor_gb(args)
-    if free < MIN_FREE_GB or mem is None or mem < memory_floor:
+    engine_c = name.startswith("enginec-compare-")
+    commit_gb = windows_commit_gb() if engine_c else None
+    if engine_c:
+        # The two smaller probes only support an estimate. Retain the prior
+        # full-scale safety margin until a complete Windows probe is available.
+        memory_floor = max(memory_floor, engine_c_floor_gb(args))
+    commit_ok = not engine_c or (commit_gb is not None and commit_gb >= memory_floor)
+    if free < MIN_FREE_GB or mem is None or mem < memory_floor or not commit_ok:
         rec.update(status="WAITING_RESOURCES", at=now_iso(), free_gb=free, mem_gb=mem)
+        if engine_c:
+            rec.update(commit_gb=commit_gb, min_memory_gb=memory_floor)
         waiting = sorted(k for k, v in st["jobs"].items() if v.get("status") == "WAITING_RESOURCES")
         if not rec.get("warned") and time.time() - st.get("resource_warned_at", 0) > 6 * 3600:
             st["resource_warned_at"] = time.time()          # one owner notice per 6 h, not one per job
-            message(st, f"⚠️ Desktop resources low (disk {free} GB, memory {mem} GB available); "
+            commit_note = (f", Engine C commit headroom {commit_gb if commit_gb is not None else 'unverified'} GB"
+                           f" (requires {memory_floor} GB)" if engine_c else "")
+            message(st, f"⚠️ Desktop resources low (disk {free} GB, memory {mem} GB available{commit_note}); "
                         f"waiting: {', '.join(waiting)[:300]}. Jobs resume automatically when resources free up.")
         rec["warned"] = True
         return

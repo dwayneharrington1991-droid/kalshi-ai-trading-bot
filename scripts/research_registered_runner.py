@@ -19,6 +19,8 @@ TOOLS = {
     "joint_bid": ("research_joint_bid.py", True),
     "master": ("research_master_v1_frozen.py", True),
     "engine_c": ("research_engine_c_executable.py", False),
+    "joint_temporal": ("research_joint_temporal.py", True),
+    "liquidity_tail": ("research_liquidity_tail.py", False),
 }
 IDENTIFIER = re.compile(r"[a-z][a-z0-9_-]{0,47}\Z")
 DELAYS = (3, 5, 10, 15)
@@ -95,10 +97,18 @@ def validate_job(job):
     name, kind = job["name"], job["kind"]
     if not IDENTIFIER.fullmatch(name) or kind not in TOOLS:
         raise ValueError("unsupported job")
-    expected = {"name", "kind", "fit", "calibration"}
+    expected = {"name", "kind"}
+    if kind == "liquidity_tail":
+        expected.add("prospective")
+    else:
+        expected.update(("fit", "calibration"))
     if TOOLS[kind][1]:
         expected.add("prospective")
-    if kind in ("bid", "joint_bid"):
+    if kind == "joint_temporal":
+        expected.add("architecture")
+        if job["architecture"] not in ("gru", "tcn"):
+            raise ValueError("invalid temporal architecture")
+    if kind in ("bid", "joint_bid", "joint_temporal"):
         expected.add("delay")
         if type(job["delay"]) is not int or job["delay"] not in DELAYS:
             raise ValueError("invalid reaction delay")
@@ -136,7 +146,7 @@ def sync_dir(path):
         os.close(fd)
 
 
-def execute(job, stage, plan, checkout, output, expected, inputs, artifact=None):
+def execute(job, stage, plan, checkout, output, expected, inputs, artifact=None, *, deadline=None, now=utc_now):
     tool, freezes = TOOLS[job["kind"]]
     with tempfile.TemporaryDirectory(prefix=".research-", dir=output.parent) as temp:
         staging = Path(temp) / "complete"
@@ -147,8 +157,10 @@ def execute(job, stage, plan, checkout, output, expected, inputs, artifact=None)
             command += [stage, "--artifact", str(dst_artifact if stage == "freeze" else artifact[0])]
             if stage == "evaluate":
                 command += ["--artifact-sha256", artifact[1]]
-            elif "delay" in job:
+            if "delay" in job and (stage == "freeze" or job["kind"] == "joint_temporal"):
                 command += ["--delay", str(job["delay"])]
+            if job["kind"] == "joint_temporal":
+                command += ["--architecture", job["architecture"]]
         command += ["--registry", str(plan["registry"]), "--registry-sha256", plan["registry_sha256"]]
         if "head" in job:
             command += ["--head", job["head"]]
@@ -158,7 +170,11 @@ def execute(job, stage, plan, checkout, output, expected, inputs, artifact=None)
         # and thread limits rather than inheriting ambient credentials.
         env = {name: os.environ[name] for name in ("PATH", "HOME", "LANG") if name in os.environ}
         env.update(OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1", PYTHONNOUSERSITE="1")
-        result = subprocess.run(command, env=env, cwd=checkout, capture_output=True, text=True, timeout=3600, check=False)
+        env["SLEDGEHAMMER_OFFBOX_WORKER"] = "1"  # tick verified off-box and resource preflight
+        timeout = min(3600, deadline - now()) if deadline is not None else 3600
+        if timeout <= 0:
+            raise ValueError("freeze deadline passed before training")
+        result = subprocess.run(command, env=env, cwd=checkout, capture_output=True, text=True, timeout=timeout, check=False)
         if result.returncode:
             raise RuntimeError(f"research worker failed ({result.returncode}): {result.stderr[-1500:].strip()}")
         report = json.loads(result.stdout)
@@ -182,6 +198,8 @@ def execute(job, stage, plan, checkout, output, expected, inputs, artifact=None)
             with path.open("rb") as written:
                 os.fsync(written.fileno())
         sync_dir(staging)
+        if deadline is not None and now() >= deadline:
+            raise ValueError("freeze deadline passed before durable publication")
         staging.rename(output)
         sync_dir(output.parent)
 
@@ -241,6 +259,18 @@ def tick(schedule_path, schedule_sha, output, *, now=utc_now):
             purpose = "freeze" if TOOLS[kind][1] else "diagnostic"
             developed = output / f"{name}.{purpose}"
             try:
+                if kind == "liquidity_tail":
+                    evaluated = output / f"{name}.evaluate"
+                    proof = {**expected, "stage": "evaluate"}
+                    if now() < end:
+                        events[name] = "WAITING_FOR_PROSPECTIVE"
+                    else:
+                        if completion(evaluated, proof) is None:
+                            preflight(output, GIB)
+                            inputs = {"prospective": checked_input(job["prospective"], plan.digest, "prospective")}
+                            execute(job, "evaluate", schedule, checkout, evaluated, proof, inputs)
+                        events[name] = "EVALUATE_COMPLETE"
+                    continue
                 frozen = completion(developed, {**expected, "stage": purpose})
                 moment = now()
                 if not ready <= moment:
@@ -249,16 +279,17 @@ def tick(schedule_path, schedule_sha, output, *, now=utc_now):
                     if moment >= start:
                         events[name] = "MISSED_FREEZE_WINDOW"
                         continue
-                    preflight(output, 4 * GIB if kind == "engine_c" else GIB)
+                    preflight(output, {"engine_c": 4 * GIB, "joint_temporal": 2 * GIB}.get(kind, GIB))
                     inputs = {k: checked_input(job[k], plan.digest, k) for k in ("fit", "calibration")}
-                    execute(job, purpose, schedule, checkout, developed, {**expected, "stage": purpose}, inputs)
+                    execute(job, purpose, schedule, checkout, developed, {**expected, "stage": purpose}, inputs,
+                            deadline=start, now=now)
                     events[name] = purpose.upper() + "_COMPLETE"
                 elif moment < end or purpose == "diagnostic":
                     events[name] = "WAITING_FOR_PROSPECTIVE" if purpose == "freeze" else "DIAGNOSTIC_COMPLETE"
                 else:
                     evaluated = output / f"{name}.evaluate"
                     if completion(evaluated, {**expected, "stage": "evaluate"}) is None:
-                        preflight(output, GIB)
+                        preflight(output, 2 * GIB if kind == "joint_temporal" else GIB)
                         inputs = {"prospective": checked_input(job["prospective"], plan.digest, "prospective")}
                         artifact = (developed / "artifact.json", frozen["checksums"]["artifact.json"])
                         execute(job, "evaluate", schedule, checkout, evaluated, {**expected, "stage": "evaluate"}, inputs, artifact)

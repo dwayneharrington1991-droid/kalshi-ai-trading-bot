@@ -1,0 +1,93 @@
+{
+  "adopted_registry_sha256": "PENDING_OPERATOR_ADOPTION",
+  "checkout": "/private/sledgehammer/checkouts/f53da14bcfca488bac12f3b2fc9e7cd51ab059af",
+  "jobs": [
+    {
+      "calibration": {
+        "receipt": "/private/sledgehammer/master-v1-executable/receipts/adverse-excursion-120.calibration.json"
+      },
+      "fit": {
+        "receipt": "/private/sledgehammer/master-v1-executable/receipts/adverse-excursion-120.fit.json"
+      },
+      "head": "adverse_excursion_120",
+      "kind": "master",
+      "name": "adverse-excursion-120",
+      "prospective": {
+        "receipt": "/private/sledgehammer/master-v1-executable/receipts/adverse-excursion-120.prospective.json"
+      }
+    },
+    {
+      "calibration": {
+        "receipt": "/private/sledgehammer/master-v1-executable/receipts/conditional-time-to-target-120.calibration.json"
+      },
+      "fit": {
+        "receipt": "/private/sledgehammer/master-v1-executable/receipts/conditional-time-to-target-120.fit.json"
+      },
+      "head": "conditional_time_to_target_120",
+      "kind": "master",
+      "name": "conditional-time-to-target-120",
+      "prospective": {
+        "receipt": "/private/sledgehammer/master-v1-executable/receipts/conditional-time-to-target-120.prospective.json"
+      }
+    },
+    {
+      "calibration": {
+        "receipt": "/private/sledgehammer/master-v1-executable/receipts/deterioration-120.calibration.json"
+      },
+      "fit": {
+        "receipt": "/private/sledgehammer/master-v1-executable/receipts/deterioration-120.fit.json"
+      },
+      "head": "deterioration_120",
+      "kind": "master",
+      "name": "deterioration-120",
+      "prospective": {
+        "receipt": "/private/sledgehammer/master-v1-executable/receipts/deterioration-120.prospective.json"
+      }
+    },
+    {
+      "calibration": {
+        "receipt": "/private/sledgehammer/master-v1-executable/receipts/expected-net-120.calibration.json"
+      },
+      "fit": {
+        "receipt": "/private/sledgehammer/master-v1-executable/receipts/expected-net-120.fit.json"
+      },
+      "head": "expected_net_120",
+      "kind": "master",
+      "name": "expected-net-120",
+      "prospective": {
+        "receipt": "/private/sledgehammer/master-v1-executable/receipts/expected-net-120.prospective.json"
+      }
+    },
+    {
+      "calibration": {
+        "receipt": "/private/sledgehammer/master-v1-executable/receipts/future-bid-120.calibration.json"
+      },
+      "fit": {
+        "receipt": "/private/sledgehammer/master-v1-executable/receipts/future-bid-120.fit.json"
+      },
+      "head": "future_bid_120",
+      "kind": "master",
+      "name": "future-bid-120",
+      "prospective": {
+        "receipt": "/private/sledgehammer/master-v1-executable/receipts/future-bid-120.prospective.json"
+      }
+    },
+    {
+      "calibration": {
+        "receipt": "/private/sledgehammer/master-v1-executable/receipts/target-hit-120.calibration.json"
+      },
+      "fit": {
+        "receipt": "/private/sledgehammer/master-v1-executable/receipts/target-hit-120.fit.json"
+      },
+      "head": "target_hit_120",
+      "kind": "master",
+      "name": "target-hit-120",
+      "prospective": {
+        "receipt": "/private/sledgehammer/master-v1-executable/receipts/target-hit-120.prospective.json"
+      }
+    }
+  ],
+  "registry": "/private/sledgehammer/master-v1-executable/master-v1-executable-20261214-proposal-a078c34.json",
+  "registry_sha256": "8ec8e06adfd3f0e2f29e8deb3a76cee7891fed91007b15f8fc9b5838abe448cb",
+  "schema": "sledgehammer-worker.v1"
+}

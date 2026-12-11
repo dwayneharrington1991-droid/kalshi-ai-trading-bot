@@ -1,0 +1,24 @@
+{
+  "adopted_registry_sha256": "PENDING_OPERATOR_ADOPTION",
+  "checkout": "/private/sledgehammer/checkouts/ede1618832eb87caa2da246bb8ea849bf457c245",
+  "jobs": [
+    {
+      "architecture": "gru",
+      "calibration": {
+        "receipt": "/private/sledgehammer/joint-temporal/receipts/temporal-gru-d5.calibration.json"
+      },
+      "delay": 5,
+      "fit": {
+        "receipt": "/private/sledgehammer/joint-temporal/receipts/temporal-gru-d5.fit.json"
+      },
+      "kind": "joint_temporal",
+      "name": "temporal-gru-d5",
+      "prospective": {
+        "receipt": "/private/sledgehammer/joint-temporal/receipts/temporal-gru-d5.prospective.json"
+      }
+    }
+  ],
+  "registry": "/private/sledgehammer/joint-temporal/joint-temporal-20261218-proposal.json",
+  "registry_sha256": "7c7daeb042924f4083a50c4417492698bd32026e1d0564a7abe829349c52f456",
+  "schema": "sledgehammer-worker.v1"
+}

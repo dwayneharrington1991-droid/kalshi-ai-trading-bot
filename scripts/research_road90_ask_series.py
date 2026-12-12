@@ -14,7 +14,8 @@ sys.path.insert(0, str(HERE))
 import research_road90_book as BK  # noqa: E402
 
 
-def ask_series_from_recordings(paths) -> dict:
+def top_series_from_recordings(paths) -> dict:
+    """{ticker: [(receipt_time, yes_bid, yes_ask), ...]} from valid two-sided books only."""
     books: dict = {}
     series: dict = {}
     for path in sorted(paths):
@@ -41,5 +42,19 @@ def ask_series_from_recordings(paths) -> dict:
                 continue
             top = books[tk].top()
             if top is not None:
-                series.setdefault(tk, []).append((received, float(top["ask"])))
+                series.setdefault(tk, []).append((received, float(top["bid"]), float(top["ask"])))
     return series
+
+
+def ask_series_from_recordings(paths) -> dict:
+    """Executable YES ask series: {ticker: [(t, yes_ask)]}."""
+    return {tk: [(t, a) for t, _, a in v] for tk, v in top_series_from_recordings(paths).items()}
+
+
+def side_ask_series(top_series: list, side: str) -> list:
+    """Executable ASK for the side bought. YES: yes_ask. NO: 1 - yes_bid (the NO ask). Never mixes the two."""
+    if side == "yes":
+        return [(t, a) for t, _, a in top_series]
+    if side == "no":
+        return [(t, round(1.0 - b, 4)) for t, b, _ in top_series]
+    raise ValueError("side must be yes or no")

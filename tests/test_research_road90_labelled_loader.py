@@ -42,3 +42,15 @@ def test_no_onset_gives_label_zero(tmp_path):
     series = {"KX-1": [(0.0, 0.40), (10.0, 0.40), (16.0, 0.41)]}
     rows = [{"t": 0.0, "engine_id": "C", "probability": 0.4, "market_ticker": "KX-1", "side": "yes", "horizon_s": 15.0}]
     assert L.attach_ask_rise_labels(rows, series)[0]["label"] == 0
+
+
+def test_down_row_is_labelled_from_the_no_side_series():
+    # NO ask rises 0.40 -> 0.43 (YES bid falls from 0.60 to 0.57): onset inside 15 s for a DOWN contract
+    yes_top = {"KX-1": {"no": [(0.0, 0.40), (5.0, 0.43), (20.0, 0.44)], "yes": []}}
+    rows = [{"t": 0.0, "engine_id": "C", "probability": 0.4, "market_ticker": "KX-1", "side": "no", "horizon_s": 15.0}]
+    assert L.attach_ask_rise_labels(rows, yes_top)[0]["label"] == 1
+
+
+def test_yes_row_never_uses_the_no_series():
+    rows = [{"t": 0.0, "engine_id": "C", "probability": 0.4, "market_ticker": "KX-1", "side": "yes", "horizon_s": 15.0}]
+    assert L.attach_ask_rise_labels(rows, {"KX-1": {"no": [(0.0, 0.40), (5.0, 0.60)], "yes": []}}) == []

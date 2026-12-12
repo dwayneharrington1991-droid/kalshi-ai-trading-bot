@@ -45,10 +45,12 @@ def load_probability_rows(shadow_log: Path, horizon_s: float = LABEL_HORIZON_S) 
 
 
 def attach_ask_rise_labels(rows: list, ask_series: dict) -> list:
-    """ask_series: {market_ticker: [(t, executable_ask), ...] sorted by t}. Adds label 0/1 to rows with full coverage."""
+    """ask_series: {market_ticker: [(t, executable_ask), ...] sorted by t} for the YES side, or
+    {market_ticker: {"yes": [...], "no": [...]}} for both sides. The row's own side selects the series."""
     out = []
     for r in rows:
-        series = ask_series.get(r["market_ticker"]) or []
+        src = ask_series.get(r["market_ticker"]) or []
+        series = src.get(r["side"], []) if isinstance(src, dict) else (src if r["side"] == "yes" else [])
         if not series or series[-1][0] < r["t"] + LB.ASK_RISE_WINDOW_S:
             continue                              # no full label window: dropped, never guessed
         onset = LB.ask_rise_2c(series, r["t"])

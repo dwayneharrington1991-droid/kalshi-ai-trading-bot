@@ -22,3 +22,9 @@ def test_ask_is_one_minus_best_no_bid_and_gap_clears_state(tmp_path):
     assert s["KX-1"][0] == (1.0, 0.5)            # ask = 1 - best NO bid = 1 - 0.50
     assert all(t != 2.0 for t, _ in s["KX-1"])   # nothing is emitted from the invalidated period
     assert s["KX-1"][-1] == (3.0, 0.5)
+
+
+def test_side_ask_series_uses_no_ask_for_no_side():
+    top = [(1.0, 0.40, 0.42), (2.0, 0.44, 0.46)]
+    assert AS.side_ask_series(top, "yes") == [(1.0, 0.42), (2.0, 0.46)]
+    assert AS.side_ask_series(top, "no") == [(1.0, 0.6), (2.0, 0.56)]   # NO ask = 1 - YES bid

@@ -26,12 +26,39 @@ RECORD_DIR = HOME / "recordings"
 
 
 def default_ask_series(files) -> dict:
-    """Executable ask series from the eligible recordings only (never from files that are not marked eligible)."""
-    return AS.ask_series_from_recordings([RECORD_DIR / f for f in files])
+    """Both sides' executable ask series from the eligible recordings only (never from unmarked files)."""
+    top = AS.top_series_from_recordings([RECORD_DIR / f for f in files])
+    return {tk: {"yes": AS.side_ask_series(v, "yes"), "no": AS.side_ask_series(v, "no")} for tk, v in top.items()}
+
+
+def evaluate_holdout(rows: list, weights: dict, cut: float) -> dict:
+    """Chronological holdout (t > cut): MASTER = weighted mean of engine probabilities (weights fitted before cut).
+    Reports Brier and calibration bins. No after-fee profit: no executable exit labels exist yet."""
+    held = [r for r in rows if r["t"] > cut and r["engine_id"] in weights]
+    if not held:
+        return {"n_holdout": 0, "status": "awaiting_data"}
+    by_t: dict = {}
+    for r in held:
+        by_t.setdefault((r["t"], r["market_ticker"], r["side"], r["horizon_s"]), []).append(r)
+    preds = []
+    for key, group in by_t.items():
+        total = sum(weights[g["engine_id"]] for g in group)
+        p = sum(weights[g["engine_id"]] * g["probability"] for g in group) / total
+        preds.append((p, group[0]["label"]))
+    brier = sum((p - y) ** 2 for p, y in preds) / len(preds)
+    bins = [[0, 0.0, 0.0] for _ in range(5)]
+    for p, y in preds:
+        b = min(4, int(p * 5))
+        bins[b][0] += 1
+        bins[b][1] += p
+        bins[b][2] += y
+    calib = [{"n": n, "mean_pred": (sp / n if n else None), "freq": (sy / n if n else None)} for n, sp, sy in bins]
+    return {"n_holdout": len(preds), "status": "evaluated", "brier_master": brier, "calibration": calib,
+            "after_fee_profit": "not measured: no executable exit labels"}
 
 
 def one_run(ask_series_fn=default_ask_series, shadow_dir: Path = SHADOW_DIR, out_dir: Path = OUT_DIR,
-            marker: Path = MARKER) -> dict:
+            marker: Path = MARKER, min_n: int = MF.MIN_N_DEFAULT) -> dict:
     def eligible():
         if not marker.exists():
             return False
@@ -47,7 +74,12 @@ def one_run(ask_series_fn=default_ask_series, shadow_dir: Path = SHADOW_DIR, out
             return {"status": "awaiting_data", "reason": "no labelled rows (price series not available)"}
         times = sorted(r["t"] for r in rows)
         cut = times[int(len(times) * 0.7)]          # chronological split: last 30% is never used for the fit
-        return MF.fit_weights(rows, train_end_t=cut, scored_start_t=cut)
+        train = [r for r in rows if r["t"] <= cut]
+        fitted = MF.fit_weights(train, train_end_t=cut, scored_start_t=cut, min_n_per_engine=min_n)
+        if fitted.get("status") != "fitted":
+            return fitted
+        ev = evaluate_holdout(rows, fitted["weights"], cut)
+        return {**fitted, "evaluation": ev}
 
     return TO.run_once(eligible, load_rows, fit, out_dir)
 

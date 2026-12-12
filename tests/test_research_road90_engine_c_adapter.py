@@ -31,12 +31,16 @@ def test_real_reference_window_reproduces_training_output_and_validates(name, ma
     assert out.engine_version.startswith(CA.SCOPE)
 
 
-def test_stale_book_abstains_with_reason(manifest, series):
-    name = "gated_gru"
-    pred, meta, fp = CA.load_predictor(name, manifest)
-    st = series[meta["reference_ticker"]]
-    late_t = st[-1][0] + 1000.0  # far beyond the last observed state
-    out = CA.emit(pred, meta, fp, st, meta["reference_ticker"], "yes", late_t, emitted_at=late_t + 0.1)
+def test_stale_book_abstains_with_reason():
+    # Use the real inference gate without constructing a network. The stale path must return
+    # before consulting network weights, private state, or a fitted normalizer.
+    pred = CA.INF.Predictor.__new__(CA.INF.Predictor)
+    pred.name, pred.W = "gated_gru", CA.WINDOW
+    levels, _ = CA.tz.levels_from_book({.40: 5}, {.58: 5})
+    states = [(float(t), levels) for t in range(CA.WINDOW)]
+    late_t = 1000.
+    out = CA.emit(pred, {"file_sha256": "a" * 64}, "b" * 64, states, "KXBTC15M-TEST", "yes",
+                  late_t, emitted_at=late_t + .1)
     assert out.abstain and out.probability is None and out.abstain_reason == "no_fresh_state"
 
 

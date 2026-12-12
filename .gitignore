@@ -226,3 +226,7 @@ secrets.yaml
 *.db-shm
 *.dashboard.lock
 .dashboard-launch.lock
+
+# Claude Code stop gate state (local only)
+.claude/state/
+.claude/ROAD90_STOP

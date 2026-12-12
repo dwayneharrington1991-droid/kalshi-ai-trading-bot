@@ -113,6 +113,7 @@ Labels on assignment headers are informational only. Previous completion notes a
 ## 15. Verification and CI
 - [ ] Run the focused research test suites and record counts.
 - [ ] Run the full repository test suite; record failures and fix regressions.
+  - Run 2026-12-11 (`--continue-on-collection-errors`): 2,206 passed, 65 failed, 47 errors, 76 skipped, 609 s. All 45 collection errors are `fcntl` (POSIX-only) imports. No ROAD TO 90 research test fails. Failures are in production and operations modules (Oracle deployment, dashboards, signals, upgrades, verification); each failure's cause is NOT individually diagnosed yet. Full list in the run's summary file (not committed).
 - [ ] Exact-commit hosted CI on the final commit of each section.
 
 ## 16. FLIP WARNING — extreme anticipatory reversal intelligence (command 90146)

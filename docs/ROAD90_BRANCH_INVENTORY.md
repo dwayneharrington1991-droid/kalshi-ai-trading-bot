@@ -157,5 +157,5 @@ fcntl) in src/ and scripts/. Worktrees removed after each check. No merge.
 Result: 62 of 62 remaining branches contain POSIX-only imports in 4 to 8 files (20 branches: 4 files; 23: 6; 17: 7; 1: 5; 1: 8).
 Test collection on Windows was NOT captured by this screen (the collect column came back empty), so no collection count is claimed here.
 Consequence: no branch in the inventory is integration-ready on Windows. Content review (research claims, test evidence)
-is done for 5 branches only (kxbtc15m-signals-display, final-candle-integration, ai-intelligence-independent-audit,
-opening-gap-repair, opening-reset-repair, urgent-preview-ai-repair: six, see above). The other 56 need content review.
+is done for 6 branches (kxbtc15m-signals-display, final-candle-integration, ai-intelligence-independent-audit,
+opening-gap-repair, opening-reset-repair, urgent-preview-ai-repair). The other 56 need content review.

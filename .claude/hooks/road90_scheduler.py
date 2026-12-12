@@ -66,8 +66,8 @@ def plan(tasks, owner="CLAUDE", now=None):
     ready.sort(key=key)
     # A due recheck is informational only; it never displaces runnable work.
     due = sorted([t for t in waiting if t["owner"] == owner
-                  and t.get("next_check_at") is not None
-                  and t["next_check_at"] <= now], key=key)
+                  and t["status"] in {"WAITING FOR CI", "WAITING FOR TEST"}
+                  and t.get("next_check_at", 0) <= now], key=key)
     return {"ready": ready, "waiting": waiting, "blocked": blocked, "due": due}
 
 
@@ -87,13 +87,28 @@ def atomic_json(path, value):
 
 def main(argv=None):
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["plan", "due", "hook"])
+    parser.add_argument("mode", choices=["plan", "due", "hook", "record-check"])
+    parser.add_argument("--id")
+    parser.add_argument("--interval", type=int, default=900)
+    parser.add_argument("--evidence")
     args = parser.parse_args(argv)
     if STOP.exists():
         return 0
     try:
-        tasks = json.loads(QUEUE.read_text(encoding="utf-8"))["tasks"]
+        document = json.loads(QUEUE.read_text(encoding="utf-8"))
+        tasks = document["tasks"]
         result = plan(tasks)
+        if args.mode == "record-check":
+            if not args.id or not args.evidence or not 300 <= args.interval <= 3600:
+                raise ValueError("record-check requires --id, --evidence and interval 300..3600")
+            item = validate(tasks).get(args.id)
+            if item is None or item["owner"] != "CLAUDE" or item["status"] not in WAITING:
+                raise ValueError("only a Claude-owned waiting task may record a check")
+            item["last_checked_at"] = time.time()
+            item["next_check_at"] = item["last_checked_at"] + args.interval
+            item["last_check_evidence"] = args.evidence
+            atomic_json(QUEUE, document)
+            return 0
         if args.mode == "due":
             print(json.dumps(result["due"], indent=2))
             return 0

@@ -17,6 +17,7 @@ from research_master_v1 import MIN_MARKETS
 from research_scalp import exit_net, fee, num
 from research_scalp_adaptive_targets import fixed_bid
 from research_scalp_execution_audit import ARRIVAL_WINDOW, MAX_AGE, execute_exit, first_order_quote, price
+from research_road90_setups import group_vector, recognize
 from research_sledgehammer_cohort import market_stream, pinned_json, registry, utc_now
 from research_xex import cluster_ci
 
@@ -218,7 +219,7 @@ def proxy_reference(rows, times, decision, side):
             float(values[-1] / max(1., np.std(values))))
 
 
-def collect(markets, delay, snapshots, flow=None):
+def collect(markets, delay, snapshots, flow=None, *, setups=False):
     result = defaultdict(list)
     for market in markets:
         for context, rows, times, multiplier, entry in opportunities(market, delay, flow):
@@ -234,6 +235,14 @@ def collect(markets, delay, snapshots, flow=None):
             book = tuple(context["features"].get(name) for name in BOOK_FIELDS)
             pressure = tuple(context["features"].get(name) for name in FLOW_FEATURES)
             reference = proxy_reference(rows, times, decision, side)
+            setup_fields = {}
+            if setups:
+                quote_setups, flow_setups, complement, strata = recognize(rows, times, side, decision, opened, flow)
+                setup_fields = {"setup_flags": quote_setups, "setup_context": strata,
+                                "setup_fast": group_vector(quote_setups, (15, 30, 60)),
+                                "setup_slow": group_vector(quote_setups, (120, 180)),
+                                "setup_flow": group_vector(flow_setups, (30, 60)),
+                                "complement": complement}
             # With fee multiplier <= 10, the unrounded exit fee is less than sale proceeds.
             # Keep one cent for a possible rounded fee above a fractional-cent sale.
             risk_bound = ask + fee(ask, 1, multiplier) + .01
@@ -246,7 +255,7 @@ def collect(markets, delay, snapshots, flow=None):
                                   "book": book if None not in book else None, "proxy_reference": reference,
                                   "flow": pressure if None not in pressure else None,
                                   "labels": labels, "status": status, "exit_net": exits,
-                                  "risk_bound": risk_bound})
+                                  "risk_bound": risk_bound, **setup_fields})
     return result
 
 
@@ -315,6 +324,33 @@ def anchored_residual(train, assessment):
     return np.clip([r["bid"] + residual.get(bid_band(r), pooled) for r in assessment], 0, 1)
 
 
+def diverse_engines(predictions, actual, tickers, binary):
+    """Keep the quote control and retain improving, nonredundant OOF engine scores."""
+    values = predictions - np.asarray(actual)[:, None]
+    losses = values ** 2 if binary else abs(values)
+    index = defaultdict(list)
+    for i, ticker in enumerate(tickers):
+        index[ticker].append(i)
+    markets = list(index.values())
+    market_loss = np.mean([losses[group].mean(axis=0) for group in markets], axis=0)
+    residual = np.asarray([values[group].mean(axis=0) for group in markets])
+    kept = []
+    for column in sorted(range(1, len(market_loss)), key=lambda j: (market_loss[j], j)):
+        if market_loss[column] >= market_loss[0]:
+            continue
+        active = residual[:, column]
+        correlated = any(active.std() > 0 and residual[:, k].std() > 0
+                         and np.corrcoef(active, residual[:, k])[0, 1] >= .98 for k in kept)
+        if not correlated:
+            kept.append(column)
+    return [0, *kept]
+
+
+def regime_stack(scores, rows):
+    wide = np.asarray([r["spread"] > .03 for r in rows], dtype=float)
+    return np.column_stack((scores, wide, scores * wide[:, None]))
+
+
 def train_forecasts(fit, assess, head, names):
     observed = [r for r in fit if head in r["labels"]]
     if markets_count(observed) < MIN_MARKETS or not assess:
@@ -353,6 +389,11 @@ def train_forecasts(fit, assess, head, names):
         x = np.asarray(oof)
         actual = [r["labels"][head] for r in targets]
         results["master_oof"] = fit_predict(x, actual, out, head in BINARY, 10.)
+        kept = diverse_engines(x, actual, [r["ticker"] for r in targets], head in BINARY)
+        results["master_oof_diverse"] = fit_predict(x[:, kept], actual, out[:, kept], head in BINARY, 10.)
+        if all(markets_count([r for r in targets if (r["spread"] > .03) == wide]) >= 10 for wide in (False, True)):
+            results["master_oof_liquidity_regime"] = fit_predict(regime_stack(x[:, kept], targets), actual,
+                                                                regime_stack(out[:, kept], assess), head in BINARY, 10.)
         for i, name in enumerate(names, 1):
             results[f"master_without_{name}"] = fit_predict(np.delete(x, i, axis=1), actual,
                                                             np.delete(out, i, axis=1), head in BINARY, 10.)

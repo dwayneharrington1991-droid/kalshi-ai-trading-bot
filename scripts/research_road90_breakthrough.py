@@ -10,15 +10,18 @@ import numpy as np
 from registry_fingerprints import closure
 from research_engine_c_streamed import preflight
 from research_lower_price_scalps import DELAYS, load_verified_flow
-from research_master_coordination import entry_bands, guard_cohort
+from research_master_coordination import guard_cohort
 from research_road90 import (HORIZONS, MIN_MARKETS, collect, fields, index_engines, matched_random, markets_count,
                              phase_quotes, purged, scores, target_economics, train_forecasts)
+from research_road90_setups import SETUPS, WINDOWS
 from research_sledgehammer_cohort import pinned_json, registry, utc_now
 from research_xex import cluster_ci
 
 TARGETS = (20, 25, 30, 35, 40)
 FAMILIES = {"quotes": (), "book": ("book",), "reference_proxy": ("proxy_reference",),
-            "executed_flow": ("flow",), "all_available_families": ("book", "proxy_reference", "flow")}
+            "executed_flow": ("flow",), "all_available_families": ("book", "proxy_reference", "flow"),
+            "fast_setups": ("setup_fast",), "slow_setups": ("setup_slow",),
+            "spot_flow_setups": ("setup_flow",), "complementary_quotes": ("complement",)}
 CUTS = (.50, .55, .60, .65, .70, .75, .80, .85, .90)
 MIN_TRADE_MARKETS = 20
 
@@ -54,8 +57,7 @@ def ready(rows, keys):
 
 
 def focus_band(rows):
-    bands = entry_bands([r["ask"] for r in rows])
-    return [r for r, band in zip(rows, bands) if band == "36-45"]
+    return [r for r in rows if .35 <= r["ask"] <= .45]
 
 
 def hgb_predict(train, assessment, head, keys):
@@ -123,6 +125,40 @@ def policy(fit, assessment, predict, p, cents):
             "assessment": target_economics(assessment, selected)["all"], "matched_random": expected}
 
 
+def setup_cases(rows, cents):
+    """Descriptive same-context case/control counts. Pair before opening any outcome label."""
+    result = {}
+    hit, net = f"gross_hit_{cents}c", f"gross_net_{cents}c"
+    coverage_groups = defaultdict(list)
+    for row in rows:
+        if row.get("setup_context") is not None:
+            coverage_groups[row["setup_context"]].append(row)
+    for width in WINDOWS:
+        for i, setup in enumerate(SETUPS):
+            matches = []
+            qualified = 0
+            for group in coverage_groups.values():
+                available = [r for r in group if width in r.get("setup_flags", {})]
+                present = [r for r in available if r["setup_flags"][width][i]]
+                absent = [r for r in available if not r["setup_flags"][width][i]]
+                qualified += len(present)
+                for case in present:
+                    choice = next((j for j, ref in enumerate(absent) if ref["ticker"] != case["ticker"]), None)
+                    if choice is not None:
+                        matches.append((case, absent.pop(choice)))
+            known_hits = [(x["labels"][hit], y["labels"][hit]) for x, y in matches
+                          if hit in x["labels"] and hit in y["labels"]]
+            known_net = [x["labels"][net] - y["labels"][net] for x, y in matches
+                         if net in x["labels"] and net in y["labels"]]
+            result[f"{width}s/{setup}"] = {"recognized": qualified, "matched": len(matches),
+                                        "matched_observed_hit_pairs": len(known_hits),
+                                        "hit_rate_case": sum(x for x, _ in known_hits) / len(known_hits) if known_hits else None,
+                                        "hit_rate_control": sum(y for _, y in known_hits) / len(known_hits) if known_hits else None,
+                                        "matched_observed_net_pairs": len(known_net),
+                                        "observed_net_difference": sum(known_net) / len(known_net) if known_net else None}
+    return result
+
+
 def compare(fit, assessment, cents, names):
     if not assessment or not fit:
         return {"status": "NO_ELIGIBLE_ROWS"}
@@ -157,18 +193,22 @@ def compare(fit, assessment, cents, names):
         def master(a, b):
             return train_forecasts(a, b, target, names).get("master_oof")
 
-        p = master(train, observed)
+        stack = train_forecasts(train, observed, target, names)
+        p = stack.get("master_oof")
         base = hgb_predict(train, observed, target, ()) if p is not None else None
+        variants = {name: stack[name] for name in ("master_oof", "master_oof_diverse", "master_oof_liquidity_regime")
+                    if name in stack}
         result["master"] = ({"rows": len(observed), "status": "INSUFFICIENT_COVERAGE"} if base is None else
                             {"rows": len(observed), "coverage": len(observed) / len(assessment),
                              "metrics": scores(observed, target,
                                                {"quote_logistic": train_forecasts(train, observed, target, ())["quote_logistic"],
-                                                "quote_hgb": base, "master_oof": p}),
+                                                "quote_hgb": base, **variants}),
                              "candidate_policy": policy(train, observed, master, p, cents),
                              "matched_quote_policy": policy(train, observed,
                                                             lambda a, b: hgb_predict(a, b, target, ()), base, cents)})
     return {"status": "DEVELOPMENT_ONLY", "assessment_rows": len(assessment),
-            "assessment_markets": markets_count(assessment), "families": result}
+            "assessment_markets": markets_count(assessment), "families": result,
+            "descriptive_setup_cases": setup_cases(assessment, cents)}
 
 
 def main():
@@ -210,13 +250,13 @@ def main():
         output = {}
         for delay in sorted(set(a.delay or DELAYS)):
             fit, assessment = [collect(phase_quotes(getattr(a, f"{p}_quotes"), getattr(a, f"{p}_quotes_sha256"), plan, p),
-                                       delay, engines[p], flow[p]) for p in ("fit", "calibration")]
+                                       delay, engines[p], flow[p], setups=True) for p in ("fit", "calibration")]
             horizons = {}
             for h in HORIZONS:
                 train_rows, assessment_rows = focus_band(fit[h]), focus_band(assessment[h])
                 horizons[h] = {c: compare(train_rows, assessment_rows, c, tuple(versions)) for c in TARGETS}
             output[delay] = horizons
-        print(json.dumps({"mode": "development_only", "band": "36-45", "registry_sha256": plan.digest,
+        print(json.dumps({"mode": "development_only", "band": "35-45", "registry_sha256": plan.digest,
                           "by_delay": output}, allow_nan=False))
     except (OSError, KeyError, TypeError, ValueError) as exc:
         parser.error(str(exc))

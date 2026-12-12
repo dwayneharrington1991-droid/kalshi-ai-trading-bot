@@ -136,6 +136,26 @@ Research-only until independently validated. Live Telegram delivery remains gate
 - [ ] Engine K, MASTER AI, neural-network, order-flow and cross-exchange requirements from earlier commands are preserved as sections 4, 5, 10 and 11 and remain unchanged.
 - [ ] Live FLIP WARNING test: [AWAITING DATA: a validated FLIP detector and an explicit authorization to deliver research warnings to Telegram].
 
+## 17. Command 90148 — continuation (new subtasks; preserved, not yet executed unless marked)
+- [x] Engine A threshold discrepancy resolved by reading the code (no production change): the model JSON `call_threshold` (0.1156) is the 60th percentile of |p−0.5| on the training set (`research_xex.export_model`), a coverage gate. The live Engine A BUY floor is the explicit `FLOOR = 0.70` in `scripts/scalp_opportunity.py` (line ~229), matching the frozen study; that code never reads `call_threshold`. The adapter likewise ignores it. Frozen artifacts unchanged.
+- [ ] Baseline comparison for the 74 failing test files: run the suite at the unmodified base commit 1b20b52 (worktree `wt-base-1b20b52`) and compare the failure lists. Pre-check done: none of the 74 failing files was changed by this branch (`git diff 1b20b52 HEAD`).
+- [ ] Recover or implement Engine H (no module identified): locate or define the settlement-minute model with official outcomes, then adapt.
+- [ ] Recover or implement Engine J (no module, no registered study): define a registered anticipation study first, then adapt.
+- [ ] Engine F regime: implement the regime features (range extremes, momentum x volatility) on the real local snapshots and adapt.
+- [ ] Engines F and I real predictive models: train a registered model on eligible data and evaluate against baselines; an always-abstaining adapter is not a completed engine. Blocked on eligible multi-day data (see item 2).
+- [ ] Obtain eligible Oracle research datasets through existing read-only access using a consistent snapshot (order-book, executed-flow, derivatives, calibration, crossmarket). Never run heavy queries on production.
+- [ ] Engine D remaining architectures: Chronos-2, Chronos-Bolt small, TiRex, TimesFM 2.5. Investigate supported horizons (Chronos recommends at most 64 steps).
+- [ ] Improve the seven neural networks: overfitting, feature quality, calibration, label definition, class imbalance, chronological market-level evaluation; both UP and DOWN; all approved targets and horizons.
+- [ ] MASTER AI: matched prediction targets per engine, calibrated reliability, engine weighting, abstention, individual contribution tests. Never average probabilities of different outcomes or horizons.
+- [ ] Live inference, continuous scanning, intelligent SELL monitoring, realistic execution modeling (fees, slippage, liquidity, reaction delay), outcome scoreboard.
+- [ ] Telegram research transport for SCALP CALL, SELL WATCH and FLIP WARNING, research-only, gated on model eligibility. Operational tests with a mock transport first.
+- [ ] Command 90145 anticipatory reversal detection over the whole market at 5, 10, 15, 20, 30, 45, 60 and 120 s warning horizons, separating anticipated from confirmed reversals.
+- [ ] Command 90146 extreme reversals down to 0.1¢ where executable, prioritizing the final 60–120 s; qualified warnings sent immediately.
+- [ ] Engine E model artifact path mismatch: resolved in isolated research only; production file placement remains the owner's decision.
+- [ ] Review and recover outstanding Codex and Copilot work from accessible branches (30+ `origin/codex/*` branches are visible; none reviewed yet).
+- [ ] Verify exact-commit Linux CI for the final commit of each section.
+- [ ] Persistent research runner: re-evaluate dataset eligibility and execute approved experiments when new data qualifies, under the same retry bound and emergency stop.
+
 ## Protected studies
 - BIDSHADOW-2 and MASTER v1 untouched.
 

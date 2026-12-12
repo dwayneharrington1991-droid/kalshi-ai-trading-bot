@@ -21,6 +21,7 @@ RUN_SECONDS = 43200  # each child run; the supervisor restarts it after the wind
 FAST_FAIL_SECONDS = 60
 PROGRESS_SECONDS = 300  # no new output for this long while the child runs -> restart it
 POLL_SECONDS = 15  # how often the supervisor checks the child and the heartbeat
+STOP_GRACE_SECONDS = 120  # after the stop file, wait this long for the recorder to flush and exit before killing
 BASE_DELAY_SECONDS = 10  # restart delay after a normal exit or restart
 RECORDINGS = KEY_DIR / "recordings"
 
@@ -104,9 +105,15 @@ def _run() -> None:
                 code = child.wait(timeout=POLL_SECONDS)
             except subprocess.TimeoutExpired:
                 if STOP.exists():
-                    log("stop file present; stopping recorder")
-                    child.kill()
-                    code = child.wait()
+                    # Graceful stop: the recorder sees the stop file itself, writes its final records and
+                    # closes (atomic finalisation). Kill only if it has not exited within the grace period.
+                    log("stop file present; waiting for recorder to flush and exit")
+                    try:
+                        code = child.wait(timeout=STOP_GRACE_SECONDS)
+                    except subprocess.TimeoutExpired:
+                        log(f"recorder did not exit within {STOP_GRACE_SECONDS}s; killing")
+                        child.kill()
+                        code = child.wait()
                 elif time.time() - newest_output_mtime(started) > PROGRESS_SECONDS:
                     log(f"no output for {PROGRESS_SECONDS}s; restarting recorder")
                     child.kill()

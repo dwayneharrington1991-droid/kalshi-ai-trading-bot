@@ -41,7 +41,7 @@ Labels on assignment headers are informational only. Previous completion notes a
 - [ ] Independent validation of any architecture: [AWAITING DATA: a registered fresh non-overlapping cohort with venue close times and at least several days of 35–45¢ candidates].
 
 ## 5. Engines A–K and MASTER
-- [ ] Inventory Engines A–K: outputs, versions, required inputs, timestamps.
+- [x] Inventory Engines A–K: outputs, versions, required inputs, timestamps (`docs/ENGINE_INVENTORY.md`). Evidence: each source file checked in this worktree with line count and last commit; status is from the 2026-12-02 status doc. Gaps stated in the document: engine H has no module identified by name; engine J has no module and no registered study; engine F's regime module is not identified; several module names in the status table are stale.
 - [ ] Define the engine output interface (schema with receipt timestamps and version), in code, with tests.
 - [ ] Individual evaluation of each engine that can run on the dev bundle; record which cannot and why.
 - [ ] MASTER causal combiner: forward-only weighting, abstention when engines disagree or data is stale; tests.

@@ -58,3 +58,27 @@ def test_non_finite_context_abstains():
 def test_unknown_model_is_refused():
     with pytest.raises(ValueError):
         A._check("chronos", CTX, 16)
+
+
+class FakeChronos2:
+    def predict_quantiles(self, inputs, prediction_length, quantile_levels):
+        import torch
+        n = prediction_length
+        q = torch.zeros((1, n, len(quantile_levels)))
+        m = torch.zeros((1, n))
+        return q, m
+
+
+def test_chronos2_accepts_longer_horizons_up_to_its_ceiling():
+    out = A.forecast_chronos2(FakeChronos2(), CTX, 180)
+    assert out["abstain"] is False and out["horizon"] == 180
+
+
+def test_chronos2_refuses_beyond_its_ceiling():
+    with pytest.raises(ValueError):
+        A.forecast_chronos2(FakeChronos2(), CTX, 1025)
+
+
+def test_chronos2_abstains_on_short_context():
+    out = A.forecast_chronos2(FakeChronos2(), CTX[:5], 64)
+    assert out["abstain"] is True

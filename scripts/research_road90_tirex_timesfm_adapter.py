@@ -51,3 +51,25 @@ def forecast_timesfm(model, context, horizon: int) -> dict:
     return {"model": "timesfm", "abstain": False, "abstain_reason": None, "horizon": horizon,
             "median": [float(v) for v in np.asarray(point)[0].tolist()],
             "quantiles": [[float(v) for v in row] for row in np.asarray(quant)[0].tolist()]}
+
+
+# Chronos-2 (approved 90155 for longer experimental horizons). Verified shapes: 64, 180, 1024 and 1100 steps.
+CHRONOS2_MAX_HORIZON = 1024
+
+
+def forecast_chronos2(pipe, context, horizon: int) -> dict:
+    """pipe: a loaded chronos Chronos-2 pipeline (BaseChronosPipeline). Input is a 3-D tensor (series, variates, history)."""
+    if horizon < 1 or horizon > CHRONOS2_MAX_HORIZON:
+        raise ValueError(f"chronos2 horizon must be 1..{CHRONOS2_MAX_HORIZON}")
+    if len(context) < MIN_CONTEXT:
+        return {"model": "chronos2", "abstain": True, "abstain_reason": f"context_too_short:{len(context)}<{MIN_CONTEXT}",
+                "horizon": horizon}
+    if any((not math.isfinite(float(x))) for x in context):
+        return {"model": "chronos2", "abstain": True, "abstain_reason": "non_finite_context", "horizon": horizon}
+    import torch
+    ctx = torch.tensor(list(map(float, context)), dtype=torch.float32).reshape(1, 1, -1)
+    q, m = pipe.predict_quantiles(ctx, prediction_length=horizon, quantile_levels=[0.1, 0.5, 0.9])
+    qq = q[0] if isinstance(q, (list, tuple)) else q
+    return {"model": "chronos2", "abstain": False, "abstain_reason": None, "horizon": horizon,
+            "median": [float(v) for v in torch.as_tensor(qq).reshape(horizon, -1)[:, 1].tolist()],  # 0.5 quantile column
+            "quantiles": [[float(v) for v in row] for row in torch.as_tensor(qq).reshape(horizon, -1).tolist()]}

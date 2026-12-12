@@ -79,7 +79,7 @@ def test_monitor_path_runs_no_evaluations_even_with_registry(tmp_path):
     prot.write_text("[]", encoding="utf-8")
     res = E.run(recordings=rec, state_path=tmp_path / "s.json", protected_path=prot, run_evaluations=False)
     # R90-111: the registry holds the integrity wrapper. The monitor passes run_evaluations=False, so nothing runs.
-    assert res["approved_evaluations_registered"] == ["integrity"] and res["evaluations_run"] == []
+    assert res["approved_evaluations_registered"] == ["integrity", "reversal_baseline_120"] and res["evaluations_run"] == []
 
 
 def test_registered_evaluation_runs_only_on_eligible(tmp_path, monkeypatch):
@@ -142,7 +142,7 @@ def test_lock_held_by_a_live_pid_is_refused(tmp_path):
 
 def test_registry_holds_only_the_path_signature_wrapper():
     import research_road90_eligibility as E
-    assert set(E.APPROVED_EVALUATIONS) == {"integrity"}
+    assert set(E.APPROVED_EVALUATIONS) == {"integrity", "reversal_baseline_120"}
 
 
 def test_registered_evaluation_runs_only_on_eligible_files(tmp_path):
@@ -157,4 +157,35 @@ def test_registered_evaluation_runs_only_on_eligible_files(tmp_path):
     protected.write_text("[]", encoding="utf-8")
     out = E.run(recordings=rec, state_path=tmp_path / "state.json", protected_path=protected, run_evaluations=True)
     assert out["evaluations_run"] == []  # empty file is not eligible, so nothing runs
-    assert out["approved_evaluations_registered"] == ["integrity"]
+    assert out["approved_evaluations_registered"] == ["integrity", "reversal_baseline_120"]
+
+
+def test_unchanged_finalized_file_is_not_reread_and_changed_file_is_(tmp_path, monkeypatch):
+    import os, time
+    rec = tmp_path / "rec"; rec.mkdir()
+    f = rec / "ws_c.jsonl"; _write(f, _rows([100.0, 110.0]))
+    old = time.time() - 7200; os.utime(f, (old, old))
+    prot = tmp_path / "p.json"; prot.write_text("[]", encoding="utf-8")
+    calls = []
+    real = E.check_file
+    monkeypatch.setattr(E, "check_file", lambda p, pr: (calls.append(p.name), real(p, pr))[1])
+    cache = tmp_path / "c.json"
+    E.run(recordings=rec, state_path=tmp_path / "s.json", protected_path=prot, run_evaluations=False, cache_path=cache)
+    E.run(recordings=rec, state_path=tmp_path / "s.json", protected_path=prot, run_evaluations=False, cache_path=cache)
+    assert calls == ["ws_c.jsonl"]  # second pass served from cache
+    _write(f, _rows([100.0, 110.0, 120.0])); os.utime(f, (old + 5, old + 5))
+    E.run(recordings=rec, state_path=tmp_path / "s.json", protected_path=prot, run_evaluations=False, cache_path=cache)
+    assert calls == ["ws_c.jsonl", "ws_c.jsonl"]  # changed file re-read
+
+
+def test_active_file_is_never_cached(tmp_path, monkeypatch):
+    rec = tmp_path / "rec"; rec.mkdir()
+    _write(rec / "ws_a.jsonl", _rows([100.0, 110.0]))
+    prot = tmp_path / "p.json"; prot.write_text("[]", encoding="utf-8")
+    calls = []
+    real = E.check_file
+    monkeypatch.setattr(E, "check_file", lambda p, pr: (calls.append(p.name), real(p, pr))[1])
+    cache = tmp_path / "c.json"
+    for _ in range(2):
+        E.run(recordings=rec, state_path=tmp_path / "s.json", protected_path=prot, run_evaluations=False, cache_path=cache)
+    assert calls == ["ws_a.jsonl", "ws_a.jsonl"]

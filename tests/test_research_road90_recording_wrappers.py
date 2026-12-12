@@ -95,3 +95,20 @@ def test_wrappers_never_modify_the_source(tmp_path):
     W.book_top_series(p, T)
     W.reversal_baseline(p, T, close_t=50.0)
     assert _sha(p) == before
+
+
+def test_scheduled_evaluation_abstains_without_cached_metadata(tmp_path):
+    p = _write(tmp_path / "ws_8.jsonl.gz", [_snapshot(1.0), _delta(2.0, "yes", 0.41, 1.0)])
+    out = W.scheduled_reversal_evaluation(p, cache_path=tmp_path / "none.json")
+    assert out["per_ticker"][T]["status"] == "abstain"
+    assert out["per_ticker"][T]["reason"] == "metadata_missing"
+
+
+def test_scheduled_evaluation_uses_cached_official_close_time(tmp_path):
+    import research_road90_market_meta as MM
+    p = _write(tmp_path / "ws_9.jsonl.gz", [_snapshot(1.0), _delta(2.0, "yes", 0.41, 1.0)])
+    cache = tmp_path / "m.json"
+    MM.fetch_missing([T], cache_path=cache, fetch=lambda t: {"open_t": 0.0, "close_t": 60.0, "status": "x", "fetched_at": 0.0})
+    out = W.scheduled_reversal_evaluation(p, cache_path=cache)
+    assert out["per_ticker"][T]["status"] in ("ok", "insufficient")  # decisions counted; never a rate below the floor
+    assert out["per_ticker"][T].get("reason") != "metadata_missing"

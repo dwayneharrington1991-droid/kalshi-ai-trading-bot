@@ -92,3 +92,29 @@ REGISTRY = {
     "book_top_series": book_top_series,
     "reversal_baseline_120": reversal_baseline,
 }
+
+
+def tickers_in(path: Path) -> list:
+    """Market tickers named in a recording (read-only, single pass)."""
+    seen = set()
+    for rec in B.iter_records(path):
+        m = rec.get("msg")
+        if isinstance(m, dict) and isinstance(m.get("market_ticker"), str):
+            seen.add(m["market_ticker"])
+    return sorted(seen)
+
+
+def scheduled_reversal_evaluation(path: Path, cache_path=None) -> dict:
+    """Registered evaluation: reversal baseline per ticker, using the OFFICIAL close time from the local metadata cache.
+    No network. A ticker without cached metadata abstains with 'metadata_missing'."""
+    import research_road90_market_meta as MM
+    kw = {} if cache_path is None else {"cache_path": cache_path}
+    out = {}
+    for t in tickers_in(path):
+        close_t = MM.close_time_for(t, **kw)
+        if close_t is None:
+            out[t] = _result("reversal_baseline_120", "abstain", 0, reason="metadata_missing")
+        else:
+            out[t] = reversal_baseline(path, t, close_t)
+    return {"experiment": "scheduled_reversal_baseline_120", "status": "ok" if out else "abstain",
+            "per_ticker": out}

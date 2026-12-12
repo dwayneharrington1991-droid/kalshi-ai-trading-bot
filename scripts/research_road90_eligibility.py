@@ -35,7 +35,13 @@ def _integrity_evaluation(path) -> dict:
     return W.integrity(Path(path))
 
 
-APPROVED_EVALUATIONS: dict = {"integrity": _integrity_evaluation}   # name -> callable(path) -> dict. Runs only on eligible files; the monitor passes run_evaluations=False.
+def _reversal_evaluation(path) -> dict:
+    """Registered (R90-111 item 4): reversal baseline with official close times from the local metadata cache."""
+    import research_road90_recording_wrappers as W
+    return W.scheduled_reversal_evaluation(Path(path))
+
+
+APPROVED_EVALUATIONS: dict = {"integrity": _integrity_evaluation, "reversal_baseline_120": _reversal_evaluation}   # name -> callable(path) -> dict. Runs only on eligible files; the monitor passes run_evaluations=False.
 
 
 class Stopped(Exception):
@@ -156,8 +162,43 @@ def load_protected(path: Path | None = None):
     return [(float(a), float(b)) for a, b in data]
 
 
+CACHE = Path.home() / ".kalshi-research" / "eligibility_check_cache.json"
+FINALIZED_AGE_S = 3600.0   # a file untouched for an hour is treated as finalized; active files are always re-read
+
+
+def _protected_digest(protected) -> str:
+    import hashlib
+    return hashlib.sha256(json.dumps(protected, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def _fingerprint(path: Path, pdig: str) -> dict:
+    st = path.stat()
+    return {"size": st.st_size, "mtime_ns": st.st_mtime_ns, "protected": pdig}
+
+
+def _is_finalized(path: Path) -> bool:
+    import time as _t
+    return (_t.time() - path.stat().st_mtime) >= FINALIZED_AGE_S
+
+
+def _load_cache(path: Path) -> dict:
+    try:
+        return json.loads(Path(path).read_text(encoding="utf-8")) if Path(path).exists() else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_cache(path: Path, cache: dict) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(cache, sort_keys=True), encoding="utf-8")
+    import os as _o
+    _o.replace(tmp, path)
+
+
 def run(recordings: Path | None = None, state_path: Path | None = None, protected_path: Path | None = None,
-        run_evaluations: bool = False) -> dict:
+        run_evaluations: bool = False, cache_path: Path | None = None) -> dict:
     if emergency_stopped():
         raise Stopped("emergency stop file present; no data read")
     recordings = recordings or RECORDINGS
@@ -172,8 +213,20 @@ def run(recordings: Path | None = None, state_path: Path | None = None, protecte
         for p in new:
             results.append({"file": p.name, "eligible": False, "reasons": ["protected windows file absent; fail closed"]})
     else:
-        for p in new:
-            results.append(check_file(p, protected))
+        cache = _load_cache(cache_path or CACHE)
+        pdig = _protected_digest(protected)
+        for p in files:
+            fp = _fingerprint(p, pdig)
+            cached = cache.get(p.name)
+            if cached and cached.get("fp") == fp:
+                res = dict(cached["result"])
+            else:
+                res = check_file(p, protected)
+                if _is_finalized(p):
+                    cache[p.name] = {"fp": fp, "result": res}
+            if p.name not in seen:
+                results.append(res)
+        _save_cache(cache_path or CACHE, cache)
     evaluated = []
     if run_evaluations and APPROVED_EVALUATIONS:
         for r in results:

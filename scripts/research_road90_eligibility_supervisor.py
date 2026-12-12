@@ -48,9 +48,40 @@ def supervise(max_iterations: int, interval_s: float, log_path: Path = LOG, slee
     return {"iterations_completed": done, "stopped": stopped}
 
 
+HEARTBEAT = Path.home() / ".kalshi-research" / "supervisor_heartbeat.jsonl"
+CRASH = Path.home() / ".kalshi-research" / "supervisor_crash.log"
+
+
+def _beat(event: str, **extra) -> None:
+    """Every start, end and interruption writes one line, so a silent death is visible next time."""
+    import os
+    HEARTBEAT.parent.mkdir(parents=True, exist_ok=True)
+    rec = {"event": event, "utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "pid": os.getpid(), **extra}
+    with HEARTBEAT.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps(rec) + "\n")
+
+
 if __name__ == "__main__":
+    import traceback
     ap = argparse.ArgumentParser()
     ap.add_argument("--max-iterations", type=int, default=1)
     ap.add_argument("--interval-s", type=float, default=600.0)
     a = ap.parse_args()
-    print(json.dumps(supervise(a.max_iterations, a.interval_s)))
+    _beat("start", max_iterations=a.max_iterations)
+    try:
+        out = supervise(a.max_iterations, a.interval_s)
+        _beat("end", **out)
+        print(json.dumps(out))
+    except KeyboardInterrupt:
+        # A console interrupt (Windows exit code 0xC000013A) lands here instead of killing the process silently.
+        CRASH.parent.mkdir(parents=True, exist_ok=True)
+        with CRASH.open("a", encoding="utf-8") as fh:
+            fh.write(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()) + " KeyboardInterrupt\n" + traceback.format_exc())
+        _beat("interrupted")
+        sys.exit(3)
+    except BaseException as e:
+        CRASH.parent.mkdir(parents=True, exist_ok=True)
+        with CRASH.open("a", encoding="utf-8") as fh:
+            fh.write(time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()) + " " + type(e).__name__ + "\n" + traceback.format_exc())
+        _beat("failed", error=type(e).__name__)
+        raise

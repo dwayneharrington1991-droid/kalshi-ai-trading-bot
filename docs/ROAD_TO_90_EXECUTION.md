@@ -9,19 +9,19 @@ Status legend: VERIFIED COMPLETE | IN PROGRESS | READY TO EXECUTE | BLOCKED (rea
 - VERIFIED COMPLETE — Single-instance supervisor with lock file and logon task `KalshiResearchRecorderSupervisor` (Limited, current user).
 - VERIFIED COMPLETE — Market-message heartbeat watchdog (periodic log records no longer count as progress). Tested only by restart; a dedicated silent-feed test is still needed.
 - VERIFIED COMPLETE (offline; no live gap has occurred yet) — Gap path forces reconnect with an invalidation record, and reconnect resubscribes all markets from fresh snapshots (`tests/test_research_road90_recorder_gap.py`, 2 tests).
-- READY TO EXECUTE — Disk-floor stop: implemented, not yet exercised.
+- VERIFIED COMPLETE (offline) — Disk-floor stop: writes low_disk and stops without deleting; first check now runs at session start. Live recorder picks this up at its next restart (`tests/test_research_road90_disk_and_formatter.py`).
 - VERIFIED COMPLETE — Reason-coded accounting: every excluded candidate is counted by reason and side (13 dataset tests, commit 8ec0928).
 
 ## Dataset and reconstruction
 - VERIFIED COMPLETE — Order-book reconstruction, 6 tests (`scripts/research_road90_book.py`, `tests/test_research_road90_book.py`).
 - VERIFIED COMPLETE — Causal decision converter, both sides, bands, +5..+40¢ targets, 120–300 s horizons, venue timing; 12 tests across book and converter (`scripts/research_road90_dataset.py`).
-- READY TO EXECUTE — Reason-coded candidate ledger (see above).
+- VERIFIED COMPLETE — Reason-coded candidate accounting (dataset audit counts).
 - BLOCKED — Executed trade flow / CVD: the recorder subscribes to orderbook_delta and ticker only. Trade-channel subscription is not yet verified and is not added.
 
 ## Predictive components (none trained or live)
 - AWAITING DATA — Baseline on the recorded 35–45¢ candidates (needs days of data; the dev-bundle baseline above is done).
 - VERIFIED COMPLETE — Outcome ledger: append-only, digest-checked, outcomes refused before horizon, unresolved kept in denominator (`scripts/research_road90_ledger.py`, 6 tests).
-- READY TO EXECUTE — SCALP CALL / SELL WATCH dry-run formatter (no delivery).
+- VERIFIED COMPLETE (dry-run only, nothing sent) — SCALP CALL / SELL WATCH formatter (`scripts/research_road90_alerts.py`). Refuses missing inputs; never presents a target as confidence.
 - READY TO EXECUTE — Setup detectors with matched price-only and momentum baselines.
 - BLOCKED — Existing neural architectures (DeepLOB, TLOB, LiT, LOBERT, TCN, GRU, attention): need an eligible high-resolution training set; a compatibility check against Codex's training utilities is not yet done.
 - BLOCKED — MASTER coordination: needs forward-only engine outputs.

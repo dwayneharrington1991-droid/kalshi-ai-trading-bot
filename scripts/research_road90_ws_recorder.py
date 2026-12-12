@@ -243,7 +243,7 @@ async def session(ws, writer: Writer, subscribed: set, tracker: SequenceTracker,
     next_discovery = 0.0
     discovery = None
     next_freshness = time.time() + 60
-    next_disk = time.time() + 60
+    next_disk = 0.0  # check disk floor immediately at session start
     last_message = time.time()
     heartbeat_at = 0.0
     last_by_market: dict = {}

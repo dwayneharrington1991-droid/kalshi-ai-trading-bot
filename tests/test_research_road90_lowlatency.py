@@ -1,0 +1,53 @@
+"""Low-latency worker (R90-235): the fast path never waits on a model; slow results can be stale; busy models skip."""
+import threading
+import time
+import research_road90_lowlatency as LL
+
+
+def test_fast_path_returns_while_a_slow_model_is_blocked():
+    gate = threading.Event()
+    def blocked(ctx):
+        gate.wait(5)
+        return {"p": 0.5}
+    w = LL.Worker({"slow": blocked})
+    start = time.monotonic()
+    for i in range(20):
+        w.on_tick("KX-1", float(i), 0.40, 0.42)
+    elapsed = time.monotonic() - start
+    gate.set()
+    w.close()
+    assert elapsed < 1.0                                          # fast path never waited for the model
+    skipped = [r for r in w.records if r.get("status") == "skipped_busy"]
+    assert len(skipped) >= 18                                     # later ticks skipped instead of queuing
+
+
+def test_both_sides_have_executable_asks_and_moves():
+    w = LL.Worker({})
+    w.on_tick("KX-1", 0.0, 0.40, 0.42)
+    f = w.on_tick("KX-1", 3.0, 0.44, 0.46)
+    assert f["yes_ask"] == 0.46 and f["no_ask"] == 0.56           # NO ask = 1 - YES bid
+    assert f["up_move_5s"] == 0.04 and f["down_move_5s"] == 0.04 * -1  # NO ask 0.58 -> 0.56
+
+
+def test_stale_slow_result_is_rejected():
+    sw = LL.SlowWorker("m", lambda c: {"p": 1})
+    sw.submit({}, t_data=time.time() - 60.0)
+    time.sleep(0.2)
+    status, result, timing = sw.collect(time.time())
+    sw.close()
+    assert status == "stale_rejected" and result is None and timing["data_to_prediction_s"] > LL.MAX_AGE_S
+
+
+def test_engine_error_is_isolated_and_fresh_result_delivered():
+    def boom(ctx):
+        raise ValueError("bad input")
+    sw = LL.SlowWorker("bad", boom)
+    sw.submit({}, t_data=time.time())
+    time.sleep(0.2)
+    assert sw.collect(time.time())[0] == "engine_error"
+    ok = LL.SlowWorker("ok", lambda c: {"p": 0.3})
+    ok.submit({}, t_data=time.time())
+    time.sleep(0.2)
+    status, result, _ = ok.collect(time.time())
+    sw.close(); ok.close()
+    assert status == "ok" and result == {"p": 0.3}

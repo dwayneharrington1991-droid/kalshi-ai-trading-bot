@@ -2178,11 +2178,12 @@
     {
       "id": "R90-235",
       "owner": "CLAUDE",
-      "status": "READY",
+      "status": "IN PROGRESS",
       "priority": 1,
       "depends_on": [],
       "title": "P0 Persistent low-latency inference worker (fast features every second; async slow models; stale rejection; latency measurement). Replaces R90-230 ID collision (90194).",
-      "evidence": "90194"
+      "evidence": "90194",
+      "progress_90194": "Worker core built (scripts/research_road90_lowlatency.py): fast path per tick with both-side executable asks and 5 s moves, no model; slow forecasters in resident single-thread executors with skipped_busy, stale rejection (MAX_AGE_S=5), engine error isolation, latency fields. 4 tests pass (pytest exit 0). NOT YET: connected to the live recorder feed, real forecasters loaded resident, measured data-to-prediction latency on real models, persistent supervisor task. No predictions are validated."
     }
   ]
 }

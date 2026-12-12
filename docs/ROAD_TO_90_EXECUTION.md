@@ -240,7 +240,7 @@ Stable IDs [R90-nnn] key the stop gate's waiting state, so editing status text d
 ### 19g. Telegram
 - [ ] [R90-126] Telegram transport: research-only sender with routing, formatting for SCALP CALL, SELL WATCH and FLIP WARNING (TESTING), deduplication and stale suppression; mock tests.
 - [ ] [R90-127] Telegram local outbox and delivery-latency measurement, with the end-to-end timer stamped at detection and at send; mock tests.
-- [ ] [R90-128] Telegram credential configuration: [BLOCKED: manual prerequisite, separate research bot token and chat id in the restricted key folder, supplied by the owner; transport must not require them for tests].
+- [ ] [R90-128] Telegram research credential configuration: [BLOCKED: waiting for the owner to enter the new research bot token in C:\Users\dj_he\.kalshi-research\telegram_research.json (bot_token field), then run scripts/research_road90_telegram_setup.py. The script verifies identity, saves the chat id, and sends one research test message. Production bot untouched.]
 
 ### 19h. Ledger and scoreboards
 - [ ] [R90-129] Prediction and outcome ledger integration: wire the ledger to the shadow runner, with duplicate suppression and verify(); tests.

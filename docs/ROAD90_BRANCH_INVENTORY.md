@@ -140,3 +140,13 @@ evidence). That is R90-131F and stays open. No branch is integrated.
 - Claims: same docs as above; "edge unverified" / "no present claim of 90% accuracy or profitable edge";
   "Selective 80% accuracy objective" is IMPLEMENTED / UNVERIFIED (an objective, not a result).
 - Verdict: NOT INTEGRATION-READY on Windows; test results not established.
+
+### codex/opening-reset-repair (reviewed 2026-12-12, isolated worktree, no merge)
+- Head 32fb699 "Add guarded preview 8768 switch"; 65 files, +8695/-305.
+- FINDING (defect, Windows): same POSIX-only imports (runtime.py, model_registry.py, benchmark_signals.py, start_dashboard.py).
+  Test collection on Windows: 1 skipped, 23 errors. Not fixed here. Verdict: NOT INTEGRATION-READY on Windows.
+
+### codex/urgent-preview-ai-repair (reviewed 2026-12-12, isolated worktree, no merge)
+- Head ea2551e "Keep live prediction workers resilient"; 63 files, +7565/-265.
+- FINDING (defect, Windows): same POSIX-only imports. Test collection on Windows: 1 skipped, 23 errors. Not fixed here.
+  Verdict: NOT INTEGRATION-READY on Windows.

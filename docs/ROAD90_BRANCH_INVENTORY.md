@@ -101,3 +101,16 @@ codex/claude-combined-preview, codex/urgent-preview-ai-repair, codex/opening-gap
 are candidates for a later content review.
 NOT DONE: content review of each branch (what its research claims, whether its tests pass, whether its findings are
 evidence). That is R90-131F and stays open. No branch is integrated.
+
+## Content review log (R90-131F, in progress)
+### codex/kxbtc15m-signals-display (reviewed 2026-12-12, isolated detached worktree, no merge)
+- Changes: 25 files, +1327/-38; touches src/signals_display (production-facing display code) and adds an Oracle restore rehearsal test.
+- FINDING (defect): src/signals_display/runtime.py line 10 imports the POSIX-only `resource` module unconditionally, and
+  scripts/benchmark_signals.py does the same. On Windows the signals display cannot be imported; 3 test files error during collection
+  (test_signals_market_history, test_signals_responsiveness, and one more) and the test run is interrupted. Not fixed here (branch not merged).
+- Claims: docs/SIGNALS_DISPLAY.md states "edge unverified" and "no present claim of 90% accuracy or profitable edge". No
+  numeric accuracy claim found in this branch's docs.
+- Tests that could run on Windows: test_oracle_restore_rehearsal, test_signals_ai_status, test_signals_browser,
+  test_signals_streaming, test_signals_scalp_paper: not fully run because collection of the group was interrupted by the import error.
+  Status: NOT VERIFIED on Windows.
+- Verdict for this pass: NOT INTEGRATION-READY (portability defect; production-facing paths). Other candidates still unreviewed.

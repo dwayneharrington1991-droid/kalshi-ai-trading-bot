@@ -48,9 +48,12 @@ def forecast_timesfm(model, context, horizon: int) -> dict:
         return {"model": "timesfm", "abstain": True, "abstain_reason": reason, "horizon": horizon}
     import numpy as np
     point, quant = model.forecast(horizon=horizon, inputs=[np.asarray(context, dtype=np.float32)])
+    # TimesFM 2.5 returns 10 columns per step: column 0 is the MEAN, columns 1..9 are the 0.1..0.9 quantile levels.
+    # The mean is not a quantile level and can sit outside the quantile ordering, so it is dropped here.
+    quant_levels = np.asarray(quant)[0][:, 1:]
     return {"model": "timesfm", "abstain": False, "abstain_reason": None, "horizon": horizon,
             "median": [float(v) for v in np.asarray(point)[0].tolist()],
-            "quantiles": [[float(v) for v in row] for row in np.asarray(quant)[0].tolist()]}
+            "quantiles": [[float(v) for v in row] for row in quant_levels.tolist()]}
 
 
 # Chronos-2 (approved 90155 for longer experimental horizons). Verified shapes: 64, 180, 1024 and 1100 steps.

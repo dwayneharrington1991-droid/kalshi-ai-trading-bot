@@ -27,7 +27,23 @@ def newest_complete_recording(folder: Path) -> Path:
     return files[-1]
 
 
-def main(out_log: Path, n_ticks: int = 3) -> dict:
+def load_forecaster(name: str):
+    """Load cached weights offline. Returns forecast_fn(values, steps) -> adapter dict."""
+    if name == "tirex":
+        from tirex import load_model
+        model = load_model("NX-AI/TiRex", device="cpu")
+        return lambda values, steps: TA.forecast_tirex(model, values, int(steps)), "tirex_price_dev"
+    if name == "timesfm":
+        import timesfm
+        model = timesfm.TimesFM_2p5_200M_torch.from_pretrained("google/timesfm-2.5-200m-pytorch")
+        # same configuration as scripts/tsfm_adapters.py (timesfm25); the model must be compiled before forecasting
+        model.compile(timesfm.ForecastConfig(max_context=512, max_horizon=128, normalize_inputs=True,
+                                             use_continuous_quantile_head=True, fix_quantile_crossing=True))
+        return lambda values, steps: TA.forecast_timesfm(model, values, int(steps)), "timesfm_price_dev"
+    raise SystemExit(f"unknown model {name!r}")
+
+
+def main(out_log: Path, model_name: str = "tirex", n_ticks: int = 3) -> dict:
     rec = newest_complete_recording(Path.home() / ".kalshi-research" / "recordings")
     last_t, ticker, snap_t = None, None, None
     for r in BK.iter_records(rec):
@@ -43,19 +59,15 @@ def main(out_log: Path, n_ticks: int = 3) -> dict:
     if not ticks:
         raise SystemExit(f"no decision time after {ticker} history of 130 s within the recording")
 
-    from tirex import load_model
-    model = load_model("NX-AI/TiRex", device="cpu")
-
-    def forecast_fn(values, steps):
-        return TA.forecast_tirex(model, values, int(steps))
-
+    forecast_fn, engine_name = load_forecaster(model_name)
     fn = PS.make_tick_fn([rec], ticker, forecast_fn, horizon_s=60.0, step_s=1.0, length=128, side="yes",
                          model_digest=None)
-    res = SH.run_shadow(ticks, {"tirex_price_dev": fn}, out_log)
-    res.update({"recording": rec.name, "ticker": ticker, "ticks": len(ticks)})
+    res = SH.run_shadow(ticks, {engine_name: fn}, out_log)
+    res.update({"recording": rec.name, "ticker": ticker, "ticks": len(ticks), "model": model_name})
     return res
 
 
 if __name__ == "__main__":
-    out = Path.home() / ".kalshi-research" / "shadow" / "price_dev_tirex.jsonl"
-    print(json.dumps(main(out), indent=1))
+    name = sys.argv[1] if len(sys.argv) > 1 else "tirex"
+    out = Path.home() / ".kalshi-research" / "shadow" / f"price_dev_{name}.jsonl"
+    print(json.dumps(main(out, name), indent=1))

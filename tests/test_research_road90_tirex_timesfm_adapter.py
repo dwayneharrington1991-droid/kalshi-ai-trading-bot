@@ -82,3 +82,18 @@ def test_chronos2_refuses_beyond_its_ceiling():
 def test_chronos2_abstains_on_short_context():
     out = A.forecast_chronos2(FakeChronos2(), CTX[:5], 64)
     assert out["abstain"] is True
+
+
+def test_timesfm_mean_column_is_not_a_quantile_level():
+    import numpy as np
+
+    class MeanOutsideRange(FakeTimesFM):
+        def forecast(self, horizon, inputs):
+            q = np.zeros((1, horizon, 10))
+            q[0, :, 0] = 9.0                       # mean, deliberately outside the quantile ordering
+            q[0, :, 1:] = np.linspace(0.1, 0.9, 9)  # quantile levels 0.1..0.9
+            return np.full((1, horizon), 0.5), q
+
+    out = A.forecast_timesfm(MeanOutsideRange(), CTX, 4)
+    assert len(out["quantiles"][0]) == 9
+    assert out["quantiles"][0][0] == pytest.approx(0.1) and out["quantiles"][0][-1] == pytest.approx(0.9)

@@ -1833,7 +1833,7 @@
       "depends_on": [],
       "title": "Integrate full-depth book and wall features",
       "evidence": null,
-      "progress_90170": "Software done: scripts/research_road90_depth.py depth_features() (top-k depth, imbalance, bid/ask walls from exact-decimal Book) and wall_depletion(); 5 tests pass (tests/test_research_road90_depth.py). NOT done: wiring depth/wall features into dataset candidate rows, time-series wall depletion over decision history, sweep/absorption detection, and a rebuild on real recordings."
+      "progress_90170": "Software wired: depth_features (top-10 imbalance, bid/ask walls, exact-decimal Book) carried with each top-of-book point; dataset rows gain depth_imbalance_k, depth_same/opp_wall_size, depth_same/opp_k from the buying side (NO side flipped, None when missing); 48 tests pass across depth, dataset and book modules. NOT done: time-series wall depletion over decision history, sweep and absorption detection, rebuild on real recordings."
     },
     {
       "id": "R90-205",

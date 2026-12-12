@@ -29,6 +29,9 @@ from datetime import datetime
 from pathlib import Path
 
 from research_road90_book import Book, iter_records
+from research_road90_depth import depth_features
+
+DEPTH_LEVELS = 10  # top-k levels for depth imbalance and walls (R90-204)
 from research_road90_trades import TAKER_BUY_SIDE  # verified against book-aligned data (R90-202)
 
 CVD_WINDOWS = (60, 120)  # cvd_60 / cvd_120 are RESEARCH-ONLY until the taker mapping is confirmed on a second recording (R90-203)
@@ -98,9 +101,9 @@ def build(paths, audit=None) -> list:
             if top is None:
                 continue
             s = series.setdefault(ticker, [])
-            point = (received, top["bid"], top["ask"], top["bid_size"], top["ask_size"])
             if not s or received - s[-1][0] >= 0.5:
-                s.append(point)
+                s.append((received, top["bid"], top["ask"], top["bid_size"], top["ask_size"],
+                          depth_features(book, DEPTH_LEVELS)))
     rows = []
     for ticker, s in series.items():
         rows.extend(_market_rows(ticker, s, first_seen.get(ticker), meta.get(ticker), audit))
@@ -137,8 +140,18 @@ def _cvd_at(idx, t: float, window_s: float, coverage_start):
 def _side_points(s: list, side: str):
     """Side-specific (time, entry_ask, exit_bid, entry_size, exit_size) series from YES top-of-book."""
     if side == "yes":
-        return [(p[0], p[2], p[1], p[4], p[3]) for p in s]          # ask, bid, sizes
-    return [(p[0], round(1.0 - p[1], 4), round(1.0 - p[2], 4), p[3], p[4]) for p in s]
+        return [(p[0], p[2], p[1], p[4], p[3], p[5]) for p in s]          # ask, bid, sizes, raw YES depth
+    return [(p[0], round(1.0 - p[1], 4), round(1.0 - p[2], 4), p[3], p[4], p[5]) for p in s]
+
+
+def _side_depth(d, side: str) -> dict:
+    """Depth columns from the perspective of the side being bought (research only, R90-204)."""
+    keys = ("depth_imbalance_k", "depth_same_wall_size", "depth_opp_wall_size", "depth_same_k", "depth_opp_k")
+    if d is None:
+        return {k: None for k in keys}
+    if side == "yes":
+        return dict(zip(keys, (d["imbalance_k"], d["bid_wall_size"], d["ask_wall_size"], d["depth_bid_k"], d["depth_ask_k"])))
+    return dict(zip(keys, (-d["imbalance_k"], d["ask_wall_size"], d["bid_wall_size"], d["depth_ask_k"], d["depth_bid_k"])))
 
 
 def _market_rows(ticker, s, first_observed, meta, audit) -> list:
@@ -157,7 +170,7 @@ def _market_rows(ticker, s, first_observed, meta, audit) -> list:
             if i < 0:
                 t += DECISION_STEP
                 continue
-            received, ask, bid, ask_size, bid_size = pts[i]
+            received, ask, bid, ask_size, bid_size = pts[i][:5]
             age = t - received
             entry = ask
             if age > MAX_QUOTE_AGE_S:
@@ -186,6 +199,7 @@ def _candidate(ticker, side, t, i, pts, times, entry, bid, ask_size, bid_size, a
         "elapsed_from_open_s": round(t - open_t, 3) if open_t else None,
         "remaining_to_close_s": round(close_t - t, 3) if close_t else None,
     }
+    row.update(_side_depth(pts[i][5], side))
     for w in MOMENTUM_WINDOWS:
         j = bisect.bisect_right(times, t - w) - 1
         row[f"mom_{w}s"] = round(pts[i][2] - pts[j][2], 4) if j >= 0 else None

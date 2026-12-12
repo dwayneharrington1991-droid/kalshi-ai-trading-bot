@@ -1,0 +1,145 @@
+[
+ {
+  "file": "ws_1797042797.jsonl.gz",
+  "bytes": 623377,
+  "mtime_utc": "2026-12-12T02:34:27Z",
+  "active": false,
+  "complete_records": 45485,
+  "last_received_at": 1797042857.6520433,
+  "partial_tail": false,
+  "read_error": null,
+  "class": "READABLE_COMPLETE"
+ },
+ {
+  "file": "ws_1797043124.jsonl",
+  "bytes": 50737991,
+  "mtime_utc": "2026-12-12T02:41:14Z",
+  "active": false,
+  "complete_records": 146135,
+  "last_received_at": 1797043274.754528,
+  "partial_tail": false,
+  "read_error": null,
+  "class": "READABLE_COMPLETE"
+ },
+ {
+  "file": "ws_1797043292.jsonl",
+  "bytes": 7764486,
+  "mtime_utc": "2026-12-12T02:42:00Z",
+  "active": false,
+  "complete_records": 22391,
+  "last_received_at": 1797043320.5826716,
+  "partial_tail": false,
+  "read_error": null,
+  "class": "READABLE_COMPLETE"
+ },
+ {
+  "file": "ws_1797043323.jsonl.gz",
+  "bytes": 711440,
+  "mtime_utc": "2026-12-12T02:42:58Z",
+  "active": false,
+  "complete_records": 51400,
+  "last_received_at": 1797043378.597363,
+  "partial_tail": false,
+  "read_error": "EOFError: Compressed file ended before the end-of-stream marker was reached",
+  "class": "TRUNCATED_GZIP"
+ },
+ {
+  "file": "ws_1797043383.jsonl.gz",
+  "bytes": 2354944,
+  "mtime_utc": "2026-12-12T02:46:52Z",
+  "active": false,
+  "complete_records": 178122,
+  "last_received_at": 1797043607.8154984,
+  "partial_tail": false,
+  "read_error": "EOFError: Compressed file ended before the end-of-stream marker was reached",
+  "class": "TRUNCATED_GZIP"
+ },
+ {
+  "file": "ws_1797043782.jsonl.gz",
+  "bytes": 6735056,
+  "mtime_utc": "2026-12-12T02:59:34Z",
+  "active": false,
+  "complete_records": 483627,
+  "last_received_at": 1797044367.9985845,
+  "partial_tail": false,
+  "read_error": "EOFError: Compressed file ended before the end-of-stream marker was reached",
+  "class": "TRUNCATED_GZIP"
+ },
+ {
+  "file": "ws_1797044378.jsonl.gz",
+  "bytes": 1743479,
+  "mtime_utc": "2026-12-12T03:03:11Z",
+  "active": false,
+  "complete_records": 123294,
+  "last_received_at": 1797044589.8595378,
+  "partial_tail": false,
+  "read_error": "EOFError: Compressed file ended before the end-of-stream marker was reached",
+  "class": "TRUNCATED_GZIP"
+ },
+ {
+  "file": "ws_1797044612.jsonl.gz",
+  "bytes": 674640,
+  "mtime_utc": "2026-12-12T03:04:47Z",
+  "active": false,
+  "complete_records": 46993,
+  "last_received_at": 1797044687.0032232,
+  "partial_tail": false,
+  "read_error": "EOFError: Compressed file ended before the end-of-stream marker was reached",
+  "class": "TRUNCATED_GZIP"
+ },
+ {
+  "file": "ws_1797044690.jsonl.gz",
+  "bytes": 17408186,
+  "mtime_utc": "2026-12-12T03:28:43Z",
+  "active": false,
+  "complete_records": 1247807,
+  "last_received_at": 1797046121.4148448,
+  "partial_tail": false,
+  "read_error": "EOFError: Compressed file ended before the end-of-stream marker was reached",
+  "class": "TRUNCATED_GZIP"
+ },
+ {
+  "file": "ws_1797046135.jsonl.gz",
+  "bytes": 12363512,
+  "mtime_utc": "2026-12-12T03:49:14Z",
+  "active": false,
+  "complete_records": 870423,
+  "last_received_at": 1797047351.845255,
+  "partial_tail": false,
+  "read_error": "EOFError: Compressed file ended before the end-of-stream marker was reached",
+  "class": "TRUNCATED_GZIP"
+ },
+ {
+  "file": "ws_1797047358.jsonl.gz",
+  "bytes": 41531107,
+  "mtime_utc": "2026-12-12T04:49:18Z",
+  "active": false,
+  "complete_records": 2979510,
+  "last_received_at": 1797050958.5170734,
+  "partial_tail": false,
+  "read_error": null,
+  "class": "READABLE_COMPLETE"
+ },
+ {
+  "file": "ws_1797050958.jsonl.gz",
+  "bytes": 38096462,
+  "mtime_utc": "2026-12-12T05:49:18Z",
+  "active": false,
+  "complete_records": 2654982,
+  "last_received_at": 1797054558.5254807,
+  "partial_tail": false,
+  "read_error": null,
+  "class": "READABLE_COMPLETE"
+ },
+ {
+  "file": "ws_1797054558.jsonl.gz",
+  "bytes": 30671136,
+  "mtime_utc": "2026-12-12T06:48:06Z",
+  "active": true,
+  "complete_records": 2153588,
+  "last_received_at": 1797058094.6826088,
+  "partial_tail": false,
+  "read_error": "EOFError: Compressed file ended before the end-of-stream marker was reached",
+  "class": "ACTIVE_TRUNCATED_GZIP"
+ }
+]

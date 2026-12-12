@@ -1,0 +1,208 @@
+{
+ "status": "development_only",
+ "valid_states_used": 173401,
+ "tick_by_band": {
+  "(0.0, 0.1)": {
+   "distinct_prices": 99,
+   "min_observed_gap": 0.001,
+   "median_observed_gap": 0.001
+  },
+  "(0.1, 0.3)": {
+   "distinct_prices": 20,
+   "min_observed_gap": 0.01,
+   "median_observed_gap": 0.01
+  },
+  "(0.3, 0.7)": {
+   "distinct_prices": 40,
+   "min_observed_gap": 0.01,
+   "median_observed_gap": 0.01
+  },
+  "(0.7, 0.9)": {
+   "distinct_prices": 20,
+   "min_observed_gap": 0.01,
+   "median_observed_gap": 0.01
+  },
+  "(0.9, 1.0001)": {
+   "distinct_prices": 100,
+   "min_observed_gap": 0.001,
+   "median_observed_gap": 0.001
+  }
+ },
+ "median_executable_depth_by_band": {
+  "(0.0, 0.1)": null,
+  "(0.1, 0.3)": 3765.92,
+  "(0.3, 0.7)": 5436.95,
+  "(0.7, 0.9)": 1632.99,
+  "(0.9, 1.0001)": 1910.63
+ },
+ "min_depth_assumption": 10.0,
+ "thresholds": [
+  {
+   "reference": 0.4,
+   "pct": 0.1,
+   "move_dollars": 0.0004,
+   "supported": false,
+   "reasons": [
+    "move 0.00040 below observed tick 0.01"
+   ]
+  },
+  {
+   "reference": 0.4,
+   "pct": 0.5,
+   "move_dollars": 0.002,
+   "supported": false,
+   "reasons": [
+    "move 0.00200 below observed tick 0.01"
+   ]
+  },
+  {
+   "reference": 0.4,
+   "pct": 1,
+   "move_dollars": 0.004,
+   "supported": false,
+   "reasons": [
+    "move 0.00400 below observed tick 0.01"
+   ]
+  },
+  {
+   "reference": 0.4,
+   "pct": 2,
+   "move_dollars": 0.008,
+   "supported": false,
+   "reasons": [
+    "move 0.00800 below observed tick 0.01"
+   ]
+  },
+  {
+   "reference": 0.4,
+   "pct": 3,
+   "move_dollars": 0.012,
+   "supported": true,
+   "reasons": []
+  },
+  {
+   "reference": 0.4,
+   "pct": 5,
+   "move_dollars": 0.02,
+   "supported": true,
+   "reasons": []
+  },
+  {
+   "reference": 0.4,
+   "pct": 10,
+   "move_dollars": 0.04,
+   "supported": true,
+   "reasons": []
+  },
+  {
+   "reference": 0.5,
+   "pct": 0.1,
+   "move_dollars": 0.0005,
+   "supported": false,
+   "reasons": [
+    "move 0.00050 below observed tick 0.01"
+   ]
+  },
+  {
+   "reference": 0.5,
+   "pct": 0.5,
+   "move_dollars": 0.0025,
+   "supported": false,
+   "reasons": [
+    "move 0.00250 below observed tick 0.01"
+   ]
+  },
+  {
+   "reference": 0.5,
+   "pct": 1,
+   "move_dollars": 0.005,
+   "supported": false,
+   "reasons": [
+    "move 0.00500 below observed tick 0.01"
+   ]
+  },
+  {
+   "reference": 0.5,
+   "pct": 2,
+   "move_dollars": 0.01,
+   "supported": true,
+   "reasons": []
+  },
+  {
+   "reference": 0.5,
+   "pct": 3,
+   "move_dollars": 0.015,
+   "supported": true,
+   "reasons": []
+  },
+  {
+   "reference": 0.5,
+   "pct": 5,
+   "move_dollars": 0.025,
+   "supported": true,
+   "reasons": []
+  },
+  {
+   "reference": 0.5,
+   "pct": 10,
+   "move_dollars": 0.05,
+   "supported": true,
+   "reasons": []
+  },
+  {
+   "reference": 0.65,
+   "pct": 0.1,
+   "move_dollars": 0.00065,
+   "supported": false,
+   "reasons": [
+    "move 0.00065 below observed tick 0.01"
+   ]
+  },
+  {
+   "reference": 0.65,
+   "pct": 0.5,
+   "move_dollars": 0.00325,
+   "supported": false,
+   "reasons": [
+    "move 0.00325 below observed tick 0.01"
+   ]
+  },
+  {
+   "reference": 0.65,
+   "pct": 1,
+   "move_dollars": 0.0065,
+   "supported": false,
+   "reasons": [
+    "move 0.00650 below observed tick 0.01"
+   ]
+  },
+  {
+   "reference": 0.65,
+   "pct": 2,
+   "move_dollars": 0.013,
+   "supported": true,
+   "reasons": []
+  },
+  {
+   "reference": 0.65,
+   "pct": 3,
+   "move_dollars": 0.0195,
+   "supported": true,
+   "reasons": []
+  },
+  {
+   "reference": 0.65,
+   "pct": 5,
+   "move_dollars": 0.0325,
+   "supported": true,
+   "reasons": []
+  },
+  {
+   "reference": 0.65,
+   "pct": 10,
+   "move_dollars": 0.065,
+   "supported": true,
+   "reasons": []
+  }
+ ]
+}

@@ -112,7 +112,8 @@ Labels on assignment headers are informational only. Previous completion notes a
 ## 12. Scoreboard and outcome ledger
 - [x] Outcome ledger, append-only and digest-checked (6 tests).
 - [x] Scoreboard counting with unresolved in the denominator.
-- [ ] Before-and-after table generator that reads only ledger records and baseline definitions.
+- [x] Before-and-after table generator that reads only ledger records and baseline definitions. `scripts/research_road90_before_after.py` + `tests/test_research_road90_before_after.py` (7 pass). Inputs: the ledger JSONL (via the ledger's own reader, refused if digest verification fails) and a baseline-definition JSON list. An import test asserts it does not import the dataset, bundle, baseline or book modules. Pairs require an identical (market, side, decision_t, horizon_s, target) key across the before and after model ids; unresolved, expired and not_filled stay in the denominator; pairs under 100 are reported INSUFFICIENT with no difference. Run on the real ledger path: no ledger file exists yet, so the output is an empty INSUFFICIENT table (0 pairs). This is a generator, not a result.
+- [ ] Before-and-after table on real ledger outcomes: [AWAITING DATA: populated road-to-90 outcome ledger with recorded predictions from at least two model ids and resolved outcomes]. Run the generator once that data exists.
 
 ## 13. Codex and Copilot recovery
 - [ ] Inspect accessible Codex and Copilot branches and PRs; record each unfinished assignment and its last commit.

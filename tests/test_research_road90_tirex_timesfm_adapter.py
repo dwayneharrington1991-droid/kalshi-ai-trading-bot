@@ -107,3 +107,18 @@ def test_chronos_bolt_refuses_beyond_its_native_64_steps():
 def test_chronos_bolt_abstains_on_short_context_without_calling_the_model():
     out = A.forecast_chronos_bolt(None, [0.5] * 10, 8)
     assert out["abstain"] is True and out["abstain_reason"].startswith("context_too_short")
+
+
+def test_chronos_bolt_passes_a_two_dimensional_context():
+    import torch
+
+    class ShapeChecking:
+        def predict_quantiles(self, ctx, prediction_length, quantile_levels):
+            assert ctx.ndim == 2, "Chronos-Bolt expects (batch, time)"
+            n = prediction_length
+            q = torch.zeros(1, n, len(quantile_levels))
+            q[0, :, :] = torch.tensor([0.4, 0.5, 0.6])
+            return q, None
+
+    out = A.forecast_chronos_bolt(ShapeChecking(), CTX, 8)
+    assert out["abstain"] is False and len(out["median"]) == 8

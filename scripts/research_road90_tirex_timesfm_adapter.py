@@ -92,7 +92,8 @@ def forecast_chronos_bolt(pipe, context, horizon: int) -> dict:
     if any((not math.isfinite(float(x))) for x in context):
         return {"model": "chronos_bolt", "abstain": True, "abstain_reason": "non_finite_context", "horizon": horizon}
     import torch
-    ctx = torch.tensor(list(map(float, context)), dtype=torch.float32).reshape(1, 1, -1)
+    # Chronos-Bolt takes a 2-D context (batch, time); Chronos-2 takes 3-D (series, variates, time). Verified 90186.
+    ctx = torch.tensor(list(map(float, context)), dtype=torch.float32).reshape(1, -1)
     q, m = pipe.predict_quantiles(ctx, prediction_length=horizon, quantile_levels=[0.1, 0.5, 0.9])
     qq = q[0] if isinstance(q, (list, tuple)) else q
     return {"model": "chronos_bolt", "abstain": False, "abstain_reason": None, "horizon": horizon,

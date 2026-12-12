@@ -41,3 +41,14 @@ verification all exist. "Software complete" and "validated" are separate columns
 - v0 outcomes were observed before this defect was recognized. Under the protocol they must not be re-scored or the
   threshold changed to fit them. Any new definition applies only to predictions recorded after that definition is committed.
 - Next: a v1 prediction record with an explicit predicted target and reversal direction, committed before scoring.
+
+## FLIP v0 diagnostic rescoring (90204) — NOT FLIP accuracy
+- Ledger: 7,245 raw prediction records = 2,415 candidate groups x 3 horizons; 1,595 unique (market, side, decision_t) groups.
+  Hash chain verified before and after scoring. Original records untouched.
+- v0 definition (defective, see above): correct = the same contract's executable ask falls by >= 2 cents after decision.
+  Results per horizon (unique groups, 1,593 resolved): 10 s precision 0.743 (1184/1593); 15 s 0.836 (1331/1593);
+  20 s 0.840 (1338/1593). Pre-cooldown 0.807 (3850/4770 records); post-cooldown 9 records, precision 0.333 (3/9).
+- Control: a 2-cent executable fall from RANDOM decision times on the same data (no rise condition, 2,000 samples per horizon)
+  occurs at 0.551 (10 s), 0.634 (15 s), 0.691 (20 s). The v0 precision sits above that base rate by roughly 15 to 21 points.
+- None of this is validated accuracy: the definition does not measure the predicted rebound or target, the sample is one
+  market-hour, and no after-fee economics were computed. Protected-window outcomes are NOT used for tuning.

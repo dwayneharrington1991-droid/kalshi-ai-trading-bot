@@ -49,7 +49,8 @@ No mature private 11-engine packets or BIDSHADOW-1/BIDSHADOW-2 receipts were ava
 - `git diff --check`: passed.
 - `py_compile` on the four modified Python files: passed.
 - PR #21 remains open and draft, headed by `0823c1a5cf925a34a3f8c041686ddd47a96872f8`; its exact-SHA test and secret-scan checks are green. This is not a CI result for the uncommitted recovery changes.
-- Worktree remains on `copilot/pr21-independent-verification`; the four modified files and `.oracle-pipeline-work/` are preserved. No new commit or push is recorded in this checkpoint.
+- Recovery commit `08dfd9c` was created on `copilot/pr21-independent-verification` and pushed to `origin/copilot/pr21-independent-verification`. It contains the four code/test files and this checkpoint; `.oracle-pipeline-work/` remains untracked and excluded.
+- No PR was opened for the recovery branch. GitHub Actions reported **0 workflow runs** for that branch at the time checked, so there is no hosted-CI result for `08dfd9c`. The green hosted results above apply only to PR #21's original exact head.
 
 ## Independent research findings and limits
 

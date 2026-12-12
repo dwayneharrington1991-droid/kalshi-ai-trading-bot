@@ -23,14 +23,19 @@ import research_road90_engine_interface as I  # noqa: E402
 import scalp_chart2 as C  # noqa: E402
 
 MODEL = HERE.parent / "research_artifacts" / "hznp" / "xex_chart2_model.json"
-MODEL_SHA256 = "c8697af297e9651085f5accb52ea93bf6ea4ef1dadd2c133be0b27c567319dff"
+MODEL_SHA256 = "22f6b5a2ad74986f5f093402a5fe9da7c653df255bf9e9f3c203df82a7a88038"  # = scalp_opportunity.CHART2_SHA (LF-normalized)
 VERSION = "xex-chart2-frozen-2026-12-02"
 HORIZON_S = 300
 
 
+def file_digest(path: Path) -> str:
+    """SHA-256 of the LF-normalized bytes: the production pins are computed this way (checkouts may use CRLF)."""
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
 def load_model(path: Path = MODEL) -> dict:
     raw = path.read_bytes()
-    digest = hashlib.sha256(raw).hexdigest()
+    digest = file_digest(path)
     if digest != MODEL_SHA256:
         raise I.InterfaceError(f"model digest {digest} does not match the frozen digest")
     m = json.loads(raw)

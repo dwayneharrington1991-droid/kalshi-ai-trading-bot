@@ -7,8 +7,8 @@ z = ((x - mu) / sd) . w + b with four missing-flags appended, p = sigmoid(z).
 Staleness: if the newest flow row is older than the export's own MAX_ROW_AGE_S before the decision, the output abstains
 with reason stale_flow_inputs. That constant is imported from export_orderflow_records, not copied.
 
-Digest: the frozen study document does NOT record a digest for xex_tox_model.json. MODEL_SHA256 below is the digest of
-the file in this worktree on 2026-12-11; it pins the file this adapter uses, and it is not verified against the study.
+Digest: the frozen study document does NOT record a digest for xex_tox_model.json. MODEL_SHA256 below is the production pin
+(LF-normalized); it equals scalp_opportunity.MODEL_SHA. The frozen study does not record a digest.
 The model's call_threshold field is not used; the output is a probability, never a call. The real-data validation
 needs orderbook_research.sqlite3 on Oracle and is not run here.
 """
@@ -26,15 +26,20 @@ import research_road90_engine_interface as I  # noqa: E402
 import export_orderflow_records as X  # noqa: E402  (source of MAX_ROW_AGE_S)
 
 MODEL = HERE.parent / "research_artifacts" / "hznp" / "xex_tox_model.json"
-MODEL_SHA256 = "4153e3e75aa0165c6387d0c4e1672c7e597dc88e8bc24889cc21afc97b3f2a4b"
+MODEL_SHA256 = "02df9a18552e58034861bd98f2f6b1a927bc04f41f16fc872ddb1e5e330630fd"  # = scalp_opportunity.MODEL_SHA (LF-normalized)
 FEATURES = ("cb_vpin300", "kr_vpin300", "cb_vpin60", "kr_vpin60")
 VERSION = "xex-tox-frozen-2026-12-02"
 HORIZON_S = 300
 
 
+def file_digest(path: Path) -> str:
+    """SHA-256 of the LF-normalized bytes: the production pins are computed this way (checkouts may use CRLF)."""
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+
+
 def load_model(path: Path = MODEL) -> dict:
     raw = path.read_bytes()
-    if hashlib.sha256(raw).hexdigest() != MODEL_SHA256:
+    if file_digest(path) != MODEL_SHA256:
         raise I.InterfaceError("toxicity model digest does not match the pinned digest")
     m = json.loads(raw)
     if m["features"] != list(FEATURES):

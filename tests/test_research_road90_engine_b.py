@@ -56,3 +56,9 @@ def test_tampered_model_is_refused(tmp_path):
     p.write_text('{"features": []}', encoding="utf-8")
     with pytest.raises(I.InterfaceError, match="does not match the pinned digest"):
         B.load_model(p)
+
+
+def test_pin_equals_the_production_recorder_constant():
+    scalp_opportunity = pytest.importorskip("scalp_opportunity")
+    assert B.MODEL_SHA256 == scalp_opportunity.MODEL_SHA
+    assert B.file_digest(B.MODEL) == scalp_opportunity.MODEL_SHA

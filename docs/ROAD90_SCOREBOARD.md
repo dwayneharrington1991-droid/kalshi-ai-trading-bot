@@ -59,3 +59,10 @@ verification all exist. "Software complete" and "validated" are separate columns
 - Diagnostic: the newest recording holds 48,551 ticks with a side at or below 10 cents, but only in 1 of 2 markets seen.
   The V1 trigger also needs a rise of 0.5 cent in 5 s with the opposite side flat. Why it did not fire is not yet known.
 - V1 prospective predictions: 0. V1 scored outcomes: 0.
+
+## V1 trigger diagnostic (90207 session)
+- Replay of the newest recording through the V1 trigger rule: 1,302,313 ticks; 13,513 trigger fires, all on the NO side,
+  in two markets (KXBTC15M-26DEC121515-15: 1,319; KXBTC15M-26DEC121530-30: 12,194).
+- Fire ages: first 1,838 s ago, last 974 s ago. Fires in the last 300 s: 0. The live V1 runs covered only the recent window,
+  so they saw no trigger. The zero live count is consistent with a sparse, bursty trigger. No live bug is shown by this check.
+- Implication: V1 records accumulate only during bursts. Live testing needs a longer window that contains such bursts.

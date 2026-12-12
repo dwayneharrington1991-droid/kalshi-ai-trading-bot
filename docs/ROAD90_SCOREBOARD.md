@@ -66,3 +66,13 @@ verification all exist. "Software complete" and "validated" are separate columns
 - Fire ages: first 1,838 s ago, last 974 s ago. Fires in the last 300 s: 0. The live V1 runs covered only the recent window,
   so they saw no trigger. The zero live count is consistent with a sparse, bursty trigger. No live bug is shown by this check.
 - Implication: V1 records accumulate only during bursts. Live testing needs a longer window that contains such bursts.
+
+## FLIP V1 first prospective result (90211 session) — tiny sample, no baseline yet
+- Live 10-minute run (no models): 279,293 ticks, 0 rotations, one market (KXBTC15M-26DEC121600-00). V1 recorded 11 unique
+  candidates (33 horizon records), all NO side, entry asks 0.7 to 9.5 cents, decisions 20:54:57 to 20:58:38 UTC.
+- Ledger hash chain verified before and after scoring. Route: 11 suppressed by the closed gate, 0 sent.
+- Scored with the predetermined V1 definitions (rescored after fixing a missing-file error in my setup; the first attempt
+  had used books without their snapshots and wrongly showed all outcomes unresolvable):
+  - 10 s: 1 attained, 10 incorrect. 15 s: 1 attained, 10 incorrect. 20 s: 1 attained, 9 incorrect, 1 unresolvable.
+- Sample size 11 unique candidates. This is not statistically meaningful. No matched baseline has been computed yet.
+- Market rollover: NOT verified (single market in this run).

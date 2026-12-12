@@ -31,3 +31,13 @@ and the test before any outcome is examined.
 
 ## Not claimed
 No profitability, no calibrated probabilities, no Kalshi forecast accuracy from venue-only data.
+
+## Historical search result (90223) — NO ADMISSIBLE DATA FOUND
+- Local Kalshi recordings and probe captures begin 12 Dec 2026 about 02:34 UTC: inside the protected span. Not admitted.
+- Live captures (xvenue: OKX, Bitstamp, Binance.US, Kraken; Coinbase cross_seconds) began 12 Dec 2026 at 23:23 UTC and
+  later: inside the protected span. Not admitted for discovery.
+- handoff/dev_bundle_20261205/cross.csv.gz: Coinbase-only, 499,795 rows, 1 Dec 00:00 to 2 Dec 03:30 UTC, 107 markets.
+  Provenance recorded in its manifest (repackaged from private scalp extracts). SHA-256 matches the manifest.
+  REFUSED: its full time range overlaps two existing protected windows in ~/.kalshi-research/protected_windows.json
+  (1,795,996,800 to 1,796,277,600 and 1,796,083,200 to 1,796,601,600). The Kalshi part of that bundle is not used.
+- Result: no eligible venue-only discovery data currently exists. Discovery remains blocked.

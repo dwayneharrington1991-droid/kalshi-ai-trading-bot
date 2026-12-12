@@ -2182,8 +2182,18 @@
       "priority": 1,
       "depends_on": [],
       "title": "P0 Persistent low-latency inference worker (fast features every second; async slow models; stale rejection; latency measurement). Replaces R90-230 ID collision (90194).",
-      "evidence": "90194",
-      "progress_90194": "Worker core built (scripts/research_road90_lowlatency.py): fast path per tick with both-side executable asks and 5 s moves, no model; slow forecasters in resident single-thread executors with skipped_busy, stale rejection (MAX_AGE_S=5), engine error isolation, latency fields. 4 tests pass (pytest exit 0). NOT YET: connected to the live recorder feed, real forecasters loaded resident, measured data-to-prediction latency on real models, persistent supervisor task. No predictions are validated."
+      "evidence": "90194 | 90215: remains IN PROGRESS and open; data_dependent so it does not monopolize the scheduler. Remaining: restart recovery across repeated restarts, end-to-end latency. Startup diagnostics committed d3ca0cc; zero-tick startup = time-to-first-valid-book (44 s measured).",
+      "progress_90194": "Worker core built (scripts/research_road90_lowlatency.py): fast path per tick with both-side executable asks and 5 s moves, no model; slow forecasters in resident single-thread executors with skipped_busy, stale rejection (MAX_AGE_S=5), engine error isolation, latency fields. 4 tests pass (pytest exit 0). NOT YET: connected to the live recorder feed, real forecasters loaded resident, measured data-to-prediction latency on real models, persistent supervisor task. No predictions are validated.",
+      "data_dependent": true
+    },
+    {
+      "id": "R90-236",
+      "owner": "CLAUDE",
+      "priority": 0,
+      "status": "READY",
+      "depends_on": [],
+      "title": "P0 Cross-exchange lead-lag and Kalshi repricing measurement (Engine I): verified fresh OKX, Bitstamp and Binance.US trade capture running locally; measure exchange-to-exchange lead-lag and venue-to-Kalshi repricing delay; no assumed leader; no protected-data use",
+      "evidence": "90215: xvenue_collector started locally (XVENUE_HOME ~/dual-ai-alerts/xvenue); all three venues connected; tests pass (test_xvenue_collector, test_research_road90_engine_i)."
     }
   ]
 }

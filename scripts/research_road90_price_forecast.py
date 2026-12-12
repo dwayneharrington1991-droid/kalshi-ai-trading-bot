@@ -37,10 +37,15 @@ def to_record(adapter_out: dict, *, market_ticker: str, side: str, decision_t: f
     if horizon_s <= 0 or step_s <= 0:
         raise PriceForecastRefused("horizon and step must be positive")
     model = adapter_out.get("model")
-    if model not in TA.LIMITS and model != "chronos2":
+    if model not in TA.LIMITS and model not in ("chronos2", "chronos_bolt"):
         raise PriceForecastRefused(f"unknown model {model!r}")
     steps = int(math.ceil(horizon_s / step_s))
-    limit = TA.CHRONOS2_MAX_HORIZON if model == "chronos2" else TA.LIMITS[model]
+    if model == "chronos2":
+        limit = TA.CHRONOS2_MAX_HORIZON
+    elif model == "chronos_bolt":
+        limit = TA.CHRONOS_BOLT_MAX_HORIZON
+    else:
+        limit = TA.LIMITS[model]
     base = {"kind": KIND, "label": LABEL, "research_only": True, "alert": False, "order": False,
             "model": model, "market_ticker": market_ticker, "side": side, "decision_t": decision_t,
             "horizon_s": horizon_s, "steps": steps, "step_s": step_s, "model_digest": model_digest}

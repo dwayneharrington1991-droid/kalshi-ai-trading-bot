@@ -56,3 +56,10 @@ def test_unknown_model_and_bad_side_are_refused():
 def test_steps_are_derived_from_horizon_and_cadence():
     r = rec(adapter(steps=10), horizon_s=10.0, step_s=2.0)
     assert r["steps"] == 5 and len(r["median"]) == 5
+
+
+def test_chronos_bolt_records_are_accepted_and_limited_to_64_steps():
+    ok = rec(adapter(model="chronos_bolt", steps=10))
+    assert ok["abstain"] is False and ok["model"] == "chronos_bolt"
+    over = rec(adapter(model="chronos_bolt", steps=10), horizon_s=100.0, step_s=1.0)
+    assert over["abstain"] is True and over["abstain_reason"] == "horizon_over_native_limit"

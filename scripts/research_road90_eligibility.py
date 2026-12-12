@@ -67,6 +67,16 @@ def _lines(path: Path):
 
 
 def check_file(path: Path, protected: list) -> dict:
+    try:
+        return _check_file(path, protected)
+    except (EOFError, OSError, ValueError, gzip.BadGzipFile) as e:
+        # truncated, still being written, or not valid JSON lines: never eligible
+        return {"file": path.name, "records": 0, "first_received_at": None, "last_received_at": None,
+                "max_gap_s": None, "venue_timing": False, "protected_overlaps": [], "eligible": False,
+                "reasons": [f"unreadable or truncated ({type(e).__name__}); possibly still being written"]}
+
+
+def _check_file(path: Path, protected: list) -> dict:
     timing = False
     last = None
     max_gap = 0.0

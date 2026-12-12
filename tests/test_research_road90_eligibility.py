@@ -109,3 +109,12 @@ def test_single_instance_lock(tmp_path):
     E.release_lock(fd, lock)
     fd2 = E.acquire_lock(lock)
     E.release_lock(fd2, lock)
+
+
+def test_truncated_gzip_is_ineligible_not_a_crash(tmp_path):
+    f = tmp_path / "ws_trunc.jsonl.gz"
+    good = tmp_path / "good.jsonl.gz"
+    _write(good, _rows([100.0, 110.0]), gz=True)
+    f.write_bytes(good.read_bytes()[:-12])   # cut the gzip trailer
+    r = E.check_file(f, protected=[])
+    assert r["eligible"] is False and any("truncated" in x or "unreadable" in x for x in r["reasons"])

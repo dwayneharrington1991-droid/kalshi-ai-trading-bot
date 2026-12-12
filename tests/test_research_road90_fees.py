@@ -5,6 +5,7 @@ Formula (research_road90_ledger.fee_cents): fee = ceil(0.07 * contracts * P * (1
 tolerance prevents float noise from adding a cent. Tests pin the formula; they do not confirm it matches the exchange.
 """
 import math
+from pathlib import Path
 import pytest
 import research_road90_ledger as L
 
@@ -44,3 +45,15 @@ def test_float_noise_does_not_add_a_cent():
 
 def test_fee_scales_with_contracts_before_rounding():
     assert L.fee_cents(0.50, contracts=10) == math.ceil(0.07 * 10 * 0.25 * 100 - 1e-9)   # 175 cents, not 10*2
+
+
+def test_ledger_defines_fee_cents_once_and_keeps_range_check():
+    import ast
+    src = (Path(__file__).resolve().parents[1] / "scripts" / "research_road90_ledger.py").read_text(encoding="utf-8")
+    defs = [n for n in ast.parse(src).body if isinstance(n, ast.FunctionDef) and n.name == "fee_cents"]
+    assert len(defs) == 1, "fee_cents must be defined exactly once"
+    import research_road90_ledger as L
+    with pytest.raises(ValueError):
+        L.fee_cents(0.0)
+    with pytest.raises(ValueError):
+        L.fee_cents(1.0)

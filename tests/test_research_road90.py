@@ -136,3 +136,54 @@ def test_cli_checks_protected_overlap_before_opening_data(monkeypatch, capsys):
     with pytest.raises(SystemExit) as err:
         study.main()
     assert err.value.code == 2 and "overlaps a reserved cohort" in capsys.readouterr().err
+
+
+def test_larger_targets_use_actual_after_fee_delayed_bid_and_time():
+    rows = [quote(t) for t in range(95, 311)]
+    rows[100 - 95] = quote(100, .55, .56)
+    rows[105 - 95] = quote(105, .48, .49)
+    result, _, _, _ = labels(rows, (95, .32))
+    assert result["target_hit_5c"] == result["target_hit_10c"] == 1
+    assert result["target_hit_15c"] == result["target_hit_20c"] == 0
+    assert result["time_to_target_5c"] == 15
+    assert "time_to_target_20c" not in result
+    assert result["max_adverse_net"] == pytest.approx(-.05)
+
+
+def test_large_target_censors_missing_exit_receipt_even_on_continuous_path():
+    rows = [quote(t) for t in range(95, 306)]
+    rows[294 - 95] = quote(294, .51, .52)
+    rows = [r for r in rows if r["t"] not in (299, 300)]
+    result, _, _, _ = labels(rows, (95, .32))
+    assert "target_hit_15c" not in result
+
+
+def test_proxy_uses_causal_covered_samples_and_rejects_reference_gaps():
+    times = list(range(30, 92))
+    rows = [{"ref_age": 0, "ref": 100 + index / 20, "strike": 100} for index in times]
+    features = study.proxy_reference(rows, times, 90, "UP")
+    assert features is not None and features[2] > 0 and features[1] < features[0]
+    rows[-1]["ref"] = 999999
+    assert study.proxy_reference(rows, times, 90, "UP") == features
+    assert study.proxy_reference(rows, times, 90, "DOWN")[0] == -features[0]
+    for t in range(45, 52):
+        rows[t - 30]["ref_age"] = -1
+    assert study.proxy_reference(rows, times, 90, "UP") is None
+
+
+def test_matched_random_baseline_preserves_selection_count_within_market():
+    records = [{"ticker": "a", "lower": .1}, {"ticker": "a", "lower": -.3},
+               {"ticker": "b", "lower": -.6}, {"ticker": "c", "lower": .9}]
+    result = study.matched_random(records, [True, True, True, False], [True, False, False, True])
+    assert result["selected"] == result["markets"] == 1
+    assert result["expected_net_per_selected"] == pytest.approx(-.1)
+
+
+def test_anchor_head_corrects_for_all_planned_horizon_delay_cells():
+    rows = [sample(i, "a") for i in range(6)]
+    for row in rows:
+        row["labels"]["bid"] = .50
+    results = study.scores(rows, "bid", {"persistence": np.full(6, .32), "quote_ridge": np.full(6, .4),
+                                        "anchored_quote_residual": np.full(6, .48)})
+    sign = results["anchored_quote_residual"]["persistence_market_sign_test"]
+    assert sign == {"better": 6, "worse": 0, "ties": 0, "p_adjusted_20_cells": .625}

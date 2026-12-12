@@ -20,10 +20,16 @@ from research_sledgehammer_cohort import market_stream, pinned_json, registry, u
 from research_xex import cluster_ci
 
 HORIZONS = (180, 210, 240, 270, 300)
-HEADS = ("bid", "rise", "target_hit", "time_to_target", "adverse", "net", "profit")
-BINARY = {"rise", "target_hit", "adverse", "profit"}
+TARGET_CENTS = (5, 10, 15, 20)
+TARGET_HEADS = tuple(f"target_hit_{c}c" for c in TARGET_CENTS)
+TIME_HEADS = tuple(f"time_to_target_{c}c" for c in TARGET_CENTS)
+HEADS = ("bid", "rise", "target_hit", "time_to_target", "adverse", "max_adverse_net", "net", "profit",
+         *TARGET_HEADS, *TIME_HEADS)
+BINARY = {"rise", "target_hit", "adverse", "profit", *TARGET_HEADS}
+BOOK_FIELDS = ("book_imbalance", "spread_change", "imbalance_change", "bid_acceleration", "failed_breakout",
+               "volatility_ratio")
 KEYS = ("ticker", "opens_at", "decision_at", "side")
-CUTS = ((.50, 0.), (.60, .01), (.70, .03), (.80, .03), (.90, .03))
+CUTS = ((.50, 0.), (.60, .01), (.70, .03), (.75, .03), (.80, .03), (.85, .03), (.90, .03))
 OBJECTIVE = 3
 STOP = -.10
 EXIT_RULES = ("fixed_time", "fixed_target", "target_with_stop", "target_with_deterioration")
@@ -58,6 +64,24 @@ def index_engines(packet, plan, phase, versions):
     return observed
 
 
+def ladder_labels(rows, times, side, filled, paid, anchor, decision, multiplier, delay):
+    output = {}
+    for cents in TARGET_CENTS:
+        name = f"target_hit_{cents}c"
+        target = fixed_bid(paid, multiplier, cents)
+        if target is None:
+            continue
+        result = execute_exit(rows, times, side, filled, paid, target, anchor, multiplier, delay, "target_with_stop")
+        if result["reason"] != "TARGET" or result["trigger_at"] + delay > anchor:
+            output[name] = 0
+        elif result["net"] is not None and result["exit_at"] <= anchor:
+            hit = result["net"] >= cents / 100 - 1e-9
+            output[name] = int(hit)
+            if hit:
+                output[f"time_to_target_{cents}c"] = result["exit_at"] - decision
+    return output
+
+
 def label_paths(rows, times, side, decision, horizon, delay, limit, entry, multiplier, bid):
     """Unknown and known missed entries remain distinct. Net is per opportunity."""
     anchor = decision + horizon
@@ -73,13 +97,14 @@ def label_paths(rows, times, side, decision, horizon, delay, limit, entry, multi
         return labels, "entry_unobserved", deadline, {}
     filled, paid = entry
     if paid > limit + 1e-9:
-        return dict(labels, profit=0, net=0., target_hit=0), "missed", deadline, dict.fromkeys(EXIT_RULES, 0.)
+        missed = dict(labels, profit=0, net=0., target_hit=0, **dict.fromkeys(TARGET_HEADS, 0))
+        return missed, "missed", deadline, dict.fromkeys(EXIT_RULES, 0.)
     target = fixed_bid(paid, multiplier, OBJECTIVE)
     if target is None:
         return labels, "target_unavailable", deadline, {}
     previous = filled
     complete = True
-    adverse = False
+    worst = 0.
     for i in range(bisect_right(times, filled), bisect_right(times, anchor)):
         quote_bid = price(rows[i], side, times[i])
         if quote_bid is None:
@@ -89,12 +114,15 @@ def label_paths(rows, times, side, decision, horizon, delay, limit, entry, multi
             continue
         complete &= receipt - previous <= MAX_AGE
         previous = receipt
-        adverse |= exit_net(quote_bid, paid, multiplier) <= STOP + 1e-9
+        worst = min(worst, exit_net(quote_bid, paid, multiplier))
     complete &= anchor - previous <= MAX_AGE
+    adverse = worst <= STOP + 1e-9
     if complete or adverse:
         labels["adverse"] = int(adverse)
     if not complete:
         return labels, "path_unobserved", deadline, {}
+    labels["max_adverse_net"] = worst
+    labels.update(ladder_labels(rows, times, side, filled, paid, anchor, decision, multiplier, delay))
     outcomes = {rule: execute_exit(rows, times, side, filled, paid, target, anchor, multiplier, delay,
                                    "target_table" if rule == "fixed_target" else rule) for rule in EXIT_RULES}
     comparison = {name: result["net"] for name, result in outcomes.items()}
@@ -106,6 +134,36 @@ def label_paths(rows, times, side, decision, horizon, delay, limit, entry, multi
     if hit:
         labels["time_to_target"] = trade["exit_at"] - decision
     return labels, "observed", deadline, comparison
+
+
+def proxy_reference(rows, times, decision, side):
+    """Causal archive reference features. Archive quotes do not attest to BRTI."""
+    samples = []
+    for i in range(bisect_right(times, decision - 64), bisect_right(times, decision)):
+        row, receipt = rows[i], times[i]
+        age = num(row.get("ref_age"), 0., 5.)
+        ref, strike = num(row.get("ref"), 1.), num(row.get("strike"), 1.)
+        if age is None or ref is None or strike is None or receipt - age < 0:
+            continue
+        event = receipt - age
+        if not samples or event > samples[-1][0]:
+            samples.append((event, ref, strike))
+    boundary = decision - 60
+    starts = [i for i, sample in enumerate(samples) if sample[0] <= boundary]
+    if not starts:
+        return None
+    samples = samples[starts[-1]:]
+    if (samples[0][0] < boundary - 5 or samples[-1][0] < decision - 5
+            or len({row[2] for row in samples}) != 1
+            or any(b[0] - a[0] > 5 for a, b in zip(samples, samples[1:]))):
+        return None
+    strike = samples[-1][2]
+    values = np.asarray([(ref / strike - 1) * (10_000 if side == "UP" else -10_000) for _, ref, _ in samples])
+    end = [sample[0] for sample in samples[1:]] + [decision]
+    weights = [right - max(boundary, left[0]) for left, right in zip(samples, end)]
+    average = float(np.average(values, weights=weights))
+    return (float(values[-1]), average, float(values[-1] - values[0]),
+            float(values[-1] / max(1., np.std(values))))
 
 
 def collect(markets, delay, snapshots):
@@ -121,6 +179,8 @@ def collect(markets, delay, snapshots):
             prior = asof_quote(rows, times, side, decision - 30)
             momentum = bid - prior[0] if prior is not None else None
             engines = snapshots.get((ticker, opened, opened + decision, side), {})
+            book = tuple(context["features"].get(name) for name in BOOK_FIELDS)
+            reference = proxy_reference(rows, times, decision, side)
             # With fee multiplier <= 10, the unrounded exit fee is less than sale proceeds.
             # Keep one cent for a possible rounded fee above a fractional-cent sale.
             risk_bound = ask + fee(ask, 1, multiplier) + .01
@@ -130,6 +190,7 @@ def collect(markets, delay, snapshots):
                 result[h].append({"ticker": ticker, "open": opened, "decision": opened + decision, "side": side,
                                   "known": opened + deadline, "bid": bid, "ask": ask, "spread": spread,
                                   "age": decision / 900, "momentum": momentum, "engines": engines,
+                                  "book": book if None not in book else None, "proxy_reference": reference,
                                   "labels": labels, "status": status, "exit_net": exits,
                                   "risk_bound": risk_bound})
     return result
@@ -263,6 +324,15 @@ def scores(rows, head, predictions):
             pair[1] += 1
         item = {"rows": len(known), "markets": len(paired), "paired_delta_ci95": cluster_ci(paired),
                 ("brier" if head in BINARY else "mae"): float(losses.mean())}
+        if name == "anchored_quote_residual" and head == "bid" and "persistence" in predictions:
+            from scipy.stats import binomtest
+
+            better = sum(delta < -1e-12 for delta, _ in paired.values())
+            worse = sum(delta > 1e-12 for delta, _ in paired.values())
+            p = binomtest(better, n=better + worse).pvalue if better + worse else 1.
+            item["persistence_market_sign_test"] = {"better": better, "worse": worse,
+                                                    "ties": len(paired) - better - worse,
+                                                    "p_adjusted_20_cells": min(1., p * len(HORIZONS) * len(DELAYS))}
         if head in BINARY:
             q = np.clip(p, 1e-6, 1 - 1e-6)
             item["log_loss"] = float(-np.mean(y * np.log(q) + (1 - y) * np.log1p(-q)))
@@ -273,6 +343,30 @@ def scores(rows, head, predictions):
                                    if np.any(mask := (p >= lo / 10) & (p < (lo + 2) / 10 if lo < 8 else p <= 1))]
         results[name] = item
     return results
+
+
+def matched_random(records, eligible, selected):
+    """Expected uniform-policy net at the same selected count within each market."""
+    markets = defaultdict(lambda: [0, 0., 0, 0.])
+    for record, include, choose in zip(records, eligible, selected):
+        if include:
+            bucket = markets[record["ticker"]]
+            bucket[0] += 1
+            bucket[1] += record["lower"]
+            if choose:
+                bucket[2] += 1
+                bucket[3] += record["lower"]
+    expected = 0.
+    differences = {}
+    for ticker, (available, net, count, observed) in markets.items():
+        if count:
+            control = count * net / available
+            expected += control
+            differences[ticker] = observed - control, count
+    n = sum(pair[1] for pair in differences.values())
+    return {"markets": len(differences), "selected": n,
+            "expected_net_per_selected": expected / n if n else None,
+            "paired_net_delta_ci95": cluster_ci(differences)}
 
 
 def policies(rows, heads):
@@ -296,6 +390,7 @@ def policies(rows, heads):
                 chosen = [r for r, keep in zip(records, eligible & chose) if keep]
                 counts = economics(chosen, int(eligible.sum()))
                 counts["known_losses_at_least_10c"] = sum(r["net"] is not None and r["net"] <= STOP for r in chosen)
+                counts["uniform_within_market_at_matched_coverage"] = matched_random(records, eligible, chose)
                 cells[f"{band}/{prob}/{net}"] = counts
         output[name] = cells
     return output
@@ -344,6 +439,31 @@ def single_engine_comparison(fit, assessment, names):
     return result
 
 
+def causal_families(fit, assessment):
+    result = {}
+    for family, keys in (("book", ("book",)), ("proxy_reference", ("proxy_reference",)),
+                         ("book_and_proxy_reference", ("book", "proxy_reference"))):
+        covered = [r for r in assessment if all(r.get(k) is not None for k in keys)]
+        heads = {}
+        for head in ("bid", "net", "profit"):
+            train = [r for r in fit if head in r["labels"] and all(r.get(k) is not None for k in keys)]
+            if markets_count(train) < MIN_MARKETS or not covered:
+                continue
+            y = [row["labels"][head] for row in train]
+            binary = head in BINARY
+            control = "quote_logistic" if binary else "quote_ridge"
+            x, z = ([fields(r, ()) + [value for k in keys for value in r[k]] for r in group]
+                    for group in (train, covered))
+            p = {control: fit_predict(inputs(train, ()), y, inputs(covered, ()), binary, 10.),
+                 family: fit_predict(x, y, z, binary, 10.)}
+            bands = entry_bands([r["ask"] for r in covered])
+            masks = {"all": np.ones(len(covered), dtype=bool), "30-35": bands == "30-35", "36-45": bands == "36-45"}
+            heads[head] = {name: scores([r for r, yes in zip(covered, mask) if yes], head,
+                                       {k: v[mask] for k, v in p.items()}) for name, mask in masks.items()}
+        result[family] = {"covered_rows": len(covered), "covered_markets": markets_count(covered), "heads": heads}
+    return result
+
+
 def evaluate(fit, assessment, names):
     if not fit or not assessment:
         return {"status": "NO_ELIGIBLE_ROWS"}
@@ -358,6 +478,7 @@ def evaluate(fit, assessment, names):
             "outcome_status": dict(Counter(r["status"] for r in assessment)),
             "engine_counts": {n: sum(n in r["engines"] for r in assessment) for n in names},
             "single_engine_matched": single_engine_comparison(fit, assessment, names),
+            "causal_families_matched": causal_families(fit, assessment),
             "total_assessed": len(assessment), "matched_rows": len(known), "matched_markets": markets_count(known),
             "quote_heads": {h: scores(assessment, h, p) for h, p in quote.items() if p},
             "matched_heads": {h: scores(known, h, p) for h, p in matched.items() if p},

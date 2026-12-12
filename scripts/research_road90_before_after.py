@@ -1,6 +1,6 @@
 """Before-and-after table from the outcome ledger ONLY (DEVELOPMENT ONLY).
 
-Inputs: (1) a digest-bearing target-hit ledger (legacy JSONL) and (2) baseline definitions, a JSON list of
+Inputs: (1) a digest-bearing target-hit ledger (legacy or current v2 JSONL) and (2) baseline definitions, a JSON list of
 {"name", "before_model_id", "after_model_id"}. Nothing else is read: no dataset, bundle or market data.
 
 Matching: a prediction from `before_model_id` is paired with one from `after_model_id` only when both share the same
@@ -40,8 +40,10 @@ def _verified_records(path: Path) -> list:
         predictions, outcomes = {}, set()
         for record in records:
             body = {key: value for key, value in record.items() if key != "sha256"}
-            digest = hashlib.sha256(json.dumps(body, sort_keys=True, allow_nan=False).encode("utf-8")).hexdigest()
-            if digest != record.get("sha256"):
+            digest = record.get("sha256")
+            encodings = ({}, {"separators": (",", ":")})
+            if not any(hashlib.sha256(json.dumps(body, sort_keys=True, allow_nan=False, **options)
+                                      .encode("utf-8")).hexdigest() == digest for options in encodings):
                 raise ValueError("digest mismatch")
             if record.get("kind") == "prediction":
                 if digest in predictions:

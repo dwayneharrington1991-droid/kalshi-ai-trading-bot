@@ -115,3 +115,17 @@ def test_digest_alone_does_not_validate_a_premature_outcome(tmp_path):
     _out(path, _pred(path, "before", 100.), "hit", seconds=179)
     with pytest.raises(ValueError, match="horizon"):
         BA.build(path, [])
+
+
+def test_current_writer_records_can_be_verified_and_paired(tmp_path):
+    import research_road90_ledger as ledger
+
+    path = tmp_path / "v2.jsonl"
+    fields = dict(market="M1", side="yes", decision_t=100., horizon_s=180,
+                  entry_ask=.40, target=.65, probability=.60)
+    first = ledger.record_prediction(path, {**fields, "model_id": "before"})
+    ledger.record_prediction(path, {**fields, "model_id": "after"})
+    ledger.record_outcome(path, first["sha256"], {"status": "hit", "observed_through": 280.})
+    row = BA.build(path, [dict(name="x", before_model_id="before", after_model_id="after")])["rows"][0]
+    assert row["pairs"] == 1
+    assert row["status_counts"]["before"]["hit"] == row["status_counts"]["after"]["unresolved"] == 1

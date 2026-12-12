@@ -29,6 +29,17 @@ def test_unvalidated_model_never_produces_a_target():
 
 def test_validated_target_is_kept_within_the_executable_range_and_must_exceed_entry():
     assert V2.forecast_target(Validated(46.0), 5.0, [], 15).predicted_target_c == 46.0
-    assert V2.forecast_target(Validated(250.0), 5.0, [], 15).predicted_target_c == 100.0
+    assert V2.forecast_target(Validated(99.99), 5.0, [], 15).predicted_target_c == 99.99
+    assert not V2.forecast_target(Validated(250.0), 5.0, [], 15).present
+    assert not V2.forecast_target(Validated(100.0), 5.0, [], 15).present
     assert V2.forecast_target(Validated(3.0), 5.0, [], 15).present is False
     assert V2.forecast_target(Validated(float("nan")), 5.0, [], 15).present is False
+
+
+def test_infinite_or_non_numeric_target_cannot_be_made_executable():
+    for value in (float("inf"), float("-inf"), True, "46"):
+        assert not V2.forecast_target(Validated(value), .1, [], 15).present
+
+
+def test_rounding_cannot_create_a_non_appreciating_target():
+    assert not V2.forecast_target(Validated(.5001), .5, [], 15).present

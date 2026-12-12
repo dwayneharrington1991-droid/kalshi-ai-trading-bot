@@ -63,3 +63,14 @@ def test_chronos_bolt_records_are_accepted_and_limited_to_64_steps():
     assert ok["abstain"] is False and ok["model"] == "chronos_bolt"
     over = rec(adapter(model="chronos_bolt", steps=10), horizon_s=100.0, step_s=1.0)
     assert over["abstain"] is True and over["abstain_reason"] == "horizon_over_native_limit"
+
+
+def test_fractional_native_step_abstains_and_never_rounds_into_the_future():
+    result = rec(adapter(), horizon_s=5., step_s=2.)
+    assert result["abstain_reason"] == "horizon_not_aligned_to_cadence"
+    assert result["steps"] is None and result["median"] is None
+
+
+def test_nonfinite_forecast_clock_is_refused():
+    with pytest.raises(PF.PriceForecastRefused, match="finite"):
+        rec(adapter(), horizon_s=float("inf"))

@@ -89,3 +89,15 @@ Method and limits:
 | codex/phase5-final-verification | none | no PR | - |
 | codex/opening-evidence-validation | none | no PR | - |
 | codex/scalp-2to5m-research-20261130 | #6 | OPEN draft | Draft: live 2â€“5 minute contract direction view (unvalidated baseline, no order |
+
+## Read-only classification snapshot (R90-131)
+Method: `git fetch origin`; for each remote branch, `git merge-base origin/main` then `git diff --name-only` (no checkout,
+no merge, no push). "production_paths" counts changed files under src/, deploy/ or production-named scripts.
+Result: every branch in this snapshot is UNMERGED. Branches with 0 changed files (beast-mode-v3,
+codex/kxbtc15m-live-strategy, codex/order-reconciliation-safety) have no divergent content. Branches with production-path
+changes (most of them, 41 to 163 files each) are deferred under the production-protection rules. Branches with few
+production paths (claude/accuracy-research, claude/final-candle-integration, codex/ai-intelligence-independent-audit,
+codex/claude-combined-preview, codex/urgent-preview-ai-repair, codex/opening-gap-repair, codex/kxbtc15m-signals-display)
+are candidates for a later content review.
+NOT DONE: content review of each branch (what its research claims, whether its tests pass, whether its findings are
+evidence). That is R90-131F and stays open. No branch is integrated.

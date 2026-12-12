@@ -254,5 +254,6 @@ Stable IDs [R90-nnn] key the stop gate's waiting state, so editing status text d
 - [ ] [R90-130F] Real scoring of recorded predictions: [AWAITING DATA: no resolved predictions exist yet]
 
 ### 19i. Remaining reviews and supervisor
-- [ ] [R90-131] Remaining isolated branch research: review the production-touching branches in a worktree, extract only verified compatible research improvements, no merges; record results in docs/.
+- [x] [R90-131] Remaining isolated branch research, CLASSIFICATION STEP: read-only snapshot of every remote branch against main (no checkout, no merge, no push), recorded in docs/ROAD90_BRANCH_INVENTORY.md. All branches are unmerged; production-path branches are deferred; a short list is marked for later content review.
+- [ ] [R90-131F] Content review of the candidate branches (research claims, tests, evidence quality), one at a time in an isolated worktree, no merges: [OPEN WORK, large; not finished in this pass]
 - [ ] [R90-132] Scheduled supervisor persistence verification: confirm the scheduled task runs the check with this session closed (the first run with the session closed will be recorded here).

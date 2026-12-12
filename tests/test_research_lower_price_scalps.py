@@ -6,6 +6,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import research_lower_price_scalps as study
+import research_matched_exit_horizons as exit_horizons
 
 
 def quote(t, bid, ask, *, age=0, down=.80):
@@ -79,3 +80,26 @@ def test_pressure_requires_both_complete_receipt_windows_and_ignores_future():
     assert result["flow_bid_divergence"] == pytest.approx(.1)
     gap = study.FlowHistory([q for q in quotes if q[0] != 25])
     assert study.flow_features({"coinbase": cb, "kraken": gap}, 30, "UP", -.01) == {}
+
+
+def test_240_second_bids_use_fresh_receipts_and_policies_share_eligible_rows():
+    rows = [quote(90, .319, .33), quote(95, .319, .33), quote(100, .49, .50), quote(334, .70, .71),
+            quote(335, .70, .71, age=1), quote(336, .419, .43)]
+    cell = exit_horizons.report([market(rows)])["5s/240s/30-35"]
+    assert cell["opportunities"] == cell["exit_bid_observed"] == 1
+    assert cell["persistence_mae"] == pytest.approx(.10)
+    assert all(policy["eligible"] == policy["selected"] == 1 for policy in cell["policies"].values())
+    assert cell["policies"]["fixed_time"]["average_win"] == pytest.approx(.049)
+    assert cell["policies"]["fixed_target"]["pnl_unresolved"] == 1
+    assert cell["policies"]["fixed_time"]["matched_observed_count"] == 0
+
+
+def test_missing_bid_and_missed_entry_stay_in_distinct_denominators():
+    rows = [quote(90, .349, .36), quote(95, .37, .38)]
+    cell = exit_horizons.report([market(rows)])["5s/240s/36-45"]
+    assert cell["exit_bid_observed"] == 0
+    assert cell["persistence_mae"] is None
+    assert cell["policies"]["fixed_target"]["entry_counts"] == {"MISSED": 1}
+    assert cell["policies"]["fixed_target"]["matched_observed_net_delta"] == 0
+    no_entry = exit_horizons.report([market(rows[:1])])["5s/240s/36-45"]
+    assert no_entry["policies"]["fixed_target"]["entry_counts"] == {"UNVERIFIABLE": 1}

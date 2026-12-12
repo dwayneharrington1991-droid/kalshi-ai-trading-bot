@@ -123,3 +123,14 @@ def test_backlog_seeds_mid_history_without_emitting():
         w.seed("KX-11", float(i), 0.40, 0.42)
     assert len(w.mids["KX-11"]) == 80
     assert w.counts == {}                                      # nothing emitted
+
+
+def test_v1_candidates_are_recorded_from_live_ticks(tmp_path):
+    base = time.time()
+    w = LL.Worker({}, v1_ledger=tmp_path / "v1.jsonl")
+    w.on_tick("KX-20", base - 5.0, 0.040, 0.050)
+    w.on_tick("KX-20", base, 0.044, 0.056)                  # cheap YES rising by 0.6c, NO flat
+    w.close()
+    assert w.counts["flip_v1:candidate_recorded"] == 1
+    import research_road90_ledger as LG
+    assert len([r for r in LG.read(tmp_path / "v1.jsonl") if r.get("kind") == "prediction"]) == 3

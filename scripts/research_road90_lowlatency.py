@@ -151,8 +151,15 @@ class ProcessSlowWorker:
 
 class Worker:
     def __init__(self, forecasters: dict, log_path: Path | None = None, slow: dict | None = None,
-                 flip_ledger: Path | None = None):
+                 flip_ledger: Path | None = None, v1_ledger: Path | None = None):
         self.fast = FastFeatures()
+        self.v1 = None
+        self.v1_ledger = v1_ledger
+        self._v1_last: dict = {}
+        if v1_ledger is not None:
+            import research_road90_flip_v1 as V1
+            self.v1 = V1.FlipV1Rule()
+            self._V1 = V1
         self.flip = None
         self.flip_ledger = flip_ledger
         if flip_ledger is not None:
@@ -208,6 +215,21 @@ class Worker:
                 except Exception as exc:  # noqa: BLE001 - a refused record is logged, never fatal
                     self._emit({"kind": "flip", "status": "record_refused", "ticker": ticker, "t": t,
                                 "error": str(exc)[:160]})
+        if self.v1 is not None:
+            cand = self.v1.update(ticker, t, yes_bid, yes_ask)
+            if cand is not None:
+                key = (ticker, cand["side"])
+                if t - self._v1_last.get(key, -1e18) < self._V1.COOLDOWN_S:
+                    self._emit({"kind": "flip_v1", "status": "duplicate_suppressed", "ticker": ticker, "t": t})
+                else:
+                    self._v1_last[key] = t
+                    try:
+                        self._V1.record_v1(self.v1_ledger, ticker, t, cand)
+                        self._emit({"kind": "flip_v1", "status": "candidate_recorded", "ticker": ticker, "t": t,
+                                    "side": cand["side"], "entry_ask_c": cand["entry_ask_c"]})
+                    except Exception as exc:  # noqa: BLE001 - refused records are logged, never fatal
+                        self._emit({"kind": "flip_v1", "status": "record_refused", "ticker": ticker, "t": t,
+                                    "error": str(exc)[:160]})
         mid = round((yes_bid + yes_ask) / 2.0, 4)
         if self._last_grid.get(ticker) != int(t):          # one sample per whole second (causal grid)
             self._last_grid[ticker] = int(t)

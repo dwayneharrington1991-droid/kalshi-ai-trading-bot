@@ -41,3 +41,16 @@ No profitability, no calibrated probabilities, no Kalshi forecast accuracy from 
   REFUSED: its full time range overlaps two existing protected windows in ~/.kalshi-research/protected_windows.json
   (1,795,996,800 to 1,796,277,600 and 1,796,083,200 to 1,796,601,600). The Kalshi part of that bundle is not used.
 - Result: no eligible venue-only discovery data currently exists. Discovery remains blocked.
+
+## Admission log (90224)
+- ADMITTED: Binance spot BTCUSDT trades, 15 Oct 2026 (UTC day), for venue-only research.
+  - Source: https://data.binance.vision/data/spot/daily/trades/BTCUSDT/BTCUSDT-trades-2026-10-15.zip (public archive, no credentials, no cost).
+  - Checksum: SHA-256 540c4776c3d8565548ec78107478428156b712049a984d1953935e7c9bd4cba8, matches the published .CHECKSUM.
+  - Protected-window check: the day lies before the earliest protected window (24 Nov 2026 09:45 UTC). Clear.
+  - Integrity: 4,346,924 trades; 0 malformed rows; 0 out-of-order timestamps; timestamps in microseconds; largest
+    inter-trade gap 8.7 s (no gap over 60 s).
+  - Direction: the archive's is_buyer_maker flag gives taker side (taker buy = maker is seller).
+  - Venue note: this is Binance (global) spot, not Binance.US. It is listed separately from the Binance.US capture.
+  - Totals for the day: taker buy 10,544.519 BTC; taker sell 12,018.627 BTC.
+- NOT ADMITTED: the 1-2 Dec Coinbase bundle (overlaps existing protected windows).
+- Next (not yet done): pre-registered predictive test of collective-pressure features on admitted days only.

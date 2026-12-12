@@ -185,3 +185,14 @@ Research-only until independently validated. Live Telegram delivery remains gate
 - SELL timing: six entries in the 36–45¢ band on the holdout; sample insufficient.
 - Dev bundle: `handoff/dev_bundle_20261205/kalshi.jsonl.gz`, 107 markets, sha256 69ad0f41be42a3ff…; r3 fit quotes 112 markets, sha256 fbd8dc25e0390845…. Development only.
 - Reproduce tests: `PYTHONPATH=scripts python -m pytest tests/test_research_road90_*.py`.
+
+## 18. Commands 90152–90153 (preserved verbatim in docs/ROAD_TO_90_COMMANDS.md)
+- [ ] Command 90151 text: NOT PRESERVED. It is referenced by 90152 but was not in the message that carried 90152 and 90153. Paste it again so it can be preserved verbatim. [BLOCKED: 90151 text not supplied; nothing reconstructed from memory.]
+- [x] Recording diagnosis, read-only: `scripts/research_road90_recording_diagnosis.py`; 13 files classified (5 complete, 7 truncated gzip, 1 still active). Originals not modified. Evidence: docs/ROAD90_RECORDING_DIAGNOSIS.md and .json.
+- [ ] Salvage the readable part of the 7 truncated gzip files into COPIES only, with a checksum, for analysis. Originals untouched. Not yet done.
+- [ ] Recording eligibility: [BLOCKED: all 13 recordings lie inside the BIDSHADOW-2 protected study period (2026-12-12T00:00Z to 12-14T00:00Z). Eligibility will not pass until that protection lifts; conservative end is 2026-12-17T18:00Z (MASTER v1). Owner to confirm the protection end date.]
+- [x] Activate independent eligibility monitoring (check-only): started as a bounded background run, `research_road90_eligibility_supervisor.py --max-iterations 1008 --interval-s 600` (about 7 days at 10-minute checks), log ~/.kalshi-research/eligibility_supervisor.log, emergency stop .claude/ROAD90_STOP. Limit: it runs only while this Claude Code session stays open. Running it without this session needs a Windows scheduled task, which is a system change and awaits owner approval.
+- [ ] Register all approved executable research experiments in the supervisor registry. Not yet done. APPROVED_EVALUATIONS is still empty.
+- [ ] Separate predictive model for 10–15 s reversal onset, independent of the developing-reversal baseline. Not yet built. Software-only work is allowed; its evaluation is blocked on held-out eligible data.
+- [ ] Telegram research transport connection: [BLOCKED: needs a separate research bot token and chat id (restricted key folder), and eligibility.]
+- [ ] Verify continuous independent operation without Claude open: [BLOCKED: monitoring runs only inside this session; a scheduled task awaits owner approval.]

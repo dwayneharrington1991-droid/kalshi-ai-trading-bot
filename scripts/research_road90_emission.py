@@ -10,6 +10,9 @@ from __future__ import annotations
 import research_road90_delivery as DL  # noqa: F401  (pipeline and routing rules)
 import research_road90_flip_schema as FS
 
+# Detectors report UP/DOWN (UP = YES ask, DOWN = NO ask); the FLIP schema takes YES/NO.
+_SIDE_MAP = {"UP": "YES", "DOWN": "NO"}
+
 
 def on_detection(detection: dict, context: dict, pipeline) -> dict:
     """detection: result of research_road90_reversal_detector.detect(); context: market_ticker, side, decision_t,
@@ -17,7 +20,7 @@ def on_detection(detection: dict, context: dict, pipeline) -> dict:
     if not detection.get("fired"):
         return {"status": "not_fired", "sent": False}
     try:
-        flip = FS.build({"side": context.get("side"), "current_price": context.get("current_price"),
+        flip = FS.build({"side": _SIDE_MAP.get(context.get("side"), context.get("side")), "current_price": context.get("current_price"),
                          "executable_size": context.get("executable_size"), "window_s": detection.get("window_s"),
                          "reversal_condition": context.get("reversal_condition")})
     except FS.SchemaError as exc:

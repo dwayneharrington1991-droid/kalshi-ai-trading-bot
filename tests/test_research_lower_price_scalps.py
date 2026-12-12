@@ -103,3 +103,18 @@ def test_missing_bid_and_missed_entry_stay_in_distinct_denominators():
     assert cell["policies"]["fixed_target"]["matched_observed_net_delta"] == 0
     no_entry = exit_horizons.report([market(rows[:1])])["5s/240s/36-45"]
     assert no_entry["policies"]["fixed_target"]["entry_counts"] == {"UNVERIFIABLE": 1}
+
+
+def test_66_to_70_asks_do_not_pollute_registered_exit_bands():
+    rows = [quote(90, .65, .66), quote(95, .65, .66), quote(96, .65, .66)]
+    report = exit_horizons.report([market(rows)])
+    assert all(
+        cell["opportunities"] == 0
+        for key, cell in report.items()
+        if "66-70" in key or key.endswith("/56-65")
+    )
+
+
+def test_matched_exit_grid_contains_extended_forecast_horizons():
+    report = exit_horizons.report([market([quote(90, .29, .30)])])
+    assert all(any(f"/{horizon}s/" in key for key in report) for horizon in (180, 210, 240, 270, 300))

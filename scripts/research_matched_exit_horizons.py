@@ -14,7 +14,7 @@ from research_xex import cluster_ci
 from scalp_targets import PREFERRED_MAX_ASK
 
 
-HORIZONS = (60, 120, 180, 240, 300)
+HORIZONS = (60, 120, 180, 210, 240, 270, 300)
 POLICIES = {"fixed_time": "fixed_time", "fixed_target": "target_table",
             "target_with_stop": "target_with_stop", "target_with_deterioration": "target_with_deterioration"}
 OBJECTIVE_CENTS = 3

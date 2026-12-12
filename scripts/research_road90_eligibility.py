@@ -38,7 +38,8 @@ def emergency_stopped() -> bool:
     return EMERGENCY_STOP.exists()
 
 
-def acquire_lock(path: Path = LOCK) -> int:
+def acquire_lock(path: Path | None = None) -> int:
+    path = path or LOCK
     path.parent.mkdir(parents=True, exist_ok=True)
     try:
         fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
@@ -48,8 +49,9 @@ def acquire_lock(path: Path = LOCK) -> int:
     return fd
 
 
-def release_lock(fd: int, path: Path = LOCK) -> None:
+def release_lock(fd: int, path: Path | None = None) -> None:
     os.close(fd)
+    path = path or LOCK
     try:
         path.unlink()
     except FileNotFoundError:
@@ -102,17 +104,20 @@ def check_file(path: Path, protected: list) -> dict:
             "eligible": not reasons, "reasons": reasons}
 
 
-def load_protected(path: Path = PROTECTED):
+def load_protected(path: Path | None = None):
+    path = path or PROTECTED
     if not path.exists():
         return None
     data = json.loads(path.read_text(encoding="utf-8"))
     return [(float(a), float(b)) for a, b in data]
 
 
-def run(recordings: Path = RECORDINGS, state_path: Path = STATE, protected_path: Path = PROTECTED,
+def run(recordings: Path | None = None, state_path: Path | None = None, protected_path: Path | None = None,
         run_evaluations: bool = False) -> dict:
     if emergency_stopped():
         raise Stopped("emergency stop file present; no data read")
+    recordings = recordings or RECORDINGS
+    state_path = state_path or STATE
     protected = load_protected(protected_path)
     state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.exists() else {"seen": []}
     seen = set(state["seen"])

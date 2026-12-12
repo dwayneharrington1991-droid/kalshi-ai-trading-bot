@@ -34,6 +34,12 @@ def run(seconds: float, log: Path, worker: LL.Worker, poll_s: float = 0.25) -> d
     files = sorted(RECORD_DIR.glob("ws_*.jsonl.gz"), key=lambda p: p.stat().st_mtime)
     if files:
         FD.drive_records(BK.iter_records(files[-1]), worker, books, emit_from=float("inf"))
+    # Startup diagnostics (90213): book state carried into the run, so a zero-tick start can be explained from the log.
+    valid0 = sum(1 for b in books.values() if b.top() is not None)
+    with open(log, "a", encoding="utf-8") as fh:
+        fh.write(json.dumps({"utc": time.time(), "kind": "startup", "seed_file": files[-1].name if files else None,
+                             "markets_in_books": len(books), "valid_tops": valid0}) + "\n")
+    first_emit_logged = False
     while time.monotonic() < deadline:
         rec_path = newest_recording()
         if rec_path is not None and rec_path != current:
@@ -54,6 +60,11 @@ def run(seconds: float, log: Path, worker: LL.Worker, poll_s: float = 0.25) -> d
         # latency and lag reported are for live data, not replay (90198).
         n = FD.drive_records(batch, worker, books, emit_from=time.time() - LIVE_WINDOW_S)
         ticks += n
+        if n and not first_emit_logged:
+            first_emit_logged = True
+            with open(log, "a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"utc": time.time(), "kind": "first_emit", "file": current.name,
+                                     "seconds_since_start": round(time.monotonic() - (deadline - seconds), 3)}) + "\n")
         with open(log, "a", encoding="utf-8") as fh:
             fh.write(json.dumps({"utc": time.time(), "file": current.name, "records": len(batch),
                                  "ticks": n, "batch_s": round(time.monotonic() - t0, 6)}) + "\n")

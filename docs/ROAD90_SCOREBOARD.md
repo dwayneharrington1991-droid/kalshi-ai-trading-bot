@@ -109,3 +109,10 @@ verification all exist. "Software complete" and "validated" are separate columns
   A market with deltas but no valid book cannot emit (fail closed), so a short run right after rotation can legitimately emit 0.
 - Not yet proven that this explains run 1; the fix is to log startup book state (valid tops, markets with deltas but no
   valid book, first emit time) so the next zero-tick start is diagnosable. Restart recovery remains NOT verified.
+
+## R90-235 zero-tick startup — explained as time-to-first-valid-book (90213)
+- Startup diagnostics now logged (startup record: seed file, markets in books, valid tops; first_emit record: seconds since start).
+- Run with 30 s: 0 ticks. Run with 60 s: startup 1 valid top of 5 markets; first emit at 44.3 s; 16,377 ticks.
+- So the zero-tick runs were windows that ended before any market had a valid book. This is fail-closed warm-up
+  (no emit without a valid book), not a delivery fault. Not yet a fix: time to first valid book is 44 s here and is
+  the remaining latency to reduce. Restart recovery is still NOT verified across the full set of restarts.

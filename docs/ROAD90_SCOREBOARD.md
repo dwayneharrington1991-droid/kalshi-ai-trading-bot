@@ -94,3 +94,9 @@ verification all exist. "Software complete" and "validated" are separate columns
 - Every model's MAE is higher than the persistence baseline (mid held flat) at every horizon, e.g. 120 s: TimesFM 13.5c,
   Chronos-2 13.0c, persistence 12.3c.
 - No model is promoted, selected, calibrated or used for Telegram. The protected results are not used to tune anything.
+
+## R90-235 restart recovery test (90212) — PARTIAL
+- Three sequential 60-second worker restarts: run 1 emitted 0 ticks (started about 30 s after a recorder rotation into a new
+  .partial file); runs 2 and 3 emitted 13,387 and 13,346 ticks with data lag p50 about 1.25 s. Cause of run 1 is NOT identified.
+  Recovery is therefore NOT verified; the first-start-after-rotation case needs investigation.
+- End-to-end market-event-to-Telegram latency: NOT measured (the gate is closed, so no predictive message is sent).

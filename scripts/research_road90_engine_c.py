@@ -25,6 +25,7 @@ DEFAULT_TASKS = tuple((h, None) for h in HORIZONS)
 BATCH = 64
 MAX_ROWS = 4096
 MIN_MARKETS = 30
+VARIANTS = ("standard", "robust_norm", "rare_hit_weighted")
 
 
 def protocol_sha256():
@@ -92,7 +93,26 @@ def build_examples(markets, depth, delay, window, tasks=DEFAULT_TASKS):
                     np.asarray(labels, dtype=np.float32), metadata, dict(counts), tasks)
 
 
-def cpu_train(name, fit, assess, center, scale, epochs):
+def robust_moments(tensors):
+    rows = np.linspace(0, len(tensors) - 1, min(64, len(tensors)), dtype=int)
+    observed = tensors[rows].reshape(-1, tensors.shape[-1])
+    q1, median, q3 = np.percentile(observed, (25, 50, 75), axis=0)
+    spread = (q3 - q1) / 1.349
+    scale = np.where(spread > 1e-6, spread, np.maximum(observed.std(axis=0), 1e-6))
+    return median.astype(np.float32), scale.astype(np.float32)
+
+
+def masked_objective(logits, targets, valid_counts, weights):
+    import torch
+    from torch.nn import functional as F
+
+    mask = targets.isfinite()
+    clean = torch.where(mask, targets, 0.)
+    losses = F.binary_cross_entropy_with_logits(logits, clean, pos_weight=weights, reduction="none")
+    return (torch.where(mask, losses, 0.).sum(dim=0) / valid_counts).sum()
+
+
+def cpu_train(name, fit, assess, center, scale, epochs, *, variant="standard"):
     import torch
     from torch import nn
 
@@ -102,34 +122,43 @@ def cpu_train(name, fit, assess, center, scale, epochs):
     size = fit.labels.shape[1]
     model.head = nn.Linear(model.head.in_features, size)
     optimizer = torch.optim.AdamW(model.parameters(), lr=.001, weight_decay=.001)
-    objective = nn.BCEWithLogitsLoss()
-    valid_counts = torch.from_numpy(np.isfinite(fit.labels).sum(axis=0)).to(torch.float32)
+    valid_counts = torch.from_numpy(np.isfinite(fit.labels).sum(axis=0)).to(torch.float32).clamp(min=1)
+    weights = None
+    if variant == "rare_hit_weighted":
+        hits = torch.from_numpy((fit.labels == 1).sum(axis=0)).to(torch.float32)
+        weights = ((valid_counts - hits) / hits.clamp(min=1)).clamp(min=1., max=4.)
+
+    def normalize(values):
+        z = (values - center) / scale
+        return torch.from_numpy(np.clip(z, -8., 8.) if variant == "robust_norm" else z)
+
     for _ in range(epochs):
         model.train()
         order = torch.randperm(len(fit.tensors)).numpy()
         for batch in slices(len(order), BATCH):
             ix = order[batch]
-            data = torch.from_numpy((fit.tensors[ix] - center) / scale)
+            data = normalize(fit.tensors[ix])
             targets = torch.from_numpy(fit.labels[ix])
-            mask = targets.isfinite()
-            optimizer.zero_grad()
-            logits = model(data).reshape(len(ix), size)
             # Each horizon has the same total epoch weight, even with uneven quote coverage.
-            losses = sum(objective(logits[mask[:, i], i], targets[mask[:, i], i]) *
-                         mask[:, i].sum() / valid_counts[i] for i in range(size) if mask[:, i].any())
-            if mask.any():
+            if targets.isfinite().any():
+                optimizer.zero_grad()
+                logits = model(data).reshape(len(ix), size)
+                losses = masked_objective(logits, targets, valid_counts, weights)
                 (losses * len(fit.tensors) / len(ix)).backward()
                 optimizer.step()
     output = np.empty((len(assess.tensors), size), dtype=np.float32)
     model.eval()
     with torch.no_grad():
         for batch in slices(len(assess.tensors), BATCH):
-            data = torch.from_numpy((assess.tensors[batch] - center) / scale)
-            output[batch] = torch.sigmoid(model(data).reshape(len(data), size)).numpy()
+            data = normalize(assess.tensors[batch])
+            logits = model(data).reshape(len(data), size)
+            if weights is not None:
+                logits = logits - torch.log(weights)
+            output[batch] = torch.sigmoid(logits).numpy()
     return output, sum(p.numel() for p in model.parameters())
 
 
-def compare(fit, assess, models, epochs):
+def compare(fit, assess, models, epochs, variants=("standard",)):
     from sklearn.ensemble import HistGradientBoostingClassifier
 
     if not fit.metadata or not assess.metadata:
@@ -165,8 +194,15 @@ def compare(fit, assess, models, epochs):
     fit_depth = np.column_stack((fit.quote_features, [hand_features(x) for x in fit.tensors]))
     assess_depth = np.column_stack((assess.quote_features, [hand_features(x) for x in assess.tensors]))
     candidates, parameters = {}, {}
+    robust = robust_moments(fit.tensors) if "robust_norm" in variants else None
     for name in models:
-        candidates[name], parameters[name] = cpu_train(name, fit, assess, center, scale, epochs)
+        for variant in variants:
+            key = name if variant == "standard" else f"{name}:{variant}"
+            if variant == "standard":
+                candidates[key], parameters[key] = cpu_train(name, fit, assess, center, scale, epochs)
+            else:
+                mn, spread = robust if variant == "robust_norm" else (center, scale)
+                candidates[key], parameters[key] = cpu_train(name, fit, assess, mn, spread, epochs, variant=variant)
     results = {}
     bands = entry_bands([r["ask"] for r in assess.metadata])
     for i, ((horizon, cents), mask) in enumerate(zip(tasks, masks)):
@@ -225,9 +261,11 @@ def main():
         spec = pinned_json(args.registry, plan.digest)["road90_engine_c"]
         venue, delay, window, models, epochs = (spec[k] for k in ("venue", "delay", "window", "models", "epochs"))
         objective = spec.get("objective", "bid_rise")
+        variants = spec.get("variants", ["standard"])
         if (spec["protocol_sha256"] != protocol_sha256() or venue not in {"coinbase", "kraken"}
                 or delay not in DELAYS or window not in (30, 60, 100) or epochs not in range(1, 9)
-                or objective not in {"bid_rise", "large_targets"} or not models or len(models) != len(set(models))):
+                or objective not in {"bid_rise", "large_targets"} or not models or len(models) != len(set(models))
+                or not variants or len(variants) != len(set(variants)) or any(v not in VARIANTS for v in variants)):
             raise ValueError("invalid registered Engine C study configuration")
         if not max(plan.frozen, plan.spans["calibration"][1]) <= utc_now() < plan.spans["prospective"][0]:
             raise ValueError("only released development data in the registered gap are allowed")
@@ -241,7 +279,8 @@ def main():
                                         for suffix in ("quotes", "quotes_sha256", "depth", "depth_sha256"))
             tape = phase_quotes(quotes, qsha, plan, phase)
             examples.append(build_examples(tape, verified_depth(depth, dsha, venue, plan.spans[phase]), delay, window, tasks))
-        print(json.dumps({"objective": objective, **compare(*examples, models, epochs)}, allow_nan=False))
+        print(json.dumps({"objective": objective, "variants": variants, **compare(*examples, models, epochs, variants)},
+                         allow_nan=False))
     except (ImportError, KeyError, OSError, TypeError, ValueError) as exc:
         ap.error(str(exc))
 

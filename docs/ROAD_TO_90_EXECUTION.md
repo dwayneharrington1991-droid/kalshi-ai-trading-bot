@@ -33,6 +33,14 @@ Status legend: VERIFIED COMPLETE | IN PROGRESS | READY TO EXECUTE | BLOCKED (rea
 ## Protected studies
 - BIDSHADOW-2 and MASTER v1 untouched.
 
+## Training data inventory (for the baseline)
+- Development only, already examined; never independent evidence:
+  - `handoff/dev_bundle_20261205/kalshi.jsonl.gz` — 107 markets, Dec 1 00:00Z to Dec 2 03:30Z, sha256 69ad0f41be42a3ff…, 8,215,538 bytes; quote rows, no outcome field.
+  - `research_r3/fit/quotes/kalshi.jsonl.gz` — 112 markets, fit window Dec 8 00:00Z to Dec 9 04:00Z, sha256 fbd8dc25e0390845…, 9,549,305 bytes; outcome field empty.
+- Fresh but not yet registered as an independent cohort: `~/.kalshi-research/recordings/` (genuine live Kalshi quotes, about 1.5 hours, one or more markets per file; labels require venue close times, which the recorder now records).
+- Eligibility rule: a baseline may train only on development data, must report development-only status, and cannot be promoted without a later registered prospective window.
+- Status: inventory VERIFIED COMPLETE. Baseline training is READY TO EXECUTE (needs a labeler for the dev bundle, which lacks outcome fields and has its own open/close columns).
+
 ## Reproduce
 - Recorder self-test: `venv\Scripts\python.exe scripts\research_road90_ws_recorder.py --self-test`
 - Tests: `PYTHONPATH=scripts python -m pytest tests/test_research_road90_book.py tests/test_research_road90_dataset.py`

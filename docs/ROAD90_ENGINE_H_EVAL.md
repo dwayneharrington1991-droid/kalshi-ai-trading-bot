@@ -22,3 +22,6 @@ model_digest None because no model is fitted). Abstains when the mid is missing 
 - The minute-10 market mid is itself informative about settlement. This is a property of the market, not of any model.
 - It is NOT a predictive model with an edge, and it makes NO after-fee profitability claim.
 - Engine H is a reference against which other engines are compared; it does not represent a tradable signal.
+
+## Status correction
+The snapshot (Oracle final5) and the dev bundle overlap protected window 8 ("explored_dec1_7_bundle_and_forward", 2026-12-01 to 12-07). The Engine H scores above are therefore EXPLORATORY, not confirmatory evidence.

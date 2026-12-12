@@ -1837,11 +1837,11 @@
     {
       "id": "R90-205",
       "owner": "CLAUDE",
-      "status": "READY",
+      "status": "COMPLETED",
       "priority": 5,
       "depends_on": [],
       "title": "Synchronize cross-exchange features and timestamps",
-      "evidence": null
+      "evidence": "90172: scripts/research_road90_xsync.py - causal latest_at() on receipt time with staleness limits (5 s external, 10 s Kalshi); btc_log_return_bps (basis points) and kalshi_move_cents (cents) normalised separately, never compared raw; lag_gap_bps; sync_report exposes ages. 7 tests pass (tests/test_research_road90_xsync.py). Exchange timestamps are not used for alignment."
     },
     {
       "id": "R90-206",
@@ -2102,6 +2102,15 @@
       "depends_on": [],
       "title": "Ledger schema decision (90171): preserve cccfe8e API; versioned v2 layer for 84a6487 SHA-256 records (record_prediction/record_outcome dispatch on argument type; read(); verify()). Both formats validated.",
       "evidence": "90171 decision by owner authorization; scripts/research_road90_ledger.py; tests/test_research_road90_ledger_versions.py (5 pass); tests/test_research_road90_before_after.py (5 previously failing tests pass unchanged); tests/test_research_road90_ledger.py and fee tests still pass. v1 records carry no hashes, so tamper detection applies to v2 only; documented in verify()."
+    },
+    {
+      "id": "R90-232",
+      "owner": "OWNER",
+      "status": "WAITING FOR OWNER",
+      "priority": 232,
+      "depends_on": [],
+      "title": "Continuous read-only external BTC price capture (Coinbase and/or Kraken public feed) into recordings so R90-205 sync can feed dataset rows. [BLOCKED: a continuous external recorder is beyond the bounded read-only queries already approved; owner approval needed]",
+      "evidence": null
     }
   ]
 }

@@ -87,7 +87,9 @@ if __name__ == "__main__":
     if with_models:
         scripts_dir = HERE
         slow = {n: LL.ProcessSlowWorker(n, scripts_dir) for n in MODELS}   # each model loads once in its own process
-    w = LL.Worker({}, slow=slow)
+    ledger = Path.home() / ".kalshi-research" / "prospective" / "flip_v0.jsonl"
+    ledger.parent.mkdir(parents=True, exist_ok=True)
+    w = LL.Worker({}, slow=slow, flip_ledger=ledger)
     loaded, failed, load_s = ({n: True for n in slow}, {}, {})
     summary = run(secs, log, w)
     summary["models_loaded"] = sorted(loaded)

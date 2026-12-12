@@ -150,8 +150,15 @@ class ProcessSlowWorker:
 
 
 class Worker:
-    def __init__(self, forecasters: dict, log_path: Path | None = None, slow: dict | None = None):
+    def __init__(self, forecasters: dict, log_path: Path | None = None, slow: dict | None = None,
+                 flip_ledger: Path | None = None):
         self.fast = FastFeatures()
+        self.flip = None
+        self.flip_ledger = flip_ledger
+        if flip_ledger is not None:
+            import research_road90_flip_research as FR
+            self.flip = FR.FlipRule()
+            self._FR = FR
         self.slow = slow if slow is not None else {n: SlowWorker(n, f) for n, f in forecasters.items()}
         self.log_path = log_path
         self.records = collections.deque(maxlen=RECORD_CAP)
@@ -179,6 +186,16 @@ class Worker:
         self.data_lag.append(time.time() - t)
         feats["fast_latency_s"] = round(elapsed, 9)
         self._emit({"kind": "fast", "ticker": ticker, **feats})
+        if self.flip is not None:
+            cand = self.flip.update(ticker, t, yes_ask, round(1.0 - yes_bid, 4))
+            if cand is not None and not cand.get("abstain"):
+                try:
+                    self._FR.record_candidate(self.flip_ledger, ticker, t, cand)
+                    self._emit({"kind": "flip", "status": "candidate_recorded", "ticker": ticker, "t": t,
+                                "away_from": cand["away_from"], "band": cand.get("band")})
+                except Exception as exc:  # noqa: BLE001 - a refused record is logged, never fatal
+                    self._emit({"kind": "flip", "status": "record_refused", "ticker": ticker, "t": t,
+                                "error": str(exc)[:160]})
         mid = round((yes_bid + yes_ask) / 2.0, 4)
         if self._last_grid.get(ticker) != int(t):          # one sample per whole second (causal grid)
             self._last_grid[ticker] = int(t)

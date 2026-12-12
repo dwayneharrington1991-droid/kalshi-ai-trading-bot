@@ -89,3 +89,16 @@ def test_process_worker_returns_result_from_a_child_and_keeps_fast_path_free():
         time.sleep(0.01)
     pw.close()
     assert res is not None and res[0] == "ok" and res[1] == {"median": [70]}
+
+
+def test_flip_candidates_are_recorded_during_live_ticks(tmp_path):
+    ledger = tmp_path / "flip.jsonl"
+    w = LL.Worker({}, flip_ledger=ledger)
+    # YES ask rises 30 -> 33 cents within 5 s while NO ask (1 - YES bid) stays flat
+    base = time.time()                                     # live ticks must be current, or the retro guard refuses them
+    w.on_tick("KX-9", base - 5.0, 0.29, 0.30)
+    w.on_tick("KX-9", base, 0.32, 0.33)
+    w.close()
+    assert w.counts["flip:candidate_recorded"] == 1
+    import research_road90_ledger as LG
+    assert len([r for r in LG.read(ledger) if r.get("kind") == "prediction"]) == 3

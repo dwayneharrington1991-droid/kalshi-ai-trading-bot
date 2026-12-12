@@ -24,6 +24,8 @@ import research_road90_targets as TG  # noqa: E402
 
 HORIZONS = [120, 180, 210, 240, 270, 300]
 TARGETS_C = [5, 10, 15, 20, 25, 30, 35, 40]
+MIN_CANDIDATES = 100    # reporting minimum for a cell to be read at all (a choice, not a validated threshold)
+MIN_MARKETS = 15        # candidates in one market are highly correlated; both minima must be met
 DETERIORATION_C = 5
 EXITS = ("fixed_time", "target_then_fixed", "deterioration")
 
@@ -61,7 +63,7 @@ def run():
     markets.sort(key=lambda m: m[1][0][0] if m[1] else 0)
     cut = int(len(markets) * 0.7)
     sides = {"UP": [(tk, pts) for tk, pts in markets], "DOWN": [(tk, mirror(pts)) for tk, pts in markets]}
-    cells = defaultdict(lambda: {"all": defaultdict(list), "holdout": defaultdict(list)})
+    cells = defaultdict(lambda: {"all": defaultdict(list), "holdout": defaultdict(list), "markets": set()})
     for side, series in sides.items():
         for idx, (tk, pts) in enumerate(series):
             if not pts:
@@ -79,13 +81,17 @@ def run():
                             if res is None:
                                 continue
                             key = (side, bname, f"+{tc}c", h)
+                            cells[key]["markets"].add(tk)
                             for k, v in res.items():
                                 cells[key]["all"][k].append(v)
                                 if part:
                                     cells[key]["holdout"][k].append(v)
     out = []
     for key in sorted(cells):
-        rec = {"side": key[0], "band": key[1], "target": key[2], "horizon_s": key[3]}
+        rec = {"side": key[0], "band": key[1], "target": key[2], "horizon_s": key[3],
+               "markets": len(cells[key]["markets"])}
+        n_all = len(cells[key]["all"]["fixed_time"])
+        rec["sufficient"] = n_all >= MIN_CANDIDATES and rec["markets"] >= MIN_MARKETS
         for part in ("all", "holdout"):
             n = len(cells[key][part]["fixed_time"])
             rec[part] = {"n": n}

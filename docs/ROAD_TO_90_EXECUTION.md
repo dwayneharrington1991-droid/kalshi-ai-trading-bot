@@ -42,7 +42,8 @@ Labels on assignment headers are informational only. Previous completion notes a
 
 ## 5. Engines A–K and MASTER
 - [x] Inventory Engines A–K: outputs, versions, required inputs, timestamps (`docs/ENGINE_INVENTORY.md`). Evidence: each source file checked in this worktree with line count and last commit; status is from the 2026-12-02 status doc. Gaps stated in the document: engine H has no module identified by name; engine J has no module and no registered study; engine F's regime module is not identified; several module names in the status table are stale.
-- [ ] Define the engine output interface (schema with receipt timestamps and version), in code, with tests.
+- [x] Define the engine output interface (schema with receipt timestamps and version), in code, with tests (`scripts/research_road90_engine_interface.py`, 13 tests). Validation refuses unknown engines, empty versions, malformed digests, probabilities outside [0,1], probabilities on abstentions, abstentions without reasons, inputs received after the decision, and emission before the decision. Limitation: no existing engine emits this record yet; adoption is a separate subtask.
+- [ ] Adopt the interface: make each engine (A–K, MASTER) emit EngineOutput records, with a test per engine that checks validation passes on its real output.
 - [ ] Individual evaluation of each engine that can run on the dev bundle; record which cannot and why.
 - [ ] MASTER causal combiner: forward-only weighting, abstention when engines disagree or data is stale; tests.
 - [ ] Ablation: each engine removed in turn; record MASTER with and without it against the strongest single model.

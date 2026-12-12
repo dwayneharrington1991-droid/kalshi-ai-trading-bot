@@ -52,3 +52,10 @@ verification all exist. "Software complete" and "validated" are separate columns
   occurs at 0.551 (10 s), 0.634 (15 s), 0.691 (20 s). The v0 precision sits above that base rate by roughly 15 to 21 points.
 - None of this is validated accuracy: the definition does not measure the predicted rebound or target, the sample is one
   market-hour, and no after-fee economics were computed. Protected-window outcomes are NOT used for tuning.
+
+## Correction (90206 session) — V1 live count
+- Previously reported: "FLIP V1 11 candidates recorded". INCORRECT. Those 11 were V0 (`flip:candidate_recorded`).
+- The V1 ledger `~/.kalshi-research/prospective/flip_v1.jsonl` does not exist. Live V1 candidates recorded: 0.
+- Diagnostic: the newest recording holds 48,551 ticks with a side at or below 10 cents, but only in 1 of 2 markets seen.
+  The V1 trigger also needs a rise of 0.5 cent in 5 s with the opposite side flat. Why it did not fire is not yet known.
+- V1 prospective predictions: 0. V1 scored outcomes: 0.

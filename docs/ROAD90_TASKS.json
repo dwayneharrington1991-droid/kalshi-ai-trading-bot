@@ -1876,11 +1876,11 @@
     {
       "id": "R90-209",
       "owner": "CLAUDE",
-      "status": "READY",
+      "status": "COMPLETED",
       "priority": 9,
       "depends_on": [],
       "title": "Integrate neural networks into research inference",
-      "evidence": null,
+      "evidence": "90178: neural inference integrated for the seven top-of-book development checkpoints. research_road90_inference_runner scores each architecture into EngineOutput records with research flags enforced; research_road90_engine_c_adapter supplies checksummed model digests; research_road90_neural_shadow feeds the shadow logger (3 tests). Regression: tests/test_research_road90_engine_c_adapter.py, test_research_road90_inference.py, test_research_road90_inference_runner.py: 29 passed, 347 s. LIMITS: these are top-of-book development variants, not the 10-level depth models; no skill is claimed.",
       "progress_90178": "90178: neural shadow wiring added (scripts/research_road90_neural_shadow.py, 3 tests). Seven top-of-book checkpoint architectures run through research_road90_inference_runner into the shadow logger with research flags enforced. Development checkpoints only; no skill claimed."
     },
     {

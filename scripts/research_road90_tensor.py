@@ -64,3 +64,15 @@ def window_at(states, T: float, W: int = 100):
     r = np.diff(np.log(mids), prepend=math.log(mids[0])) * 1e4
     rr = np.repeat(r[:, None, None], N_LEVELS, axis=1).astype(np.float32)
     return np.concatenate([x, rr], axis=2), audit
+
+
+def levels_if_valid(book):
+    """Engine input path: top-of-book levels only from a VALID book. An invalid book (after a gap, reconnect or
+    unsynchronized state) returns None, matching research_road90_book.Book.top(). Without this check the engine path
+    would read stale price levels that the converter treats as unusable."""
+    if not getattr(book, "valid", False):
+        return None
+    levels, _ = levels_from_book(book.yes, book.no)
+    if levels[0, 0] <= 0 or levels[0, 2] <= 0:
+        return None
+    return levels

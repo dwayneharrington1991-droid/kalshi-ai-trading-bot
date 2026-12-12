@@ -40,6 +40,10 @@ def load_forecaster(name: str):
         model.compile(timesfm.ForecastConfig(max_context=512, max_horizon=128, normalize_inputs=True,
                                              use_continuous_quantile_head=True, fix_quantile_crossing=True))
         return lambda values, steps: TA.forecast_timesfm(model, values, int(steps)), "timesfm_price_dev"
+    if name == "chronos2":
+        from chronos import BaseChronosPipeline
+        pipe = BaseChronosPipeline.from_pretrained("amazon/chronos-2", device_map="cpu")
+        return lambda values, steps: TA.forecast_chronos2(pipe, values, int(steps)), "chronos2_price_dev"
     raise SystemExit(f"unknown model {name!r}")
 
 

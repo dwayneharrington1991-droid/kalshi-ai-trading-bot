@@ -76,3 +76,11 @@ verification all exist. "Software complete" and "validated" are separate columns
   - 10 s: 1 attained, 10 incorrect. 15 s: 1 attained, 10 incorrect. 20 s: 1 attained, 9 incorrect, 1 unresolvable.
 - Sample size 11 unique candidates. This is not statistically meaningful. No matched baseline has been computed yet.
 - Market rollover: NOT verified (single market in this run).
+
+## FLIP V1 prospective update after the 16-minute live run (90212) — still a tiny sample
+- 16-minute run: 667,953 ticks, 0 rotations, data lag p50 1.8 s and p99 7.7 s. It spanned the 15-minute boundary:
+  V1 recorded 6 candidates in market KXBTC15M-26DEC121615-15 after the earlier market (33 records) — rollover observed.
+  Route: 2 suppressed by the closed gate, 0 sent.
+- Cumulative V1 (13 unique candidates, 39 records; ledger verified before and after):
+  - 10 s: 2 attained, 11 incorrect. 15 s: 2 attained, 11 incorrect. 20 s: 2 attained, 10 incorrect, 1 unresolvable.
+- Not an accuracy claim: 13 candidates, no matched baseline. Scored with the predetermined V1 definitions.

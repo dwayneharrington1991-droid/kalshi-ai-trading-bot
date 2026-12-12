@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import math
 
-TAKER_BUY_SIDE = "yes"          # UNVERIFIED mapping: taker_side == "yes" treated as aggressive buy (see module doc)
+TAKER_BUY_SIDE = "yes"          # taker_side == "yes" = aggressive buy of YES. Book-aligned evidence (R90-202, scripts/research_road90_taker_verify.py): ~92% of taker_side=yes trades print at the YES ask. Not stated in official docs.
 REQUIRED = ("trade_id", "market_ticker", "yes_price_dollars", "no_price_dollars", "count_fp", "taker_side",
             "taker_outcome_side", "taker_book_side", "is_block_trade", "ts", "ts_ms")
 

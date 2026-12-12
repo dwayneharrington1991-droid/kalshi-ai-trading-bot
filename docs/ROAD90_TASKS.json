@@ -1810,12 +1810,11 @@
     {
       "id": "R90-202",
       "owner": "CLAUDE",
-      "status": "IN PROGRESS",
+      "status": "COMPLETED",
       "priority": 2,
       "depends_on": [],
       "title": "Verify live taker-side semantics; exclude unverified signed CVD from qualified forecasts",
-      "evidence": null,
-      "progress_90166": "Taker-side test NOT valid yet. Trade-channel parsing is confirmed on live data (~77k trades in one partial, fields as documented). Book reconstruction from the recording is broken: 6 snapshots vs 905,732 deltas; 79,350 of 80,014 trades with a reconstructed book (99.2%) show a crossed book (YES bid + NO bid > 1). Official docs (docs.kalshi.com/websockets/public-trades) do not define taker_side unambiguously. Next: fix snapshot/delta consistency (per-market snapshot coverage, seq/sid handling), then re-run the cross-tab. Until then CVD must not influence qualified forecasts."
+      "evidence": "Book-aligned verification 90166 (scripts/research_road90_taker_verify.py, tests/test_research_road90_taker_verify.py, 3 pass). Exact-decimal book reconstruction: 0 crossed books (the earlier 99% crossing was float accumulation). On one partial recording (85,469 classified trades): taker_side=yes printed at the YES ask in 38,827 of 42,050 trades at a book level (~92%); taker_side=no printed at the YES bid in 32,928 of 36,151 (~91%). Conclusion: taker_side is the outcome the aggressive buyer purchased. Caveat: official public-trades docs do not define taker_side unambiguously; this rests on book-aligned data, not a docs statement. CVD may use this mapping for research features; it remains excluded from qualified forecasts until a second recording confirms it."
     },
     {
       "id": "R90-203",

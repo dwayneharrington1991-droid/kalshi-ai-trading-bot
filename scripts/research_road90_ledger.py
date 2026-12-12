@@ -30,6 +30,11 @@ class LedgerRefused(ValueError):
     pass
 
 
+def fee_cents(price: float, contracts: int = 1) -> int:
+    """Legacy research fee assumption, rounded up per order."""
+    return math.ceil(0.07 * contracts * price * (1.0 - price) * 100 - 1e-9)
+
+
 def _append(path: Path, obj: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a", encoding="utf-8") as fh:

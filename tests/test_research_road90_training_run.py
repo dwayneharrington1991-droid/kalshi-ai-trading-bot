@@ -31,3 +31,13 @@ def test_context_and_outcome_windows_must_also_be_clear():
     assert TR.row_windows_clear(100.0, [(200.0, 400.0)]) is False
     # feature context of t=300 is [170, 300]: it overlaps a protected window ending at 180
     assert TR.row_windows_clear(300.0, [(100.0, 180.0)]) is False
+
+
+def test_window_uses_row_horizon_and_engine_lookback(monkeypatch):
+    # a 300 s horizon reaches a protected window at 250 s even though the fixed 120 s window would not
+    assert TR.row_windows_clear(100.0, [(250.0, 260.0)], horizon_s=300.0) is False
+    assert TR.row_windows_clear(100.0, [(250.0, 260.0)], horizon_s=15.0) is True
+    # an engine with a declared longer lookback reaches a window ending at 0 s before t=100
+    monkeypatch.setitem(TR.CONTEXT_BY_ENGINE, "LONG", 400.0)
+    assert TR.row_windows_clear(100.0, [(-200.0, -50.0)], engine_id="LONG", horizon_s=15.0) is False
+    assert TR.row_windows_clear(100.0, [(-200.0, -50.0)], engine_id="SHORT", horizon_s=15.0) is True

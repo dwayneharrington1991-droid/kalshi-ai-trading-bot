@@ -35,10 +35,17 @@ CONTEXT_S = 130.0    # longest feature context used by any engine (causal histor
 OUTCOME_S = 120.0    # longest label window (approved horizons up to 120 s)
 
 
-def row_windows_clear(t: float, windows) -> bool:
-    """The WHOLE window a row touches must avoid every protected window: feature context [t-CONTEXT_S, t] and outcome
-    window [t, t+OUTCOME_S]. Checking the decision time alone is not sufficient (90193)."""
-    lo, hi = t - CONTEXT_S, t + OUTCOME_S
+# Declared feature lookbacks per engine (seconds of history the engine reads before its decision). An engine with no
+# declaration falls back to CONTEXT_S, the longest lookback of any current engine, so the fallback is conservative.
+CONTEXT_BY_ENGINE = {}
+
+
+def row_windows_clear(t: float, windows, *, engine_id=None, horizon_s=None) -> bool:
+    """The WHOLE window a row touches must avoid every protected window: feature context
+    [t - lookback(engine), t] and outcome window [t, t + horizon] (90194: model-specific, not fixed)."""
+    context = CONTEXT_BY_ENGINE.get(engine_id, CONTEXT_S)
+    horizon = OUTCOME_S if horizon_s is None else float(horizon_s)
+    lo, hi = t - context, t + horizon
     return not any(not (hi < a or lo > b) for a, b in windows)
 
 
@@ -47,7 +54,8 @@ def exclude_protected(rows: list, windows) -> list:
     No windows file means NO rows (fail closed)."""
     if windows is None:
         return []
-    return [r for r in rows if row_windows_clear(r["t"], windows)]
+    return [r for r in rows if row_windows_clear(r["t"], windows, engine_id=r.get("engine_id"),
+                                                 horizon_s=r.get("horizon_s"))]
 
 
 def evaluate_holdout(rows: list, weights: dict, cut: float) -> dict:

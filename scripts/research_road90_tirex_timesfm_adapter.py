@@ -76,3 +76,26 @@ def forecast_chronos2(pipe, context, horizon: int) -> dict:
     return {"model": "chronos2", "abstain": False, "abstain_reason": None, "horizon": horizon,
             "median": [float(v) for v in torch.as_tensor(qq).reshape(horizon, -1)[:, 1].tolist()],  # 0.5 quantile column
             "quantiles": [[float(v) for v in row] for row in torch.as_tensor(qq).reshape(horizon, -1).tolist()]}
+
+
+# Chronos-Bolt (amazon/chronos-bolt-*): native trained horizon 64 steps (config prediction_length). Beyond it the
+# adapter REFUSES, it does not extrapolate (see docs/ROAD90_ENGINE_D_HORIZONS.md).
+CHRONOS_BOLT_MAX_HORIZON = 64
+
+
+def forecast_chronos_bolt(pipe, context, horizon: int) -> dict:
+    if horizon < 1 or horizon > CHRONOS_BOLT_MAX_HORIZON:
+        raise ValueError(f"chronos-bolt horizon must be 1..{CHRONOS_BOLT_MAX_HORIZON} (native trained length)")
+    if len(context) < MIN_CONTEXT:
+        return {"model": "chronos_bolt", "abstain": True, "abstain_reason": f"context_too_short:{len(context)}<{MIN_CONTEXT}",
+                "horizon": horizon}
+    if any((not math.isfinite(float(x))) for x in context):
+        return {"model": "chronos_bolt", "abstain": True, "abstain_reason": "non_finite_context", "horizon": horizon}
+    import torch
+    ctx = torch.tensor(list(map(float, context)), dtype=torch.float32).reshape(1, 1, -1)
+    q, m = pipe.predict_quantiles(ctx, prediction_length=horizon, quantile_levels=[0.1, 0.5, 0.9])
+    qq = q[0] if isinstance(q, (list, tuple)) else q
+    return {"model": "chronos_bolt", "abstain": False, "abstain_reason": None, "horizon": horizon,
+            "median": [float(v) for v in torch.as_tensor(qq).reshape(horizon, -1)[:, 1].tolist()],
+            "quantiles": [[float(v) for v in row] for row in torch.as_tensor(qq).reshape(horizon, -1).tolist()]}
+

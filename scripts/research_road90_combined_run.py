@@ -33,12 +33,13 @@ def main() -> dict:
     ticks = [t for t in ticks if t["t"] <= last_t]
     if not ticks:
         raise SystemExit("no decision time with 130 s of history")
-    tirex_fn, _ = DR.load_forecaster("tirex")
-    timesfm_fn, _ = DR.load_forecaster("timesfm")
+    forecasters = {}
+    for name in ("tirex", "timesfm", "chronos2", "chronos_bolt"):
+        fn, _ = DR.load_forecaster(name)
+        forecasters[name] = fn
     run_id = DR.new_run_id("combined")
     out_dir = Path.home() / ".kalshi-research" / "shadow"
-    manifest = SP.run_pipeline([rec], ticker, ticks, {"tirex": tirex_fn, "timesfm": timesfm_fn},
-                               run_id=run_id, out_dir=out_dir, length=128)
+    manifest = SP.run_pipeline([rec], ticker, ticks, forecasters, run_id=run_id, out_dir=out_dir, length=128)
     manifest["recording"] = rec.name
     return manifest
 

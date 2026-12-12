@@ -44,6 +44,10 @@ def load_forecaster(name: str):
         from chronos import BaseChronosPipeline
         pipe = BaseChronosPipeline.from_pretrained("amazon/chronos-2", device_map="cpu")
         return lambda values, steps: TA.forecast_chronos2(pipe, values, int(steps)), "chronos2_price_dev"
+    if name == "chronos_bolt":
+        from chronos import BaseChronosPipeline
+        pipe = BaseChronosPipeline.from_pretrained("amazon/chronos-bolt-small", device_map="cpu")
+        return lambda values, steps: TA.forecast_chronos_bolt(pipe, values, int(steps)), "chronos_bolt_price_dev"
     raise SystemExit(f"unknown model {name!r}")
 
 

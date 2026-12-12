@@ -97,3 +97,13 @@ def test_timesfm_mean_column_is_not_a_quantile_level():
     out = A.forecast_timesfm(MeanOutsideRange(), CTX, 4)
     assert len(out["quantiles"][0]) == 9
     assert out["quantiles"][0][0] == pytest.approx(0.1) and out["quantiles"][0][-1] == pytest.approx(0.9)
+
+
+def test_chronos_bolt_refuses_beyond_its_native_64_steps():
+    with pytest.raises(ValueError):
+        A.forecast_chronos_bolt(None, CTX, 65)
+
+
+def test_chronos_bolt_abstains_on_short_context_without_calling_the_model():
+    out = A.forecast_chronos_bolt(None, [0.5] * 10, 8)
+    assert out["abstain"] is True and out["abstain_reason"].startswith("context_too_short")

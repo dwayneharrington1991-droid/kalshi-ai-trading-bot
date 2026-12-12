@@ -29,7 +29,7 @@ def test_no_valid_mid_before_grid_start_gives_short_context():
 def fake_forecaster(values, steps):
     n = int(steps)
     return {"model": "tirex", "abstain": False, "abstain_reason": None, "horizon": n,
-            "median": [0.5] * n, "quantiles": [[0.4] * n, [0.5] * n, [0.6] * n], "_ctx_len": len(values)}
+            "median": [0.5] * n, "quantiles": [[0.4, 0.5, 0.6] for _ in range(n)], "_ctx_len": len(values)}
 
 
 def fake_snapshot(paths, ticker, t):

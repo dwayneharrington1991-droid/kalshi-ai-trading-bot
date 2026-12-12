@@ -55,11 +55,14 @@ def to_record(adapter_out: dict, *, market_ticker: str, side: str, decision_t: f
     if len(median) < steps:
         raise PriceForecastRefused("adapter returned fewer steps than the requested horizon")
     median = median[:steps]
-    quantiles = [row[:steps] for row in quantiles]
+    # adapter layout: quantiles[step][level] (one row per forecast step, quantile levels inside the row)
+    quantiles = quantiles[:steps]
+    if len(quantiles) < steps:
+        raise PriceForecastRefused("adapter returned fewer quantile rows than the requested steps")
     if not all(_in_unit(x) for x in median) or not all(_in_unit(x) for row in quantiles for x in row):
         raise PriceForecastRefused("contract price outside [0, 1] dollars")
-    # quantile levels must not cross at any step: row k (lower level) <= row k+1 (higher level)
-    for lo, hi in zip(quantiles, quantiles[1:]):
-        if any(lo[i] > hi[i] for i in range(min(len(lo), len(hi)))):
+    # within each step the quantile levels must not cross
+    for row in quantiles:
+        if any(row[i] > row[i + 1] for i in range(len(row) - 1)):
             raise PriceForecastRefused("quantile levels cross at some step")
     return {**base, "abstain": False, "abstain_reason": None, "median": median, "quantiles": quantiles}

@@ -6,7 +6,8 @@ D = "d" * 64
 
 
 def adapter(model="tirex", steps=10, median=0.4, quant=None):
-    q = quant if quant is not None else [[0.3] * steps, [0.4] * steps, [0.5] * steps]
+    # adapter layout: one row per step, quantile levels inside the row
+    q = quant if quant is not None else [[0.3, 0.4, 0.5] for _ in range(steps)]
     return {"model": model, "abstain": False, "abstain_reason": None, "horizon": steps,
             "median": [median] * steps, "quantiles": q}
 
@@ -41,7 +42,7 @@ def test_price_outside_dollar_range_is_refused():
 
 def test_decreasing_quantiles_are_refused():
     with pytest.raises(PF.PriceForecastRefused):
-        rec(adapter(quant=[[0.5] * 10, [0.4] * 10, [0.3] * 10]))
+        rec(adapter(quant=[[0.5, 0.4, 0.3] for _ in range(10)]))
 
 
 def test_unknown_model_and_bad_side_are_refused():

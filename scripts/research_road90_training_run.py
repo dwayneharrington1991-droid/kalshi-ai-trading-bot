@@ -31,6 +31,13 @@ def default_ask_series(files) -> dict:
     return {tk: {"yes": AS.side_ask_series(v, "yes"), "no": AS.side_ask_series(v, "no")} for tk, v in top.items()}
 
 
+def exclude_protected(rows: list, windows) -> list:
+    """Drop every row whose decision time lies in a protected window. No windows file means NO rows (fail closed)."""
+    if windows is None:
+        return []
+    return [r for r in rows if not any(a <= r["t"] <= b for a, b in windows)]
+
+
 def evaluate_holdout(rows: list, weights: dict, cut: float) -> dict:
     """Chronological holdout (t > cut): MASTER = weighted mean of engine probabilities (weights fitted before cut).
     Reports Brier and calibration bins. No after-fee profit: no executable exit labels exist yet."""
@@ -58,7 +65,10 @@ def evaluate_holdout(rows: list, weights: dict, cut: float) -> dict:
 
 
 def one_run(ask_series_fn=default_ask_series, shadow_dir: Path = SHADOW_DIR, out_dir: Path = OUT_DIR,
-            marker: Path = MARKER, min_n: int = MF.MIN_N_DEFAULT) -> dict:
+            marker: Path = MARKER, min_n: int = MF.MIN_N_DEFAULT, protected=None) -> dict:
+    if protected is None:
+        import research_road90_eligibility as ELIG
+        protected = ELIG.load_protected()
     def eligible():
         if not marker.exists():
             return False
@@ -67,7 +77,8 @@ def one_run(ask_series_fn=default_ask_series, shadow_dir: Path = SHADOW_DIR, out
     def load_rows():
         files = json.loads(marker.read_text(encoding="utf-8")).get("eligible_files", [])
         logs = sorted(Path(shadow_dir).glob("shadow_*.jsonl"))
-        return LL.build_training_rows(logs, ask_series_fn(files))
+        rows = LL.build_training_rows(logs, ask_series_fn(files))
+        return exclude_protected(rows, protected)
 
     def fit(rows):
         if not rows:

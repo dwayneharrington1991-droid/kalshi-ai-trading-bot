@@ -377,12 +377,13 @@
     {
       "id": "LEGACY-0038",
       "owner": "CLAUDE",
-      "status": "COMPLETED",
+      "status": "READY",
       "priority": 1037,
       "depends_on": [],
       "title": "Adopt the interface, engine F: `scripts/research_road90_engine_f.py` measures coverage read-only from the derivatives store and emits EngineOutput with input receipts per venue-ins",
       "source_line": "- [x] Adopt the interface, engine F: `scripts/research_road90_engine_f.py` measures coverage read-only from the derivatives store and emits EngineOutput with input receipts per venue-instrument (newest snapshot at or before the decision). Abstains `insufficient_history` below 5 days, and `no_registered_model` above 5 days because no derivatives probability model is registered. 4 tests, including the REAL local snapshot `research_r3/fit/derivatives.sqlite3` (1.17 days, 23,517 rows, 3 venue-instruments): abstains insufficient_history; receipts never exceed the decision. Limits: the Oracle store (`~/dual-ai-alerts/derivatives/derivatives.sqlite3`, collecting since 2026-12-02) was NOT read here, so its current span is unverified; no funding, OI or basis feature is scored.",
-      "evidence": "- [x] Adopt the interface, engine F: `scripts/research_road90_engine_f.py` measures coverage read-only from the derivatives store and emits EngineOutput with input receipts per venue-instrument (newest snapshot at or before the decision). Abstains `insufficient_history` below 5 days, and `no_registered_model` above 5 days because no derivatives probability model is registered. 4 tests, including the REAL local snapshot `research_r3/fit/derivatives.sqlite3` (1.17 days, 23,517 rows, 3 venue-instruments): abstains insufficient_history; receipts never exceed the decision. Limits: the Oracle store (`~/dual-ai-alerts/derivatives/derivatives.sqlite3`, collecting since 2026-12-02) was NOT read here, so its current span is unverified; no funding, OI or basis feature is scored."
+      "evidence": null,
+      "reopened_90166": "REOPENED 90166: checked off earlier with standalone functions/tests only; live-data integration, matched predictions or validation not evidenced. Prior source checkbox retained as history."
     },
     {
       "id": "LEGACY-0039",
@@ -427,12 +428,13 @@
     {
       "id": "LEGACY-0043",
       "owner": "CLAUDE",
-      "status": "COMPLETED",
+      "status": "READY",
       "priority": 1042,
       "depends_on": [],
       "title": "Adopt the interface, engine I, cross-venue adapter: `scripts/research_road90_engine_i.py` reads the real capture `research_r3/fit/xvenue.sqlite3` read-only (154,752 one-second rows",
       "source_line": "- [x] Adopt the interface, engine I, cross-venue adapter: `scripts/research_road90_engine_i.py` reads the real capture `research_r3/fit/xvenue.sqlite3` read-only (154,752 one-second rows over 28 h; Binance.US, Bitstamp, OKX; max_lag column) and computes per-venue receipt times, ages, 1 s and 2 s returns. Emits EngineOutput with venue receipts; always abstains (`no_registered_model`, or `no_fresh_venue` when all venues are older than 2 s). 4 tests on the real capture: three venues with receipts; only rows at or before the decision are used; valid abstention with receipts; stale venues abstain.",
-      "evidence": "- [x] Adopt the interface, engine I, cross-venue adapter: `scripts/research_road90_engine_i.py` reads the real capture `research_r3/fit/xvenue.sqlite3` read-only (154,752 one-second rows over 28 h; Binance.US, Bitstamp, OKX; max_lag column) and computes per-venue receipt times, ages, 1 s and 2 s returns. Emits EngineOutput with venue receipts; always abstains (`no_registered_model`, or `no_fresh_venue` when all venues are older than 2 s). 4 tests on the real capture: three venues with receipts; only rows at or before the decision are used; valid abstention with receipts; stale venues abstain."
+      "evidence": null,
+      "reopened_90166": "REOPENED 90166: checked off earlier with standalone functions/tests only; live-data integration, matched predictions or validation not evidenced. Prior source checkbox retained as history."
     },
     {
       "id": "LEGACY-0044",
@@ -457,12 +459,13 @@
     {
       "id": "LEGACY-0046",
       "owner": "CLAUDE",
-      "status": "COMPLETED",
+      "status": "READY",
       "priority": 1045,
       "depends_on": [],
       "title": "Adopt the interface, engine K, adapter: `scripts/research_road90_engine_k.py` re-implements the FLIP-K2 logistic fit with its parameters returned (the module returns only a closure",
       "source_line": "- [x] Adopt the interface, engine K, adapter: `scripts/research_road90_engine_k.py` re-implements the FLIP-K2 logistic fit with its parameters returned (the module returns only a closure), freezes them with a SHA-256 digest over canonical JSON, verifies the digest on load, and emits EngineOutput with that digest. 4 tests: the fit equals `research_flip_k2.fit` exactly on the same data; freezing round-trips and tampering is refused; the output carries the digest; a missing flow feature abstains. Important: NO frozen FLIP-K2 model exists. `research_artifacts/hznp/flip_k2_dev.json` is a results report with no coefficients, so it is not a model digest. The tests freeze a model fitted on synthetic data only.",
-      "evidence": "- [x] Adopt the interface, engine K, adapter: `scripts/research_road90_engine_k.py` re-implements the FLIP-K2 logistic fit with its parameters returned (the module returns only a closure), freezes them with a SHA-256 digest over canonical JSON, verifies the digest on load, and emits EngineOutput with that digest. 4 tests: the fit equals `research_flip_k2.fit` exactly on the same data; freezing round-trips and tampering is refused; the output carries the digest; a missing flow feature abstains. Important: NO frozen FLIP-K2 model exists. `research_artifacts/hznp/flip_k2_dev.json` is a results report with no coefficients, so it is not a model digest. The tests freeze a model fitted on synthetic data only."
+      "evidence": null,
+      "reopened_90166": "REOPENED 90166: checked off earlier with standalone functions/tests only; live-data integration, matched predictions or validation not evidenced. Prior source checkbox retained as history."
     },
     {
       "id": "LEGACY-0047",
@@ -477,12 +480,13 @@
     {
       "id": "LEGACY-0048",
       "owner": "CLAUDE",
-      "status": "COMPLETED",
+      "status": "READY",
       "priority": 1047,
       "depends_on": [],
       "title": "Adopt the interface, MASTER, row adapter: `scripts/research_road90_master_adapter.py` emits one EngineOutput per engine per side per recorded row: tox→B, chart2→A (both with produc",
       "source_line": "- [x] Adopt the interface, MASTER, row adapter: `scripts/research_road90_master_adapter.py` emits one EngineOutput per engine per side per recorded row: tox→B, chart2→A (both with production LF-normalized digests), receipt = the row's ts. Real file `handoff/master_shadow_20261205.jsonl`: 6,637 rows → 26,548 records: 24,174 probabilities; 1,150 abstentions (engine_score_missing); 1,224 abstentions (stale_quote). Skipped and counted, not emitted: mom (10,412 scores; a fixed momentum transform, \"not calibrated\") and flow (13,272 scores; a linear map of signed flow). Limits: emitted_at equals the row time (the row records no emission time); no MASTER combined probability is produced here. 4 tests on real rows.",
-      "evidence": "- [x] Adopt the interface, MASTER, row adapter: `scripts/research_road90_master_adapter.py` emits one EngineOutput per engine per side per recorded row: tox→B, chart2→A (both with production LF-normalized digests), receipt = the row's ts. Real file `handoff/master_shadow_20261205.jsonl`: 6,637 rows → 26,548 records: 24,174 probabilities; 1,150 abstentions (engine_score_missing); 1,224 abstentions (stale_quote). Skipped and counted, not emitted: mom (10,412 scores; a fixed momentum transform, \"not calibrated\") and flow (13,272 scores; a linear map of signed flow). Limits: emitted_at equals the row time (the row records no emission time); no MASTER combined probability is produced here. 4 tests on real rows."
+      "evidence": null,
+      "reopened_90166": "REOPENED 90166: checked off earlier with standalone functions/tests only; live-data integration, matched predictions or validation not evidenced. Prior source checkbox retained as history."
     },
     {
       "id": "LEGACY-0049",
@@ -497,22 +501,24 @@
     {
       "id": "LEGACY-0050",
       "owner": "CLAUDE",
-      "status": "COMPLETED",
+      "status": "READY",
       "priority": 1049,
       "depends_on": [],
       "title": "MASTER causal combiner, fixed-weight scope: `scripts/research_road90_master_combiner.py` combines matched same-market, same-side, same-horizon EngineOutputs at one decision time, b",
       "source_line": "- [x] MASTER causal combiner, fixed-weight scope: `scripts/research_road90_master_combiner.py` combines matched same-market, same-side, same-horizon EngineOutputs at one decision time, by weighted logit average with caller-supplied fixed weights. It refuses lookahead (a receipt after decision_t) and mixed outcomes or horizons. It drops inputs older than 2 s. It abstains when fewer than 2 fresh inputs remain (insufficient_fresh_inputs) or when the fresh probabilities span more than 0.25 (engines_disagree). The output is EngineOutput with engine_id MASTER and a digest of its parameters. 8 tests, including a logit-weighting check and real recorded rows. On all 13,274 real row groups: 11,845 probabilities, 1,242 coverage abstentions, 187 disagreement abstentions, no lookahead. NOT done here: the weights are not learned. Weights are fitted only on data that precedes the scored period, not on the outcomes being scored; the combiner itself never fits them.",
-      "evidence": "- [x] MASTER causal combiner, fixed-weight scope: `scripts/research_road90_master_combiner.py` combines matched same-market, same-side, same-horizon EngineOutputs at one decision time, by weighted logit average with caller-supplied fixed weights. It refuses lookahead (a receipt after decision_t) and mixed outcomes or horizons. It drops inputs older than 2 s. It abstains when fewer than 2 fresh inputs remain (insufficient_fresh_inputs) or when the fresh probabilities span more than 0.25 (engines_disagree). The output is EngineOutput with engine_id MASTER and a digest of its parameters. 8 tests, including a logit-weighting check and real recorded rows. On all 13,274 real row groups: 11,845 probabilities, 1,242 coverage abstentions, 187 disagreement abstentions, no lookahead. NOT done here: the weights are not learned. Weights are fitted only on data that precedes the scored period, not on the outcomes being scored; the combiner itself never fits them."
+      "evidence": null,
+      "reopened_90166": "REOPENED 90166: checked off earlier with standalone functions/tests only; live-data integration, matched predictions or validation not evidenced. Prior source checkbox retained as history."
     },
     {
       "id": "LEGACY-0051",
       "owner": "CLAUDE",
-      "status": "COMPLETED",
+      "status": "READY",
       "priority": 1050,
       "depends_on": [],
       "title": "MASTER online forward-only weight update, mechanism: `scripts/research_road90_master_online.py`. Hedge (multiplicative weights, ETA 0.5, floor 0.05). Each outcome is queued at its ",
       "source_line": "- [x] MASTER online forward-only weight update, mechanism: `scripts/research_road90_master_online.py`. Hedge (multiplicative weights, ETA 0.5, floor 0.05). Each outcome is queued at its resolution time and applied only to decisions at or after that time, so a decision at t never sees an outcome resolved after t. Each applied update is appended to a hash-chained trail; `verify()` detects any altered entry, and reloading the trail reproduces the state exactly. 6 synthetic tests pass: the good engine gains weight; an outcome is not applied before its resolution time; an outcome resolved before its decision is refused; decisions must be time-ordered; tampering is detected; replay is exact. Found and fixed during this work: the first version refused any outcome resolved after its own decision, which blocked every real update; the design now queues instead.",
-      "evidence": "- [x] MASTER online forward-only weight update, mechanism: `scripts/research_road90_master_online.py`. Hedge (multiplicative weights, ETA 0.5, floor 0.05). Each outcome is queued at its resolution time and applied only to decisions at or after that time, so a decision at t never sees an outcome resolved after t. Each applied update is appended to a hash-chained trail; `verify()` detects any altered entry, and reloading the trail reproduces the state exactly. 6 synthetic tests pass: the good engine gains weight; an outcome is not applied before its resolution time; an outcome resolved before its decision is refused; decisions must be time-ordered; tampering is detected; replay is exact. Found and fixed during this work: the first version refused any outcome resolved after its own decision, which blocked every real update; the design now queues instead."
+      "evidence": null,
+      "reopened_90166": "REOPENED 90166: checked off earlier with standalone functions/tests only; live-data integration, matched predictions or validation not evidenced. Prior source checkbox retained as history."
     },
     {
       "id": "LEGACY-0052",
@@ -547,12 +553,13 @@
     {
       "id": "LEGACY-0055",
       "owner": "CLAUDE",
-      "status": "COMPLETED",
+      "status": "READY",
       "priority": 1054,
       "depends_on": [],
       "title": "Evaluate MASTER on the dev-bundle holdout against the baselines: `scripts/research_road90_master_vs_baselines.py`; output `~/.kalshi-research/master_vs_baselines.json`. DEVELOPMENT",
       "source_line": "- [x] Evaluate MASTER on the dev-bundle holdout against the baselines: `scripts/research_road90_master_vs_baselines.py`; output `~/.kalshi-research/master_vs_baselines.json`. DEVELOPMENT ONLY. All variants on the SAME 69 matched rows (19 touches). AUC / Brier: MASTER (bare D+E logit average) 0.507 / 0.214; E alone 0.636 / 0.252; momentum_60s 0.665 / (not a probability); entry-ask price-only 0.389 (cheaper entries scored higher; 34 distinct values); constant base-rate Brier 0.200. MASTER - momentum AUC difference: mean -0.157, bootstrap 95% CI [-0.377, +0.072] (paired over rows, B=2000). Conclusion: MASTER does not beat either the strongest engine or the momentum baseline on this holdout; its Brier advantage over E is shrinkage toward the base rate, and it is worse than the constant predictor. Underpowered (69 rows, 19 touches). Correction during this check: the price baseline first read 0.5 because the ask was not carried into the row scores; fixed and rerun.",
-      "evidence": "- [x] Evaluate MASTER on the dev-bundle holdout against the baselines: `scripts/research_road90_master_vs_baselines.py`; output `~/.kalshi-research/master_vs_baselines.json`. DEVELOPMENT ONLY. All variants on the SAME 69 matched rows (19 touches). AUC / Brier: MASTER (bare D+E logit average) 0.507 / 0.214; E alone 0.636 / 0.252; momentum_60s 0.665 / (not a probability); entry-ask price-only 0.389 (cheaper entries scored higher; 34 distinct values); constant base-rate Brier 0.200. MASTER - momentum AUC difference: mean -0.157, bootstrap 95% CI [-0.377, +0.072] (paired over rows, B=2000). Conclusion: MASTER does not beat either the strongest engine or the momentum baseline on this holdout; its Brier advantage over E is shrinkage toward the base rate, and it is worse than the constant predictor. Underpowered (69 rows, 19 touches). Correction during this check: the price baseline first read 0.5 because the ask was not carried into the row scores; fixed and rerun."
+      "evidence": null,
+      "reopened_90166": "REOPENED 90166: checked off earlier with standalone functions/tests only; live-data integration, matched predictions or validation not evidenced. Prior source checkbox retained as history."
     },
     {
       "id": "LEGACY-0056",
@@ -757,22 +764,24 @@
     {
       "id": "LEGACY-0076",
       "owner": "CLAUDE",
-      "status": "COMPLETED",
+      "status": "READY",
       "priority": 1075,
       "depends_on": [],
       "title": "Verify executed-trade fields (price, count, taker side, timestamp) from a captured message. `scripts/research_road90_trade_verify.py`; summary `~/.kalshi-research/trade_verify.json",
       "source_line": "- [x] Verify executed-trade fields (price, count, taker side, timestamp) from a captured message. `scripts/research_road90_trade_verify.py`; summary `~/.kalshi-research/trade_verify.json` (no key material). Read-only: a two-minute subscribe on the trade channel for the open market KXBTC15M-26DEC120045-45. RESULT: 7,528 captured trade messages, ALL matched by trade_id to the public REST trade history (12,000 public trades indexed). Zero mismatches in yes_price_dollars, no_price_dollars, count_fp, taker_side, taker_outcome_side, taker_book_side or is_block_trade. Timestamp: ts_ms against created_time agrees to a median and maximum of 0.001 s. SCOPE: this verifies that the captured fields AGREE with the public REST record. It does not independently establish the economic meaning of taker_side or the fee/settlement semantics; those rest on the exchange's documentation and are not checked here.",
-      "evidence": "- [x] Verify executed-trade fields (price, count, taker side, timestamp) from a captured message. `scripts/research_road90_trade_verify.py`; summary `~/.kalshi-research/trade_verify.json` (no key material). Read-only: a two-minute subscribe on the trade channel for the open market KXBTC15M-26DEC120045-45. RESULT: 7,528 captured trade messages, ALL matched by trade_id to the public REST trade history (12,000 public trades indexed). Zero mismatches in yes_price_dollars, no_price_dollars, count_fp, taker_side, taker_outcome_side, taker_book_side or is_block_trade. Timestamp: ts_ms against created_time agrees to a median and maximum of 0.001 s. SCOPE: this verifies that the captured fields AGREE with the public REST record. It does not independently establish the economic meaning of taker_side or the fee/settlement semantics; those rest on the exchange's documentation and are not checked here."
+      "evidence": null,
+      "reopened_90166": "REOPENED 90166: checked off earlier with standalone functions/tests only; live-data integration, matched predictions or validation not evidenced. Prior source checkbox retained as history."
     },
     {
       "id": "LEGACY-0077",
       "owner": "CLAUDE",
-      "status": "COMPLETED",
+      "status": "READY",
       "priority": 1076,
       "depends_on": [],
       "title": "Add CVD only after the fields are verified; do not derive CVD from order-book deltas. `scripts/research_road90_cvd.py`: cumulative sum of signed trade size from count_fp and taker_",
       "source_line": "- [x] Add CVD only after the fields are verified; do not derive CVD from order-book deltas. `scripts/research_road90_cvd.py`: cumulative sum of signed trade size from count_fp and taker_side ('yes' adds, 'no' subtracts), using trade messages only; causal (value at t uses trades with ts_ms <= t); block trades included or excluded. The convention is stated as an ASSUMPTION in every output: the field values are verified against the public REST record, but the economic meaning of taker_side is not checked against exchange documentation. 6 tests pass, including a test that the module never reads order-book deltas. REAL CHECK on the 7,528 captured trades: final CVD 35,385.36 equals the sum of signed sizes; yes-taker size 258,245.95, no-taker size 222,860.59; no block trades in that capture.",
-      "evidence": "- [x] Add CVD only after the fields are verified; do not derive CVD from order-book deltas. `scripts/research_road90_cvd.py`: cumulative sum of signed trade size from count_fp and taker_side ('yes' adds, 'no' subtracts), using trade messages only; causal (value at t uses trades with ts_ms <= t); block trades included or excluded. The convention is stated as an ASSUMPTION in every output: the field values are verified against the public REST record, but the economic meaning of taker_side is not checked against exchange documentation. 6 tests pass, including a test that the module never reads order-book deltas. REAL CHECK on the 7,528 captured trades: final CVD 35,385.36 equals the sum of signed sizes; yes-taker size 258,245.95, no-taker size 222,860.59; no block trades in that capture."
+      "evidence": null,
+      "reopened_90166": "REOPENED 90166: checked off earlier with standalone functions/tests only; live-data integration, matched predictions or validation not evidenced. Prior source checkbox retained as history."
     },
     {
       "id": "LEGACY-0078",
@@ -797,12 +806,13 @@
     {
       "id": "LEGACY-0080",
       "owner": "CLAUDE",
-      "status": "COMPLETED",
+      "status": "READY",
       "priority": 1079,
       "depends_on": [],
       "title": "Remaining detectors: liquidity sweep, order-book absorption, buy-wall and sell-wall depletion, volatility expansion, settlement-target acceleration. Each with a matched baseline. `",
       "source_line": "- [x] Remaining detectors: liquidity sweep, order-book absorption, buy-wall and sell-wall depletion, volatility expansion, settlement-target acceleration. Each with a matched baseline. `scripts/research_road90_detectors_remaining.py` (DEVELOPMENT ONLY; fixed rules, causal). Candidates: 20,611 (both sides, entries 20–65c); holdout 6,623. Label: side bid touches entry+25c within 180 s. Matched baseline: momentum_60s on the same candidates; lift = hit rate when flagged minus hit rate on all candidates; 95% market-level bootstrap. ALL MARKETS (lift, CI): vol_expansion +0.049 [−0.007, +0.105] (1,559 flagged); settle_acceleration +0.011 [−0.003, +0.025] (9,343); absorption_top −0.035 [−0.065, −0.004] (3,481); wall_depletion_top −0.010 [−0.068, +0.047] (339); liquidity_sweep +0.043 [−0.003, +0.088] (3,792); momentum_60s baseline +0.045 [+0.002, +0.090] (7,978). HOLDOUT: liquidity_sweep +0.102 [+0.016, +0.192] (1,142) is the only interval clear of zero; the others include zero. CAVEAT: I ran the full sample before the holdout, so the holdout is not untouched; with six tests and no correction, one such result is expected by chance. No detector beats the momentum baseline. LIMITS: absorption and wall depletion use the best level only (proxies); full-depth versions are not testable on the bundle. liquidity_sweep here is the bid-low recovery variant, not the earlier module's definition.",
-      "evidence": "- [x] Remaining detectors: liquidity sweep, order-book absorption, buy-wall and sell-wall depletion, volatility expansion, settlement-target acceleration. Each with a matched baseline. `scripts/research_road90_detectors_remaining.py` (DEVELOPMENT ONLY; fixed rules, causal). Candidates: 20,611 (both sides, entries 20–65c); holdout 6,623. Label: side bid touches entry+25c within 180 s. Matched baseline: momentum_60s on the same candidates; lift = hit rate when flagged minus hit rate on all candidates; 95% market-level bootstrap. ALL MARKETS (lift, CI): vol_expansion +0.049 [−0.007, +0.105] (1,559 flagged); settle_acceleration +0.011 [−0.003, +0.025] (9,343); absorption_top −0.035 [−0.065, −0.004] (3,481); wall_depletion_top −0.010 [−0.068, +0.047] (339); liquidity_sweep +0.043 [−0.003, +0.088] (3,792); momentum_60s baseline +0.045 [+0.002, +0.090] (7,978). HOLDOUT: liquidity_sweep +0.102 [+0.016, +0.192] (1,142) is the only interval clear of zero; the others include zero. CAVEAT: I ran the full sample before the holdout, so the holdout is not untouched; with six tests and no correction, one such result is expected by chance. No detector beats the momentum baseline. LIMITS: absorption and wall depletion use the best level only (proxies); full-depth versions are not testable on the bundle. liquidity_sweep here is the bid-low recovery variant, not the earlier module's definition."
+      "evidence": null,
+      "reopened_90166": "REOPENED 90166: checked off earlier with standalone functions/tests only; live-data integration, matched predictions or validation not evidenced. Prior source checkbox retained as history."
     },
     {
       "id": "LEGACY-0081",
@@ -1007,12 +1017,13 @@
     {
       "id": "LEGACY-0101",
       "owner": "CLAUDE",
-      "status": "COMPLETED",
+      "status": "READY",
       "priority": 1100,
       "depends_on": [],
       "title": "Unified FLIP WARNING schema: one message format for all price ranges, with side, current executable price, executable size, window (final 120 s or 60 s), and the reversal condition",
       "source_line": "- [x] Unified FLIP WARNING schema: one message format for all price ranges, with side, current executable price, executable size, window (final 120 s or 60 s), and the reversal condition that fired. Refuses missing inputs. `scripts/research_road90_flip_schema.py` + tests (16 pass). Refuses any missing or invalid field (no defaults); window limited to 120 or 60; sub-cent prices allowed; every record is research_only, alert=False, order=False. NOT YET: the existing delivery module (`research_road90_delivery.py`) still formats its own FLIP text; switching it to this schema is a separate follow-up.",
-      "evidence": "- [x] Unified FLIP WARNING schema: one message format for all price ranges, with side, current executable price, executable size, window (final 120 s or 60 s), and the reversal condition that fired. Refuses missing inputs. `scripts/research_road90_flip_schema.py` + tests (16 pass). Refuses any missing or invalid field (no defaults); window limited to 120 or 60; sub-cent prices allowed; every record is research_only, alert=False, order=False. NOT YET: the existing delivery module (`research_road90_delivery.py`) still formats its own FLIP text; switching it to this schema is a separate follow-up."
+      "evidence": null,
+      "reopened_90166": "REOPENED 90166: checked off earlier with standalone functions/tests only; live-data integration, matched predictions or validation not evidenced. Prior source checkbox retained as history."
     },
     {
       "id": "LEGACY-0102",
@@ -1037,12 +1048,13 @@
     {
       "id": "LEGACY-0104",
       "owner": "CLAUDE",
-      "status": "COMPLETED",
+      "status": "READY",
       "priority": 1103,
       "depends_on": [],
       "title": "Detector for developing reversals in the final 120 s and 60 s, both UP and DOWN, using only decision-time book and trade-free features; a low contract price alone must not trigger ",
       "source_line": "- [x] Detector for developing reversals in the final 120 s and 60 s, both UP and DOWN, using only decision-time book and trade-free features; a low contract price alone must not trigger it (test that case explicitly). `scripts/research_road90_reversal_detector.py` + tests (8 pass). Rule (fixed, causal): time to close within the window; side executable ask rises at least 0.02 in 15 s; at least 10 contracts at that ask at decision time. No price term. Explicit test: a flat 4-cent book does not fire (fails on the move rule only). SCOPE: this is the detector and its rules only. It makes NO accuracy, false-alarm or profitability claim; that needs the evaluation items.",
-      "evidence": "- [x] Detector for developing reversals in the final 120 s and 60 s, both UP and DOWN, using only decision-time book and trade-free features; a low contract price alone must not trigger it (test that case explicitly). `scripts/research_road90_reversal_detector.py` + tests (8 pass). Rule (fixed, causal): time to close within the window; side executable ask rises at least 0.02 in 15 s; at least 10 contracts at that ask at decision time. No price term. Explicit test: a flat 4-cent book does not fire (fails on the move rule only). SCOPE: this is the detector and its rules only. It makes NO accuracy, false-alarm or profitability claim; that needs the evaluation items."
+      "evidence": null,
+      "reopened_90166": "REOPENED 90166: checked off earlier with standalone functions/tests only; live-data integration, matched predictions or validation not evidenced. Prior source checkbox retained as history."
     },
     {
       "id": "LEGACY-0105",
@@ -1067,12 +1079,13 @@
     {
       "id": "LEGACY-0107",
       "owner": "CLAUDE",
-      "status": "COMPLETED",
+      "status": "READY",
       "priority": 1106,
       "depends_on": [],
       "title": "Immediate emission path: warnings fire on detection and do not wait for scheduled scans, candle closes, scalp calls or positions; tested with a mock transport. `scripts/research_ro",
       "source_line": "- [x] Immediate emission path: warnings fire on detection and do not wait for scheduled scans, candle closes, scalp calls or positions; tested with a mock transport. `scripts/research_road90_emission.py` + `tests/test_research_road90_emission.py` (9 pass; 20 with the existing delivery tests). on_detection() builds the unified FLIP WARNING record and sends it through the existing research pipeline in the same call. Tests: synchronous send; no send when not fired; refusal on missing schema fields or market/decision time; duplicate suppression; failed transport reported and retryable; stale suppression; a real detector output drives a send; the module imports no scheduler, scanner, candle, scalp or position code. SCOPE: mock transport only. No live channel is used, and no real delivery latency is claimed (see the delivery-latency item).",
-      "evidence": "- [x] Immediate emission path: warnings fire on detection and do not wait for scheduled scans, candle closes, scalp calls or positions; tested with a mock transport. `scripts/research_road90_emission.py` + `tests/test_research_road90_emission.py` (9 pass; 20 with the existing delivery tests). on_detection() builds the unified FLIP WARNING record and sends it through the existing research pipeline in the same call. Tests: synchronous send; no send when not fired; refusal on missing schema fields or market/decision time; duplicate suppression; failed transport reported and retryable; stale suppression; a real detector output drives a send; the module imports no scheduler, scanner, candle, scalp or position code. SCOPE: mock transport only. No live channel is used, and no real delivery latency is claimed (see the delivery-latency item)."
+      "evidence": null,
+      "reopened_90166": "REOPENED 90166: checked off earlier with standalone functions/tests only; live-data integration, matched predictions or validation not evidenced. Prior source checkbox retained as history."
     },
     {
       "id": "LEGACY-0108",
@@ -1237,12 +1250,13 @@
     {
       "id": "LEGACY-0124",
       "owner": "CLAUDE",
-      "status": "COMPLETED",
+      "status": "READY",
       "priority": 1123,
       "depends_on": [],
       "title": "Command 90145 anticipatory detection at 5, 10, 15, 20, 30, 45, 60 and 120 s: `scripts/research_road90_anticipation.py` + `tests/test_research_road90_anticipation.py` (24 pass with ",
       "source_line": "- [x] Command 90145 anticipatory detection at 5, 10, 15, 20, 30, 45, 60 and 120 s: `scripts/research_road90_anticipation.py` + `tests/test_research_road90_anticipation.py` (24 pass with the existing reversal detector tests). Same causal rule as the reversal detector (absolute 0.02 move over 15 s, depth >= 10, no price term), with every horizon accepted and others refused. Anticipated/confirmed split is a PROPOSED definition (ask below 0.50 = anticipated), NOT confirmed. [BLOCKED: evaluation of firings against outcomes needs the reversal label confirmed by the owner and held-out eligible data; none exists (0 of 13 recordings eligible; local data in protected window 8). No accuracy or timing claim is made.]",
-      "evidence": "- [x] Command 90145 anticipatory detection at 5, 10, 15, 20, 30, 45, 60 and 120 s: `scripts/research_road90_anticipation.py` + `tests/test_research_road90_anticipation.py` (24 pass with the existing reversal detector tests). Same causal rule as the reversal detector (absolute 0.02 move over 15 s, depth >= 10, no price term), with every horizon accepted and others refused. Anticipated/confirmed split is a PROPOSED definition (ask below 0.50 = anticipated), NOT confirmed. [BLOCKED: evaluation of firings against outcomes needs the reversal label confirmed by the owner and held-out eligible data; none exists (0 of 13 recordings eligible; local data in protected window 8). No accuracy or timing claim is made.]"
+      "evidence": null,
+      "reopened_90166": "REOPENED 90166: checked off earlier with standalone functions/tests only; live-data integration, matched predictions or validation not evidenced. Prior source checkbox retained as history."
     },
     {
       "id": "LEGACY-0125",
@@ -1787,11 +1801,11 @@
     {
       "id": "R90-201",
       "owner": "CLAUDE",
-      "status": "READY",
+      "status": "COMPLETED",
       "priority": 1,
       "depends_on": [],
       "title": "Audit legacy task statuses against current source and reconcile stale blockers, without deleting requirements",
-      "evidence": null
+      "evidence": "Reconciliation 90166: all 40 R90 checkboxes in docs/ROAD_TO_90_EXECUTION.md match structured status; all 138 legacy statuses match their source checkboxes; 28 candidate R90-2xx tasks retained (none deleted); 14 completed legacy items reopened as READY where integration is unevidenced."
     },
     {
       "id": "R90-202",

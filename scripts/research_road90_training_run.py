@@ -31,11 +31,23 @@ def default_ask_series(files) -> dict:
     return {tk: {"yes": AS.side_ask_series(v, "yes"), "no": AS.side_ask_series(v, "no")} for tk, v in top.items()}
 
 
+CONTEXT_S = 130.0    # longest feature context used by any engine (causal history before the decision)
+OUTCOME_S = 120.0    # longest label window (approved horizons up to 120 s)
+
+
+def row_windows_clear(t: float, windows) -> bool:
+    """The WHOLE window a row touches must avoid every protected window: feature context [t-CONTEXT_S, t] and outcome
+    window [t, t+OUTCOME_S]. Checking the decision time alone is not sufficient (90193)."""
+    lo, hi = t - CONTEXT_S, t + OUTCOME_S
+    return not any(not (hi < a or lo > b) for a, b in windows)
+
+
 def exclude_protected(rows: list, windows) -> list:
-    """Drop every row whose decision time lies in a protected window. No windows file means NO rows (fail closed)."""
+    """Keep only rows whose full feature and outcome windows are clear of protected windows.
+    No windows file means NO rows (fail closed)."""
     if windows is None:
         return []
-    return [r for r in rows if not any(a <= r["t"] <= b for a, b in windows)]
+    return [r for r in rows if row_windows_clear(r["t"], windows)]
 
 
 def evaluate_holdout(rows: list, weights: dict, cut: float) -> dict:

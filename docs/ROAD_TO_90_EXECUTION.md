@@ -240,7 +240,8 @@ Stable IDs [R90-nnn] key the stop gate's waiting state, so editing status text d
 - [ ] [R90-122F] MASTER calibration fit on the real calibration window: [AWAITING DATA: calibration window is inside protected periods; no eligible recordings exist]
 - [x] [R90-123] Continuous shadow inference: `scripts/research_road90_shadow.py`. Writes a local research log only (one fsynced line per engine per tick, mode SHADOW_RESEARCH). No order or alert path: the notify hook is None by default, and a test asserts the module imports no order, trade, Telegram, alert or network code. Reports orders=0 and alerts=0. 5 tests pass (mock transport only).
 - [x] [R90-124] Intelligent SELL watch (research state): `scripts/research_road90_sell_watch.py`. Watch states for a bid in the 60–75 cent exit band with depth of at least 10; reversal flag gives WATCH_REVERSAL_RISK. Output is manual-only, with no size, order or limit fields. 6 tests pass. No order is placed or suggested as an action.
-- [ ] [R90-125] Genuine 10–15 s advance reversal forecasting: the onset model with features from the causal pipeline, separate from the developing-reversal baseline; tests. Evaluation: AWAITING DATA.
+- [x] [R90-125] 10–15 s advance reversal forecasting, WIRING: `scripts/research_road90_advance.py` runs the separate onset model for horizons 10 and 15 s. Returns awaiting_data and computes nothing without eligible held-out data; refuses an unfitted model; reports insufficient below 100 per horizon; a score is labelled a held-out score, not an edge. 4 tests pass.
+- [ ] [R90-125F] Advance evaluation on real held-out data: [AWAITING DATA: no eligible held-out recordings exist]
 
 ### 19g. Telegram
 - [ ] [R90-126] Telegram transport: research-only sender with routing, formatting for SCALP CALL, SELL WATCH and FLIP WARNING (TESTING), deduplication and stale suppression; mock tests.

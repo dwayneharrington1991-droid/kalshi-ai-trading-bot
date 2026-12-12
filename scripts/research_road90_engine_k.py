@@ -1,8 +1,6 @@
-"""Engine K anticipatory adapter (R90-120). DEVELOPMENT ONLY. Wraps the anticipation rule; it is NOT a probability model.
+"""Engine K developing-move adapter (R90-120), development only.
 
-Engine K reports whether the causal anticipation rule fired at a horizon, with the anticipated/confirmed class. The
-class split at 0.50 is PROPOSED, NOT CONFIRMED. No probability is produced, because the rule has none, and inventing
-one (for example 1.0 when fired) would be a fabricated prediction. The interface's EngineOutput is therefore not used.
+Reports whether the developing baseline fired and the market state at that time. It emits a rule flag.
 """
 from __future__ import annotations
 

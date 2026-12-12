@@ -22,7 +22,7 @@ Status legend: VERIFIED COMPLETE | IN PROGRESS | READY TO EXECUTE | BLOCKED (rea
 - AWAITING DATA — Baseline on the recorded 35–45¢ candidates (needs days of data; the dev-bundle baseline above is done).
 - VERIFIED COMPLETE — Outcome ledger: append-only, digest-checked, outcomes refused before horizon, unresolved kept in denominator (`scripts/research_road90_ledger.py`, 6 tests).
 - VERIFIED COMPLETE (dry-run only, nothing sent) — SCALP CALL / SELL WATCH formatter (`scripts/research_road90_alerts.py`). Refuses missing inputs; never presents a target as confidence.
-- READY TO EXECUTE — Setup detectors with matched price-only and momentum baselines.
+- VERIFIED COMPLETE (software) / EXPLORATORY (evaluation) — Setup detectors with baselines (`scripts/research_road90_detectors.py`, 5 detector rules plus base-rate and momentum-rule baselines; 18 tests with the converter and book suites). Dev-bundle holdout (not independent): momentum continuation hit rate exceeds not-fired by +3 to +7 points in all four settings, about the same as the simple momentum rule; failed breakout gap is present at 180 s only; sweep recovery shows no gap; compression fires on 6 candidates. No detector is shown to beat the momentum baseline, and no multiple-testing correction is applied.
 - BLOCKED — Existing neural architectures (DeepLOB, TLOB, LiT, LOBERT, TCN, GRU, attention): need an eligible high-resolution training set; a compatibility check against Codex's training utilities is not yet done.
 - BLOCKED — MASTER coordination: needs forward-only engine outputs.
 - BLOCKED — Codex `research_road90_sell_timing.py`: not found on any reachable branch; reimplementation not started.

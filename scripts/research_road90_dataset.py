@@ -149,6 +149,12 @@ def _candidate(ticker, side, t, i, pts, times, entry, bid, ask_size, bid_size, a
     for w in MOMENTUM_WINDOWS:
         j = bisect.bisect_right(times, t - w) - 1
         row[f"mom_{w}s"] = round(pts[i][2] - pts[j][2], 4) if j >= 0 else None
+    # Causal range over the prior 120 s of observed exit bids (decision-time information only).
+    lo_idx = bisect.bisect_left(times, t - 120.0)
+    prior = [p[2] for p in pts[lo_idx:i + 1]]
+    row["max_bid_120s"] = max(prior) if prior else None
+    row["min_bid_120s"] = min(prior) if prior else None
+    row["range_120s"] = round(max(prior) - min(prior), 4) if prior else None
     labels = {}
     if close_t is None:
         audit[f"{side}:no_venue_close_time"] += 1

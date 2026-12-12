@@ -27,6 +27,7 @@ STALE = 10.0           # max quote age accepted, seconds
 TARGET = 0.03          # target-hit threshold above executable entry ask (dollars)
 CLOSE = 899.0          # last second of a 15-minute market
 TRAIN_FRAC = 0.70
+MICRO_COLS = []
 SIDES = {"UP": ("ub", "ua", "ubs", "uas", 1.0), "DOWN": ("db", "da", "dbs", "das", 0.0)}
 
 
@@ -58,6 +59,8 @@ def build(markets, horizon):
         rows, idx = m["rows"], m["idx"]
         ts = rows[:, 0]
         micro_cols = [c for c in idx if c.startswith("micro_")]
+        global MICRO_COLS
+        MICRO_COLS = micro_cols
         for side, (bc, ac, bsc, asc, flag) in SIDES.items():
             b = rows[:, idx[bc]]
             a = rows[:, idx[ac]]

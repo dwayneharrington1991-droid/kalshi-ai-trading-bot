@@ -2125,6 +2125,16 @@
       "depends_on": [],
       "title": "Continuous read-only external BTC price capture (Coinbase and/or Kraken public feed) into recordings so R90-205 sync can feed dataset rows. [BLOCKED: a continuous external recorder is beyond the bounded read-only queries already approved; owner approval needed]",
       "evidence": null
+    },
+    {
+      "id": "R90-183",
+      "owner": "CLAUDE",
+      "status": "IN PROGRESS",
+      "priority": 10,
+      "depends_on": [],
+      "title": "Combined continuous shadow pipeline (90183 integration)",
+      "evidence": null,
+      "progress_90186": "Combined dev run, one run ID, real recording ws_1797094338.jsonl.gz, 3 decision times, forecast venv: manifest manifest_combined_20261212T183517Z_bb859c57.json. Outcomes: price TiRex 3 non-abstaining; price TimesFM 3 non-abstaining; neural engine C 21 non-abstaining (3 ticks x 7 architectures); Engine J 3 abstain model_not_fitted; MASTER 3 abstain no_fitted_weights. Chronos-2 run separately (3 non-abstaining). NOT CONNECTED: SELL forecasting, FLIP warnings, three-line Telegram output, automatic training. Dev output only: no validation, no accuracy, no skill claim."
     }
   ]
 }

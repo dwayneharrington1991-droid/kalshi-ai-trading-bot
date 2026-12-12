@@ -13,7 +13,7 @@ Labels on assignment headers are informational only. Previous completion notes a
 - [x] Market-message heartbeat watchdog (periodic log records do not count as progress).
 - [x] Gap path forces reconnect with an invalidation record; reconnect resubscribes from fresh snapshots (2 offline tests).
 - [x] Disk-floor stop, checked at session start (offline test).
-- [ ] Silent-feed test: simulate a feed that sends only periodic records and confirm the watchdog restarts the recorder.
+- [x] Silent-feed test: a stub child that never reports market messages is killed and restarted by the watchdog; a healthy stub is not restarted; a transient unreadable heartbeat keeps the last good value; STOP ends a healthy running child promptly (5 tests, `tests/test_research_road90_supervisor_watchdog.py`). Defects found and fixed: (a) a transient read error fell back to the start time and killed a healthy recorder (measured: 1 fallback in 224 reads under concurrent rewrites); (b) STOP was checked only after the child exited, so a healthy recorder could run up to 12 h after STOP. The desktop supervisor runs the old code until its next restart; restart is not yet performed.
 - [ ] Live gap exercise: confirm on the live recording that a gap, when it occurs, produces an invalidation record and a reconnect.
 
 ## 2. Dataset and reconstruction (verified)
@@ -25,7 +25,7 @@ Labels on assignment headers are informational only. Previous completion notes a
 ## 3. Stop gate and execution control
 - [x] Stop hook live-verified (log shows block with next item).
 - [x] Hook counts unchecked subtasks and ignores header labels (see `.claude/hooks/road90_stop_gate.py`).
-- [ ] Hook test: unchecked subtask makes the gate block; all checked makes it allow; a header label alone does not.
+- [x] Hook test: unchecked subtask makes the gate block; all checked makes it allow; a header label alone does not (5 tests, `tests/test_road90_stop_gate.py`).
 
 ## 4. Neural architectures (DeepLOB, TLOB, LiT, LOBERT, causal TCN, gated GRU, causal attention)
 - [x] Audit: all seven are defined in `scripts/research_engine_c.py` (`build_models(W)`). They need PyTorch, which is NOT installed in the research venv. Input is a (W, 10 levels, 5 channels) depth tensor at 1 s spacing built from spot-venue `book_levels` rows (Coinbase/Kraken by default), not Kalshi books; labels are mid-direction, not target touches.

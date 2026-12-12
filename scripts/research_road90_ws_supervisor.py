@@ -20,20 +20,29 @@ LOG = KEY_DIR / "logs" / "supervisor.log"
 RUN_SECONDS = 43200  # each child run; the supervisor restarts it after the window
 FAST_FAIL_SECONDS = 60
 PROGRESS_SECONDS = 300  # no new output for this long while the child runs -> restart it
+POLL_SECONDS = 15  # how often the supervisor checks the child and the heartbeat
+BASE_DELAY_SECONDS = 10  # restart delay after a normal exit or restart
 RECORDINGS = KEY_DIR / "recordings"
 
 
 HEARTBEAT = KEY_DIR / "recorder_heartbeat.json"
 
 
+_last_good_heartbeat = None  # last successfully parsed heartbeat value (survives transient read errors)
+
+
 def newest_output_mtime(since: float) -> float:
     """Time of the last MARKET message the recorder reported (not periodic log records).
-    Falls back to `since` until the first heartbeat exists."""
+    A transient read error (for example, a read during a rewrite) keeps the last good value instead of
+    counting as silence. Falls back to `since` only until the first good heartbeat exists."""
+    global _last_good_heartbeat
     try:
-        last = float(__import__("json").loads(HEARTBEAT.read_text(encoding="utf-8"))["last_market_message"])
+        _last_good_heartbeat = float(__import__("json").loads(HEARTBEAT.read_text(encoding="utf-8"))["last_market_message"])
     except (OSError, ValueError, KeyError):
+        pass
+    if _last_good_heartbeat is None:
         return since
-    return max(last, since)
+    return max(_last_good_heartbeat, since)
 
 
 def log(line: str) -> None:
@@ -92,9 +101,13 @@ def _run() -> None:
         code = None
         while code is None:
             try:
-                code = child.wait(timeout=15)
+                code = child.wait(timeout=POLL_SECONDS)
             except subprocess.TimeoutExpired:
-                if time.time() - newest_output_mtime(started) > PROGRESS_SECONDS:
+                if STOP.exists():
+                    log("stop file present; stopping recorder")
+                    child.kill()
+                    code = child.wait()
+                elif time.time() - newest_output_mtime(started) > PROGRESS_SECONDS:
                     log(f"no output for {PROGRESS_SECONDS}s; restarting recorder")
                     child.kill()
                     code = child.wait()
@@ -104,7 +117,7 @@ def _run() -> None:
         if STOP.exists():
             break
         fast_failures = fast_failures + 1 if ran < FAST_FAIL_SECONDS else 0
-        delay = min(300, 10 * (2 ** min(fast_failures, 5))) if fast_failures else 10
+        delay = min(300, BASE_DELAY_SECONDS * (2 ** min(fast_failures, 5))) if fast_failures else BASE_DELAY_SECONDS
         time.sleep(delay)
     log("stop file present; supervisor exiting")
 

@@ -44,9 +44,35 @@ def acquire_lock(path: Path | None = None) -> int:
     try:
         fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
     except FileExistsError:
-        raise Stopped(f"another instance holds {path}")
+        # Stale lock: its recorded owner is gone (e.g. the process was stopped mid-run). Remove it once and retry.
+        if _lock_owner_alive(path):
+            raise Stopped(f"another instance holds {path}")
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+        try:
+            fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            raise Stopped(f"another instance holds {path}")
     os.write(fd, str(os.getpid()).encode())
     return fd
+
+
+def _lock_owner_alive(path: Path) -> bool:
+    """True if the PID recorded in the lock file is a running process. Uses tasklist, never os.kill (on Windows
+    os.kill can terminate the target). An unreadable or empty lock counts as NOT alive only if it cannot be read."""
+    import subprocess
+    try:
+        pid = int(path.read_text(encoding="utf-8").strip())
+    except (OSError, ValueError):
+        return True  # cannot prove stale: keep the lock (fail closed)
+    try:
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH", "/FO", "CSV"],
+                             capture_output=True, text=True, timeout=20).stdout
+    except (OSError, subprocess.SubprocessError):
+        return True  # cannot check: fail closed
+    return f'"{pid}"' in out
 
 
 def release_lock(fd: int, path: Path | None = None) -> None:

@@ -31,9 +31,10 @@ def supervise(max_iterations: int, interval_s: float, log_path: Path = LOG, slee
         except E.Stopped as e:
             stopped = str(e)
             break
+        t0 = time.time()
         try:
             res = E.run(run_evaluations=False)
-            entry = {"iteration": i, "new_files": res["new_files"],
+            entry = {"checked_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t0)), "duration_s": round(time.time() - t0, 1), "pid": __import__("os").getpid(), "iteration": i, "new_files": res["new_files"],
                      "eligible": sum(1 for r in res["results"] if r["eligible"]),
                      "protected_file_present": res["protected_file_present"]}
         finally:

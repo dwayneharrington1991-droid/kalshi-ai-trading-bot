@@ -118,3 +118,22 @@ def test_truncated_gzip_is_ineligible_not_a_crash(tmp_path):
     f.write_bytes(good.read_bytes()[:-12])   # cut the gzip trailer
     r = E.check_file(f, protected=[])
     assert r["eligible"] is False and any("truncated" in x or "unreadable" in x for x in r["reasons"])
+
+
+def test_stale_lock_from_a_dead_pid_is_recovered(tmp_path):
+    import research_road90_eligibility as E
+    lock = tmp_path / "eligibility.lock"
+    lock.write_text("999999")                      # no such process
+    fd = E.acquire_lock(lock)
+    E.release_lock(fd, lock)
+    assert not lock.exists()
+
+
+def test_lock_held_by_a_live_pid_is_refused(tmp_path):
+    import os
+    import research_road90_eligibility as E
+    lock = tmp_path / "eligibility.lock"
+    lock.write_text(str(os.getpid()))              # this test process is alive
+    with pytest.raises(E.Stopped):
+        E.acquire_lock(lock)
+    assert lock.exists()

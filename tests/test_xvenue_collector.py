@@ -27,3 +27,13 @@ def test_aggregation_and_storage(tmp_path):
     db.executemany("INSERT INTO xv_seconds VALUES (?,?,?,?,?,?,?,?)", rows)
     db.commit()
     assert db.execute("SELECT COUNT(*) FROM xv_seconds").fetchone()[0] == 1
+
+
+def test_kraken_trade_update_parsed_and_snapshot_ignored():
+    import xvenue_collector as XC
+    msg = {"channel": "trade", "type": "update", "data": [
+        {"symbol": "BTC/USD", "side": "buy", "price": 47500.5, "qty": 0.02, "timestamp": "2026-12-12T23:45:01.250000Z"}]}
+    rows = XC.parse("kraken", msg)
+    assert len(rows) == 1 and rows[0][1] == 47500.5 and rows[0][2] == 0.02 and rows[0][3] == "buy"
+    assert XC.parse("kraken", {**msg, "type": "snapshot"}) == []
+    assert XC.parse("kraken", {"channel": "heartbeat"}) == []

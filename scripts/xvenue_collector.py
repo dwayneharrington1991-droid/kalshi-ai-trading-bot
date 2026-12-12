@@ -1,7 +1,7 @@
 """Engine I: additional-venue BTC trade collector (read-only public market data; research only, never trades).
 
 Trades only (no order books, low CPU) from venues lawfully reachable from the server: OKX spot BTC-USDT, Bitstamp
-BTC/USD, Binance.US BTC/USD. Bybit (403) and Binance global (451) refuse this location and are not used; no
+BTC/USD, Binance.US BTC/USD, Kraken BTC/USD (90219). Bybit (403) and Binance global (451) refuse this location and are not used; no
 workaround is attempted. Every second, one row per venue: last price, VWAP, taker buy / sell BTC, trade count, and
 the worst exchange-to-receipt latency in that second, to ~/dual-ai-alerts/xvenue/xvenue.sqlite3 (own WAL file,
 bounded retention). A disconnected venue simply writes no rows (gaps are visible, never filled).
@@ -22,6 +22,9 @@ VENUES = {
             {"op": "subscribe", "args": [{"channel": "trades", "instId": "BTC-USDT"}]}),
     "bitstamp": ("wss://ws.bitstamp.net", {"event": "bts:subscribe", "data": {"channel": "live_trades_btcusd"}}),
     "binanceus": ("wss://stream.binance.us:9443/ws/btcusd@trade", None),
+    # Kraken v2 public trade channel (90219). Only live "update" messages are used; "snapshot" is ignored.
+    "kraken": ("wss://ws.kraken.com/v2",
+               {"method": "subscribe", "params": {"channel": "trade", "symbol": ["BTC/USD"]}}),
 }
 
 
@@ -37,6 +40,12 @@ def parse(venue, m):
                 d = m["data"]
                 out.append((int(d["microtimestamp"]) / 1e6, float(d["price"]), float(d["amount"]),
                             "buy" if int(d["type"]) == 0 else "sell"))
+        elif venue == "kraken":
+            if m.get("channel") == "trade" and m.get("type") == "update":
+                from datetime import datetime
+                for d in m.get("data") or []:
+                    ts = datetime.fromisoformat(str(d["timestamp"]).replace("Z", "+00:00")).timestamp()
+                    out.append((ts, float(d["price"]), float(d["qty"]), d["side"]))
         elif venue == "binanceus":
             if m.get("e") == "trade":
                 # m = True: the buyer is the maker, so the taker (aggressor) SOLD

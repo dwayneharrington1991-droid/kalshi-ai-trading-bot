@@ -26,6 +26,10 @@ class AtomicGzipWriter:
     def write_record(self, obj: dict) -> None:
         self._gz.write((json.dumps(obj, separators=(",", ":")) + "\n").encode("utf-8"))
 
+    def flush(self) -> None:
+        self._gz.flush()
+        self._raw.flush()
+
     def close(self) -> Path:
         if self._closed:
             return self.final

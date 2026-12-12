@@ -22,6 +22,7 @@ import argparse
 import asyncio
 import base64
 import gzip
+import research_road90_atomic_finalize as AF
 import json
 import os
 import shutil
@@ -194,14 +195,16 @@ class Writer:
     def _open(self):
         self.started = time.time()
         self.last_flush = self.started
-        self.fh = gzip.open(self.dir / f"ws_{int(self.started)}.jsonl.gz", "at", encoding="utf-8")
+        # Atomic finalisation: writes ws_<t>.jsonl.gz.partial and renames to ws_<t>.jsonl.gz only on a clean close.
+        # A crash leaves a .partial file (salvageable) and never a truncated final name.
+        self.fh = AF.AtomicGzipWriter(self.dir / f"ws_{int(self.started)}.jsonl.gz")
 
     def write(self, record: dict):
         now = time.time()
         if now - self.started >= self.rotate_every:
             self.fh.close()
             self._open()
-        self.fh.write(json.dumps(record) + "\n")
+        self.fh.write_record(record)
         self.maybe_flush(now)
 
     def maybe_flush(self, now: float | None = None):

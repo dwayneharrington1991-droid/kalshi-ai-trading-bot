@@ -224,6 +224,7 @@ def run(recordings: Path | None = None, state_path: Path | None = None, protecte
                 res = check_file(p, protected)
                 if _is_finalized(p):
                     cache[p.name] = {"fp": fp, "result": res}
+                    _save_cache(cache_path or CACHE, cache)  # save per file, so a cut-short run keeps its progress
             if p.name not in seen:
                 results.append(res)
         _save_cache(cache_path or CACHE, cache)

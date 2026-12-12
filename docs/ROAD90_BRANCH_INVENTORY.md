@@ -122,3 +122,12 @@ evidence). That is R90-131F and stays open. No branch is integrated.
 - Claims: docs/SIGNALS_DISPLAY.md says "edge unverified" and "no present claim of 90% accuracy or profitable edge".
   docs/OPERATION_KALSHI_BEAST_STATUS.md labels its "Selective 80% accuracy objective" IMPLEMENTED / UNVERIFIED (an objective, not a result).
 - Verdict for this pass: NOT INTEGRATION-READY on Windows (POSIX-only imports in production-facing code). Test results not established.
+
+### codex/ai-intelligence-independent-audit (reviewed 2026-12-12, isolated detached worktree, no merge)
+- Changes: 82 files, +14576/-395; includes a leakage-safe opening research commit (e02033e).
+- FINDING (defect, Windows): POSIX-only imports in production-facing code: src/signals_display/runtime.py (resource),
+  src/signals_display/model_registry.py (fcntl, used for file locking), scripts/start_dashboard.py (POSIX module).
+  Test collection on Windows: 21 errors from 'resource', 3 from 'fcntl'; the test run is interrupted. Not fixed here.
+- Claims: docs/SIGNALS_DISPLAY.md says "edge unverified" and "no present claim of 90% accuracy or profitable edge";
+  docs/OPERATION_KALSHI_BEAST_STATUS.md labels a "Selective 80% accuracy objective" IMPLEMENTED / UNVERIFIED (an objective, not a result).
+- Verdict: NOT INTEGRATION-READY on Windows (POSIX-only imports in production-facing code); test results not established.

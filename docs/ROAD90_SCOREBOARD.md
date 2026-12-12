@@ -116,3 +116,14 @@ verification all exist. "Software complete" and "validated" are separate columns
 - So the zero-tick runs were windows that ended before any market had a valid book. This is fail-closed warm-up
   (no emit without a valid book), not a delivery fault. Not yet a fix: time to first valid book is 44 s here and is
   the remaining latency to reduce. Restart recovery is still NOT verified across the full set of restarts.
+
+## Exchange-to-Kalshi repricing, first descriptive run (90218) — UNDERPOWERED, no delay detected
+- Pre-registered (docs/ROAD90_REPRICING_PREREG.md, 4b849fc). Protected recordings used for descriptive reporting only.
+- Overlap with venue captures: 12 Dec 23:23 UTC onward. Two markets: KXBTC15M-26DEC121830-30 (387 joint seconds, OKX;
+  368 Bitstamp) and KXBTC15M-26DEC121845-45 (352 OKX; 333 Bitstamp). Binance.US had too little overlap (205 to 243 s);
+  Coinbase had 0 joint seconds in one market and 355 in the other.
+- Lags 1 to 120 s all tested; Bonferroni over 480 tests. No lag passed the corrected threshold for any venue.
+- UNDERPOWERED: the corrected threshold is a correlation of about 0.85 at these sample sizes, so this run cannot rule out
+  a real delay. Receipt-lag medians: OKX 0.78 s, Bitstamp 0.79 s, Binance.US 0.77 s, Coinbase 0.73 s.
+- Kraken: no trade collector in the repo; not measured.
+- Result file: ~/.kalshi-research/repricing/repricing_1797118649.json (local).

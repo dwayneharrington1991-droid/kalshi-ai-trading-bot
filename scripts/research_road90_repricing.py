@@ -3,7 +3,7 @@
 Question: does a venue's 1-second move precede the matching Kalshi mid move by L seconds?
 - Inputs are 1-second grids (venue last price; Kalshi mid). Sub-second lags are NOT measurable from 1-second venue
   rows and are reported as unsupported, never interpolated.
-- Lags: 1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 120 s. Correlation of venue return at t with Kalshi return at t+L.
+- Lags: every integer 1..120 s (none skipped). Correlation of venue return at t with Kalshi return at t+L.
 - Multiple comparisons: Bonferroni over all lags tested (alpha 0.05, two-sided).
 - Serial correlation: the threshold uses n effective = n / (1 + 2*L_block) with a block of 10 s, which is conservative.
 - Receipt latency: each venue's median (receipt - exchange timestamp) is reported so a lead is not mistaken for a
@@ -21,7 +21,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import research_road90_venue_leadlag as VL  # noqa: E402
 
-LAGS_S = [1, 2, 3, 5, 10, 15, 20, 30, 45, 60, 120]
+LAGS_S = list(range(1, 121))   # every integer second, 1..120 (pre-registered 90218)
 BLOCK_S = 10
 ALPHA = 0.05
 UNSUPPORTED = [0.1, 0.25, 0.5]   # sub-second lags: not measurable from 1-second rows
@@ -34,14 +34,14 @@ def threshold(n_pairs: int, m: int) -> float:
     return z / math.sqrt(n_eff)
 
 
-def delay_profile(venue_px: list, kalshi_mid: list) -> dict:
+def delay_profile(venue_px: list, kalshi_mid: list, n_tests: int = None) -> dict:
     rv = VL.returns(venue_px)
     rk = VL.returns(kalshi_mid)
     prof = {}
     for L in LAGS_S:
         c, n = VL.corr_at(rv, rk, L)
         prof[L] = {"corr": None if c is None else round(c, 4), "n": n}
-    m = len(LAGS_S)
+    m = n_tests if n_tests else len(LAGS_S)   # Bonferroni over every test run (lags x venues)
     sig = {}
     for L, v in prof.items():
         if v["corr"] is not None:

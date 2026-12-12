@@ -67,6 +67,7 @@ def plan(tasks, owner="CLAUDE", now=None):
     # A due recheck is informational only; it never displaces runnable work.
     due = sorted([t for t in waiting if t["owner"] == owner
                   and t["status"] in {"WAITING FOR CI", "WAITING FOR TEST"}
+                  and all(by_id[d]["status"] == "COMPLETED" for d in t["depends_on"])
                   and t.get("next_check_at", 0) <= now], key=key)
     return {"ready": ready, "waiting": waiting, "blocked": blocked, "due": due}
 
@@ -102,8 +103,8 @@ def main(argv=None):
             if not args.id or not args.evidence or not 300 <= args.interval <= 3600:
                 raise ValueError("record-check requires --id, --evidence and interval 300..3600")
             item = validate(tasks).get(args.id)
-            if item is None or item["owner"] != "CLAUDE" or item["status"] not in WAITING:
-                raise ValueError("only a Claude-owned waiting task may record a check")
+            if item is None or not any(t["id"] == args.id for t in result["due"]):
+                raise ValueError("only a due Claude-owned CI/test task with satisfied dependencies may record a check")
             item["last_checked_at"] = time.time()
             item["next_check_at"] = item["last_checked_at"] + args.interval
             item["last_check_evidence"] = args.evidence

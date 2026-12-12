@@ -121,6 +121,9 @@ class DiscoveryError(Exception):
         self.retry_after = retry_after
 
 
+MARKET_META: dict = {}  # ticker -> venue timing, filled by each discovery pass
+
+
 def open_market_tickers(limit: int = 50) -> list:
     """Blocking public request for open KXBTC15M markets. Run it in a worker thread only."""
     url = f"{PUBLIC_MARKETS_URL}?series_ticker=KXBTC15M&status=open&limit={limit}"
@@ -133,7 +136,15 @@ def open_market_tickers(limit: int = 50) -> list:
         raise DiscoveryError(f"http_{exc.code}", retry_after=30.0) from None
     except Exception as exc:  # noqa: BLE001 - name only, never content
         raise DiscoveryError(type(exc).__name__, retry_after=30.0) from None
-    return [m["ticker"] for m in data.get("markets", []) if "ticker" in m]
+    tickers = []
+    for m in data.get("markets", []):
+        if "ticker" not in m:
+            continue
+        tickers.append(m["ticker"])
+        # Authoritative timing from the venue listing: recorded as metadata, never inferred.
+        MARKET_META[m["ticker"]] = {"open_time": m.get("open_time"), "close_time": m.get("close_time"),
+                                    "status": m.get("status")}
+    return tickers
 
 
 def self_test() -> None:
@@ -253,6 +264,10 @@ async def session(ws, writer: Writer, subscribed: set, tracker: SequenceTracker,
                         subscribed |= set(new)
                         pending_subscribe_at = now
                         writer.write({"received_at": now, "type": "rotation_subscribe", "tickers": new})
+                        for t in new:
+                            writer.write({"received_at": now, "type": "market_metadata", "ticker": t,
+                                          **MARKET_META.get(t, {"open_time": None, "close_time": None,
+                                                                "status": None})})
             if now >= next_disk:
                 next_disk = now + 60
                 if not disk_ok(writer.dir):

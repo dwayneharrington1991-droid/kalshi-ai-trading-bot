@@ -35,6 +35,17 @@ class MockTransport:
         return "ok"
 
 
+def format_three_line(rec: dict) -> str:
+    """Three lines (90195): research label; kind, market, side, research probability and horizon; validation status.
+    The validation line is taken from the record and defaults to NOT VALIDATED. No accuracy or profit is stated."""
+    p = rec.get("probability")
+    pct = "n/a" if p is None else f"{100 * p:.1f}%"
+    validation = rec.get("validation_status", "NOT VALIDATED")
+    return (f"{LABEL}\n"
+            f"{rec['kind']} {rec['market_ticker']} {rec['side']} p={pct} h={rec.get('horizon_s')}s\n"
+            f"validation: {validation}")
+
+
 class Pipeline:
     def __init__(self, transport, clock, predictive_enabled: bool = False):
         self.transport = transport
@@ -69,7 +80,7 @@ class Pipeline:
         key = self.key(rec)
         if key in self.delivered_keys:
             return {"status": "suppressed", "reason": "duplicate"}
-        text = self.format(rec)
+        text = format_three_line(rec)
         try:
             self.transport.send(text)
         except RuntimeError as exc:

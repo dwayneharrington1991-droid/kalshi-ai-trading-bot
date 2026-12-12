@@ -28,7 +28,8 @@ def test_formatting_carries_research_label_and_no_trade_wording():
     p.deliver(rec())
     text = tr.sent[0]
     assert text.startswith(D.LABEL)
-    assert "research_probability=31.0%" in text and "horizon=180s" in text
+    assert "p=31.0%" in text and "h=180s" in text
+    assert len(text.splitlines()) == 3 and text.splitlines()[2] == "validation: NOT VALIDATED"
     for trade_word in ("BUY NOW", "SELL NOW", "place", "order"):
         assert trade_word not in text
 

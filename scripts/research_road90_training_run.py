@@ -35,16 +35,18 @@ CONTEXT_S = 130.0    # longest feature context used by any engine (causal histor
 OUTCOME_S = 120.0    # longest label window (approved horizons up to 120 s)
 
 
-# Declared feature lookbacks per engine (seconds of history the engine reads before its decision). An engine with no
-# declaration falls back to CONTEXT_S, the longest lookback of any current engine, so the fallback is conservative.
-CONTEXT_BY_ENGINE = {}
+# Registered feature lookbacks per engine (seconds of history the engine reads before its decision). NONE are registered
+# yet: an engine without a registered lookback FAILS CLOSED (its rows are excluded), never assumed to be 130 s (90195).
+CONTEXT_BY_ENGINE: dict = {}
 
 
 def row_windows_clear(t: float, windows, *, engine_id=None, horizon_s=None) -> bool:
     """The WHOLE window a row touches must avoid every protected window: feature context
-    [t - lookback(engine), t] and outcome window [t, t + horizon] (90194: model-specific, not fixed)."""
-    context = CONTEXT_BY_ENGINE.get(engine_id, CONTEXT_S)
-    horizon = OUTCOME_S if horizon_s is None else float(horizon_s)
+    [t - lookback(engine), t] and outcome window [t, t + horizon]. Unknown lookback or horizon: not clear."""
+    if engine_id not in CONTEXT_BY_ENGINE or horizon_s is None:
+        return False
+    context = CONTEXT_BY_ENGINE[engine_id]
+    horizon = float(horizon_s)
     lo, hi = t - context, t + horizon
     return not any(not (hi < a or lo > b) for a, b in windows)
 

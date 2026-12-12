@@ -32,7 +32,9 @@ def build_fixture(tmp_path, n=200):
     return shadow, series, marker
 
 
-def test_full_lifecycle_fits_evaluates_registers_and_never_overwrites(tmp_path):
+def test_full_lifecycle_fits_evaluates_registers_and_never_overwrites(tmp_path, monkeypatch):
+    monkeypatch.setitem(TR.CONTEXT_BY_ENGINE, "J", 130.0)   # test-only registered lookbacks
+    monkeypatch.setitem(TR.CONTEXT_BY_ENGINE, "B", 130.0)
     shadow, series, marker = build_fixture(tmp_path)
     out = tmp_path / "out"
     first = TR.one_run(ask_series_fn=lambda files: series, shadow_dir=shadow, out_dir=out, marker=marker, min_n=50, protected=[])

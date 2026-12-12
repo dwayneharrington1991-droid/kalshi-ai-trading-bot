@@ -1,57 +1,113 @@
 # ROAD TO 90 — persistent execution queue (branch integrate/road90-codex-chain)
 
-Status legend: VERIFIED COMPLETE | IN PROGRESS | READY TO EXECUTE | BLOCKED (reason) | AWAITING DATA
+Each assignment is split into subtasks. The Stop hook counts UNCHECKED subtasks (`- [ ]`) as executable work.
+A subtask may be excluded only when it carries a tag naming the exact unavailable input:
+  `[AWAITING DATA: <named input>]` or `[BLOCKED: <named obstacle>]`.
+Labels on assignment headers are informational only. Previous completion notes are kept below each section.
 
-## Infrastructure
-- VERIFIED COMPLETE — Read-only Kalshi WebSocket recorder with Ed25519 auth (`scripts/research_road90_ws_recorder.py`). Live run: 156,967 messages, zero gaps, both channels acknowledged.
-- VERIFIED COMPLETE — Nonblocking discovery (task-based; tested with a 3 s blocking listing).
-- VERIFIED COMPLETE — Venue open/close metadata recorded per market.
-- VERIFIED COMPLETE — Single-instance supervisor with lock file and logon task `KalshiResearchRecorderSupervisor` (Limited, current user).
-- VERIFIED COMPLETE — Market-message heartbeat watchdog (periodic log records no longer count as progress). Tested only by restart; a dedicated silent-feed test is still needed.
-- VERIFIED COMPLETE (offline; no live gap has occurred yet) — Gap path forces reconnect with an invalidation record, and reconnect resubscribes all markets from fresh snapshots (`tests/test_research_road90_recorder_gap.py`, 2 tests).
-- VERIFIED COMPLETE (offline) — Disk-floor stop: writes low_disk and stops without deleting; first check now runs at session start. Live recorder picks this up at its next restart (`tests/test_research_road90_disk_and_formatter.py`).
-- VERIFIED COMPLETE — Reason-coded accounting: every excluded candidate is counted by reason and side (13 dataset tests, commit 8ec0928).
+## 1. Recorder and infrastructure (verified)
+- [x] Read-only Kalshi WebSocket recorder, Ed25519 auth, live run 156,967 messages, zero gaps (`scripts/research_road90_ws_recorder.py`).
+- [x] Nonblocking discovery as its own task (tested with a 3 s blocking listing).
+- [x] Venue open/close metadata recorded per market.
+- [x] Single-instance supervisor with lock file; logon task `KalshiResearchRecorderSupervisor` (Limited, current user).
+- [x] Market-message heartbeat watchdog (periodic log records do not count as progress).
+- [x] Gap path forces reconnect with an invalidation record; reconnect resubscribes from fresh snapshots (2 offline tests).
+- [x] Disk-floor stop, checked at session start (offline test).
+- [ ] Silent-feed test: simulate a feed that sends only periodic records and confirm the watchdog restarts the recorder.
+- [ ] Live gap exercise: confirm on the live recording that a gap, when it occurs, produces an invalidation record and a reconnect.
 
-## Dataset and reconstruction
-- VERIFIED COMPLETE — Order-book reconstruction, 6 tests (`scripts/research_road90_book.py`, `tests/test_research_road90_book.py`).
-- VERIFIED COMPLETE — Causal decision converter, both sides, bands, +5..+40¢ targets, 120–300 s horizons, venue timing; 12 tests across book and converter (`scripts/research_road90_dataset.py`).
-- VERIFIED COMPLETE — Reason-coded candidate accounting (dataset audit counts).
-- BLOCKED — Executed trade flow / CVD: the recorder subscribes to orderbook_delta and ticker only. Trade-channel subscription is not yet verified and is not added.
+## 2. Dataset and reconstruction (verified)
+- [x] Order-book reconstruction (6 tests).
+- [x] Causal converter: both sides, bands 20–65¢ and 35–45¢, +5..+40¢ targets, 120–300 s horizons, venue timing (13 tests).
+- [x] Reason-coded accounting of every excluded candidate.
+- [x] Prior 120 s bid high, low and range features.
 
-## Predictive components (none trained or live)
-- AWAITING DATA — Baseline on the recorded 35–45¢ candidates (needs days of data; the dev-bundle baseline above is done).
-- VERIFIED COMPLETE — Outcome ledger: append-only, digest-checked, outcomes refused before horizon, unresolved kept in denominator (`scripts/research_road90_ledger.py`, 6 tests).
-- VERIFIED COMPLETE (dry-run only, nothing sent) — SCALP CALL / SELL WATCH formatter (`scripts/research_road90_alerts.py`). Refuses missing inputs; never presents a target as confidence.
-- VERIFIED COMPLETE (software) / EXPLORATORY (evaluation) — Setup detectors with baselines (`scripts/research_road90_detectors.py`, 5 detector rules plus base-rate and momentum-rule baselines; 18 tests with the converter and book suites). Dev-bundle holdout (not independent): momentum continuation hit rate exceeds not-fired by +3 to +7 points in all four settings, about the same as the simple momentum rule; failed breakout gap is present at 180 s only; sweep recovery shows no gap; compression fires on 6 candidates. No detector is shown to beat the momentum baseline, and no multiple-testing correction is applied.
-- BLOCKED — Existing neural architectures (DeepLOB, TLOB, LiT, LOBERT, TCN, GRU, attention): need an eligible high-resolution training set; a compatibility check against Codex's training utilities is not yet done.
-- BLOCKED — MASTER coordination: needs forward-only engine outputs.
-- BLOCKED — Codex `research_road90_sell_timing.py`: not found on any reachable branch; reimplementation not started.
+## 3. Stop gate and execution control
+- [x] Stop hook live-verified (log shows block with next item).
+- [x] Hook counts unchecked subtasks and ignores header labels (see `.claude/hooks/road90_stop_gate.py`).
+- [ ] Hook test: unchecked subtask makes the gate block; all checked makes it allow; a header label alone does not.
 
-## Directive assignments not yet itemized (added in this pass)
-- VERIFIED COMPLETE (scoreboard function; no live predictions yet, so no before/after row can be measured) — `scoreboard()` in `scripts/research_road90_ledger.py` counts predictions, hits, misses, expired, unresolved and not-filled, with unresolved kept in the denominator.
-- VERIFIED COMPLETE (software) / INSUFFICIENT SAMPLE (evaluation) — SELL timing simulator (`scripts/research_road90_sell_timing.py`, 3 tests): fixed-time, target-then-fixed, and 5¢ deterioration exits, after fees. The dev-bundle holdout has only 6 entries in the 36–45¢ band (33 markets), so no exit rule can be compared yet; the numbers printed are not evidence. Needs the recorded 36–45¢ data.
-- CHECKED, NOT VERIFIED — Trade channel: subscription acknowledged; no trade messages observed in about 80 s total on the open market (ticker feed does show last-trade sizes, so trades occur). Executed-trade data and CVD are NOT added until a trade message is captured and its fields verified.
-- BLOCKED — MASTER coordination: needs forward-only engine outputs with receipt timestamps; none exist for the recorder data yet.
-- AWAITING DATA — Telegram SCALP CALL live shadow: needs an eligible market-trained model and matching live features; none exists. Dry-run formatter is done.
-- AWAITING DATA — Live shadow observation (30–60 min) and before/after scoreboard on live predictions.
-- BLOCKED — Codex research_road90_sell_timing.py: not found on any reachable branch; reimplementation covered by the SELL timing item.
+## 4. Neural architectures (DeepLOB, TLOB, LiT, LOBERT, causal TCN, gated GRU, causal attention)
+- [x] Audit: all seven are defined in `scripts/research_engine_c.py` (`build_models(W)`). They need PyTorch, which is NOT installed in the research venv. Input is a (W, 10 levels, 5 channels) depth tensor at 1 s spacing built from spot-venue `book_levels` rows (Coinbase/Kraken by default), not Kalshi books; labels are mid-direction, not target touches.
+- [ ] Install the CPU build of PyTorch into the research venv and verify `build_models` instantiates all seven architectures with a dummy (W, 10, 5) input.
+- [ ] Compatibility: define a Kalshi 10-level, 5-channel tensor from the reconstructed YES/NO books (price, size per level, both sides), with a receipt-time alignment at 1 s; record which channels map and which are unavailable.
+- [ ] Label adapter: map target-touch labels (converter) onto the architectures' output heads; record the mismatch with the original mid-direction objective.
+- [ ] Train each compatible architecture on the dev bundle chronologically (74/33 market split), sequentially within memory limits.
+- [ ] Evaluate each against the price-only and momentum baselines on the same holdout; record AUC, calibration and net.
+- [ ] Integrate each as an inference-ready component that reads only decision-time features.
+- [ ] Independent validation of any architecture: [AWAITING DATA: a registered fresh non-overlapping cohort with venue close times and at least several days of 35–45¢ candidates].
 
-## Session control
-- VERIFIED COMPLETE — Stop gate `.claude/hooks/road90_stop_gate.py`, registered in `repo/.claude/settings.local.json` (local, excluded from git). Live firing confirmed: the session logged a block and the next queue item was named. Retry bound 40 and emergency stop `.claude/ROAD90_STOP` remain in force.
+## 5. Engines A–K and MASTER
+- [ ] Inventory Engines A–K: outputs, versions, required inputs, timestamps.
+- [ ] Define the engine output interface (schema with receipt timestamps and version), in code, with tests.
+- [ ] Individual evaluation of each engine that can run on the dev bundle; record which cannot and why.
+- [ ] MASTER causal combiner: forward-only weighting, abstention when engines disagree or data is stale; tests.
+- [ ] Ablation: each engine removed in turn; record MASTER with and without it against the strongest single model.
+- [ ] Evaluate MASTER on the dev-bundle holdout against the baselines.
+
+## 6. Live inference pipeline
+- [ ] Feature parity check: confirm the live recorder's book-derived features equal the converter's features on the same messages (replay test).
+- [ ] Read-only inference runner that takes a decision-time snapshot and emits a research prediction record (no alert, no order).
+- [ ] Tests with fixtures (software only).
+- [ ] Run the inference runner over the recorded data by replay and confirm no lookahead.
+
+## 7. Telegram research transport
+- [ ] Investigate the existing authorized desktop delivery mechanism; record what is available without touching Oracle production configuration.
+- [ ] Transport adapter with dry-run as the default; send only when explicitly enabled for research messages.
+- [ ] Operational tests with a mock transport: routing, formatting, deduplication, stale-data suppression, delivery latency measurement.
+- [ ] Live delivery test: [AWAITING DATA: an eligible trained model whose research predictions are approved for shadow delivery].
+
+## 8. SELL timing (extend to both sides, all bands, targets and horizons)
+- [x] Simulator for YES side at 36–45¢, +25¢, 180 s (3 tests).
+- [ ] Extend to UP and DOWN, all entry bands, all targets (+5..+40¢), all horizons (120–300 s), using the converter's mirrored book.
+- [ ] Compare fixed-time, target-then-fixed and deterioration exits on matched candidates, after fees, per cell.
+- [ ] Report sample sizes per cell and mark cells below the minimum as insufficient.
+
+## 9. Execution realism
+- [ ] Liquidity model: consume only observed size at the entry and exit prices; record partial fills and missed fills.
+- [ ] Slippage model from the observed book walk, stated as an assumption.
+- [ ] Reaction delays of 3, 5, 10 and 15 s: replay each exit with the price observed after the delay.
+- [ ] Fees: repository formula, one contract, with the rounding assumption recorded; official schedule verification is not claimed.
+
+## 10. Executed trade data
+- [ ] Diagnose the trade subscription: confirm the subscribe command is accepted on the trade channel, over a window containing known trade activity.
+- [ ] Verify executed-trade fields (price, count, taker side, timestamp) from a captured message.
+- [ ] Add CVD only after the fields are verified; do not derive CVD from order-book deltas.
+
+## 11. Cross-exchange and remaining professional scalp detectors
+- [ ] Inventory available Coinbase and Kraken data in the repository and on Oracle (read-only, no heavy queries).
+- [ ] Lead-lag analysis of external price moves against Kalshi repricing, with receipt-time alignment.
+- [ ] Remaining detectors: liquidity sweep, order-book absorption, buy-wall and sell-wall depletion, volatility expansion, settlement-target acceleration. Each with a matched baseline.
+
+## 12. Scoreboard and outcome ledger
+- [x] Outcome ledger, append-only and digest-checked (6 tests).
+- [x] Scoreboard counting with unresolved in the denominator.
+- [ ] Before-and-after table generator that reads only ledger records and baseline definitions.
+
+## 13. Codex and Copilot recovery
+- [ ] Inspect accessible Codex and Copilot branches and PRs; record each unfinished assignment and its last commit.
+- [ ] Recover verified work into this branch; reimplement missing eligible functionality from the requirements.
+- [ ] Record any inaccessible workspace with the exact missing file names.
+
+## 14. Persistent eligibility process
+- [ ] Script that checks for new recorded data meeting a registered eligibility rule (venue timing present, no gaps over threshold, not overlapping protected windows) and runs approved evaluations.
+- [ ] Authorized desktop supervision of that script, with the same single-instance and emergency-stop controls.
+
+## 15. Verification and CI
+- [ ] Run the focused research test suites and record counts.
+- [ ] Run the full repository test suite; record failures and fix regressions.
+- [ ] Exact-commit hosted CI on the final commit of each section.
 
 ## Protected studies
 - BIDSHADOW-2 and MASTER v1 untouched.
 
-## Training data inventory (for the baseline)
-- Development only, already examined; never independent evidence:
-  - `handoff/dev_bundle_20261205/kalshi.jsonl.gz` — 107 markets, Dec 1 00:00Z to Dec 2 03:30Z, sha256 69ad0f41be42a3ff…, 8,215,538 bytes; quote rows, no outcome field.
-  - `research_r3/fit/quotes/kalshi.jsonl.gz` — 112 markets, fit window Dec 8 00:00Z to Dec 9 04:00Z, sha256 fbd8dc25e0390845…, 9,549,305 bytes; outcome field empty.
-- Fresh but not yet registered as an independent cohort: `~/.kalshi-research/recordings/` (genuine live Kalshi quotes, about 1.5 hours, one or more markets per file; labels require venue close times, which the recorder now records).
-- Eligibility rule: a baseline may train only on development data, must report development-only status, and cannot be promoted without a later registered prospective window.
-- Status: inventory VERIFIED COMPLETE.
-- VERIFIED COMPLETE (development only, negative result) — Baseline on the dev bundle (`scripts/research_road90_baseline.py`), chronological 74/33 market split, +25 cent target: 180 s price-only AUC 0.474, price+momentum+size AUC 0.468 (test base rate 0.246); 300 s AUC 0.474 and 0.483 (base rate 0.372). No predictive skill on this development data. Candidates overlap within markets, so these are not independent tests.
+## Session control
+- Emergency stop: create `.claude/ROAD90_STOP`. Retry bound 40.
 
-## Reproduce
-- Recorder self-test: `venv\Scripts\python.exe scripts\research_road90_ws_recorder.py --self-test`
-- Tests: `PYTHONPATH=scripts python -m pytest tests/test_research_road90_book.py tests/test_research_road90_dataset.py`
-- Supervisor: scheduled task `KalshiResearchRecorderSupervisor`; state in `~/.kalshi-research/` (never committed).
+## Completed-work notes (kept)
+- Trade channel probe: subscription acknowledged, no trade messages in about 80 s on one open market. Not verified.
+- Dev-bundle baseline: AUC 0.47–0.48 on the holdout (development only, negative).
+- Setup detectors: momentum continuation gap about +3 to +7 points, roughly equal to the momentum rule; no detector beats it; no multiple-testing correction.
+- SELL timing: six entries in the 36–45¢ band on the holdout; sample insufficient.
+- Dev bundle: `handoff/dev_bundle_20261205/kalshi.jsonl.gz`, 107 markets, sha256 69ad0f41be42a3ff…; r3 fit quotes 112 markets, sha256 fbd8dc25e0390845…. Development only.
+- Reproduce tests: `PYTHONPATH=scripts python -m pytest tests/test_research_road90_*.py`.

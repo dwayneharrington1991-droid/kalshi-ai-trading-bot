@@ -1,17 +1,19 @@
 """Stop hook for ROAD TO 90 continuous execution.
 
-Blocks a normal turn end only while docs/ROAD_TO_90_EXECUTION.md lists READY TO EXECUTE or IN PROGRESS items.
+Blocks a normal turn end while docs/ROAD_TO_90_EXECUTION.md has unchecked subtasks (`- [ ]`) that are not
+excluded by a named [AWAITING DATA: ...] or [BLOCKED: ...] tag. Header labels are ignored.
 It does NOT grant or bypass any permission; it only decides whether the turn may end.
 
 Protections:
   - Emergency stop: create .claude/ROAD90_STOP (any content) and the gate allows stopping.
   - Bounded retries: after MAX_CONTINUATIONS blocks in a row, the gate allows stopping and logs why.
-  - Blockers: items marked BLOCKED or AWAITING DATA never force continuation.
+  - Exclusions: only subtasks carrying a named [AWAITING DATA: ...] or [BLOCKED: ...] tag are excluded.
   - Re-entry: when the harness reports stop_hook_active, the count still increases, so loops stay bounded.
   - The counter resets when no READY item remains, so a later task gets a fresh budget.
 """
 import json
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -30,13 +32,24 @@ def log(line: str) -> None:
         fh.write(line + "\n")
 
 
+EXCLUSION = re.compile(r"\[(AWAITING DATA|BLOCKED): ([^\]]{10,})\]")
+SUBTASK = re.compile(r"^\s*- \[ \] (.+)$")
+
+
 def ready_items() -> list:
+    """Unchecked subtasks that are NOT excluded by a named AWAITING DATA or BLOCKED tag.
+    Header labels are ignored; only checkbox subtasks count as executable work."""
     if not QUEUE.exists():
         return []
     items = []
     for line in QUEUE.read_text(encoding="utf-8").splitlines():
-        if line.startswith("- READY TO EXECUTE") or line.startswith("- IN PROGRESS"):
-            items.append(line[2:].strip())
+        m = SUBTASK.match(line)
+        if not m:
+            continue
+        text = m.group(1)
+        if EXCLUSION.search(text):
+            continue
+        items.append(text.strip())
     return items
 
 
@@ -65,20 +78,20 @@ def main() -> int:
     items = ready_items()
     if not items:
         write_count(0)
-        log("allow: no READY TO EXECUTE items")
+        log("allow: no unchecked executable subtasks")
         return 0
 
     count = read_count()
     if count >= MAX_CONTINUATIONS:
-        log(f"allow: retry bound reached ({count}); {len(items)} READY items remain")
+        log(f"allow: retry bound reached ({count}); {len(items)} unchecked subtasks remain")
         write_count(0)
         return 0
 
     write_count(count + 1)
-    log(f"block #{count + 1}: {len(items)} READY items; stop_hook_active={payload.get('stop_hook_active')}")
+    log(f"block #{count + 1}: {len(items)} unchecked subtasks; stop_hook_active={payload.get('stop_hook_active')}")
     reason = (
-        "ROAD TO 90 queue has executable work. Continue with the next READY TO EXECUTE item in "
-        "docs/ROAD_TO_90_EXECUTION.md: implement, test, update the queue, and continue. "
+        "ROAD TO 90 queue has unchecked executable subtasks. Continue with the next one in "
+        "docs/ROAD_TO_90_EXECUTION.md: implement, test, check the box only with evidence, and continue. "
         f"Next: {items[0][:160]}"
     )
     print(json.dumps({"decision": "block", "reason": reason}))

@@ -250,7 +250,8 @@ Stable IDs [R90-nnn] key the stop gate's waiting state, so editing status text d
 
 ### 19h. Ledger and scoreboards
 - [x] [R90-129] Prediction and outcome ledger: `scripts/research_road90_ledger.py`. Append-only JSON lines with fsync. Refuses predictions emitted after decision_t (look-ahead), probabilities without a model digest, outcomes before decision_t, unknown ids, and a second outcome for the same prediction. joined() never edits history. 6 tests pass. Not yet connected to the live shadow stream.
-- [ ] [R90-130] Accuracy and profitability scoreboards: per horizon and price cohort, with sample minimums and insufficient-sample reporting; tests on synthetic data. Real scoring: AWAITING DATA.
+- [x] [R90-130] Accuracy and profitability scoreboards, SOFTWARE: `scripts/research_road90_scoreboard.py`. Per horizon and price cohort, with a 100-row floor that reports insufficient and no rate. Profit is HYPOTHETICAL only, with the repository fee formula flagged UNVERIFIED. 5 tests pass on synthetic rows.
+- [ ] [R90-130F] Real scoring of recorded predictions: [AWAITING DATA: no resolved predictions exist yet]
 
 ### 19i. Remaining reviews and supervisor
 - [ ] [R90-131] Remaining isolated branch research: review the production-touching branches in a worktree, extract only verified compatible research improvements, no merges; record results in docs/.

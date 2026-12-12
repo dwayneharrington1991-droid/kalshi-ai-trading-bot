@@ -1866,11 +1866,11 @@
     {
       "id": "R90-208",
       "owner": "CLAUDE",
-      "status": "READY",
+      "status": "COMPLETED",
       "priority": 8,
       "depends_on": [],
       "title": "Integrate engines A–K with explicit abstention",
-      "evidence": null
+      "evidence": "90175: scripts/research_road90_engines.py registers each letter A–K with one status. EMITTER: A, B, D, E, F, G, H, I; EMITTER_DICT: K (plain dict, adapted by caller); TRAINING_ONLY: C (training code, no forecast emitter); NOT_IMPLEMENTED: J (no module; every request abstains with engine_not_implemented). Emitters keep their own explicit abstentions. Registry never turns a missing model into a probability. Tests: tests/test_research_road90_engines.py (5 pass). Gap recorded: Engine J has no implementation and is not claimed."
     },
     {
       "id": "R90-209",

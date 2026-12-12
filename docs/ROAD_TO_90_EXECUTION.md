@@ -129,7 +129,7 @@ Labels on assignment headers are informational only. Previous completion notes a
 - [ ] Start the desktop supervisor: [AWAITING DATA: owner approval to start a persistent eligibility supervisor process or scheduled task on this machine]. Start it only after the protected-windows file exists.
 
 ## 15. Verification and CI
-- [ ] Run the focused research test suites and record counts.
+- [x] Run the focused research test suites and record counts. Command: `PYTHONPATH=scripts python -m pytest tests/test_research_road90_*.py tests/test_road90_stop_gate.py tests/test_research_road90_fixtures.py` (Windows venv, Python 3.12). Result: **253 passed, 0 failed**, 4 warnings (Chronos: prediction length above 64 is not optimized). Run at abd9438 (after the eligibility and supervisor commits). Not a full-repo run; the full-repo baseline comparison is a separate item.
 - [ ] Run the full repository test suite; record failures and fix regressions.
   - Run 2026-12-11 (`--continue-on-collection-errors`): 2,206 passed, 65 failed, 47 errors, 76 skipped, 609 s. All 45 collection errors are `fcntl` (POSIX-only) imports. No ROAD TO 90 research test fails. Failures are in production and operations modules (Oracle deployment, dashboards, signals, upgrades, verification); each failure's cause is NOT individually diagnosed yet. Full list in the run's summary file (not committed).
 - [ ] Exact-commit hosted CI on the final commit of each section.

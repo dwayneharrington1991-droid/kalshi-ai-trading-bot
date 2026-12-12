@@ -43,7 +43,19 @@ Labels on assignment headers are informational only. Previous completion notes a
 ## 5. Engines A–K and MASTER
 - [x] Inventory Engines A–K: outputs, versions, required inputs, timestamps (`docs/ENGINE_INVENTORY.md`). Evidence: each source file checked in this worktree with line count and last commit; status is from the 2026-12-02 status doc. Gaps stated in the document: engine H has no module identified by name; engine J has no module and no registered study; engine F's regime module is not identified; several module names in the status table are stale.
 - [x] Define the engine output interface (schema with receipt timestamps and version), in code, with tests (`scripts/research_road90_engine_interface.py`, 13 tests). Validation refuses unknown engines, empty versions, malformed digests, probabilities outside [0,1], probabilities on abstentions, abstentions without reasons, inputs received after the decision, and emission before the decision. Limitation: no existing engine emits this record yet; adoption is a separate subtask.
-- [ ] Adopt the interface: make each engine (A–K, MASTER) emit EngineOutput records, with a test per engine that checks validation passes on its real output.
+- [ ] Adopt the interface, engine A: `scalp_chart2.py` emits EngineOutput for the XEX-CHART2 frozen model on a real per-second window; test validates the real output.
+- [ ] Adopt the interface, engine B: `export_orderflow_records.py` and `export_executed_flow.py` produce flow features; emit an abstention when flow inputs are stale; test on a real export row.
+- [ ] Adopt the interface, engine C: `research_engine_c.py` `build_models` plus `research_road90_inference.py`; emit probabilities from the saved checkpoint with decision-time receipts; test on a real window.
+- [ ] Adopt the interface, engine D: `research_engine_d2.py` zero-shot forecasts; emit the forecast direction with model version; test on a real series.
+- [ ] Adopt the interface, engine E: `research_lower_price_scalps.py` and `research_scalp_exits.py`; emit the scanner's forecast; test on a real market.
+- [ ] Adopt the interface, engine F: `derivatives_collector.py` features (funding, OI, basis) as input receipts; emit abstention until 5 days exist; test on real rows.
+- [ ] Adopt the interface, engine F regime part: [BLOCKED: no regime module identified in this worktree; the status table's research_regime.py does not exist]
+- [ ] Adopt the interface, engine G: `research_scanner_calibration.py` emits calibrated probability from ledger rows; test on real ledger rows.
+- [ ] Adopt the interface, engine H: [BLOCKED: no engine H module identified by name; a module must be located before adoption]
+- [ ] Adopt the interface, engine I: `xvenue_collector.py` and `crossmarket_service.py` emit lead-lag features with venue receipt times; test on a real capture.
+- [ ] Adopt the interface, engine J: [BLOCKED: no engine J module and no registered study; nothing to emit]
+- [ ] Adopt the interface, engine K: `research_flip_k2.py` emits the FLIP-K2 probability with its frozen model digest; test on a real market.
+- [ ] Adopt the interface, MASTER: `research_master.py` emits one EngineOutput per engine per row, preserving receipt times; test on a real master_shadow row.
 - [ ] Individual evaluation of each engine that can run on the dev bundle; record which cannot and why.
 - [ ] MASTER causal combiner: forward-only weighting, abstention when engines disagree or data is stale; tests.
 - [ ] Ablation: each engine removed in turn; record MASTER with and without it against the strongest single model.

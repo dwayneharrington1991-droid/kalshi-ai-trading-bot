@@ -127,3 +127,10 @@ verification all exist. "Software complete" and "validated" are separate columns
   a real delay. Receipt-lag medians: OKX 0.78 s, Bitstamp 0.79 s, Binance.US 0.77 s, Coinbase 0.73 s.
 - Kraken: no trade collector in the repo; not measured.
 - Result file: ~/.kalshi-research/repricing/repricing_1797118649.json (local).
+
+## Exchange-to-exchange lead-lag, first 21-minute run (R90-236, 90219/90220) — no lead detected at 1-second resolution
+- Span 1,271 s; venues: Binance.US, Bitstamp, Kraken, OKX (Coinbase not in this analysis file).
+- All 12 ordered pairs: verdict no_clear_lead. Peak correlations 0.22 to 0.40, all at lags of -2 to +2 seconds,
+  mostly at lag 0. Simultaneous co-movement is strong; no venue leads another by a detectable whole-second lag.
+- Sub-second leadership cannot be measured from 1-second rows and is not claimed either way.
+- Result file: ~/.kalshi-research/leadlag_20min.json (local). Kraken pairs included; Kraken overlap is short.

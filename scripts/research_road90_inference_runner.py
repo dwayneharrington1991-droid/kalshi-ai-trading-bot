@@ -61,12 +61,19 @@ def snapshot(paths, ticker: str, decision_t: float):
     return states, skipped
 
 
-def run(paths, ticker: str, decision_t: float, out: Path | None = None) -> dict:
-    states, skipped = snapshot(paths, ticker, decision_t)
+def load_predictors() -> tuple:
+    """Load every checkpoint ONCE (90186). Returns (manifest, {name: (pred, meta, fp)}). Reuse across decision times."""
     manifest = EC.load_manifest()
+    loaded = {name: EC.load_predictor(name, manifest) for name in manifest["architectures"]}
+    return manifest, loaded
+
+
+def run(paths, ticker: str, decision_t: float, out: Path | None = None, preloaded: tuple | None = None) -> dict:
+    states, skipped = snapshot(paths, ticker, decision_t)
+    manifest, loaded = preloaded if preloaded is not None else load_predictors()
     outputs = []
     for name in manifest["architectures"]:
-        pred, meta, fp = EC.load_predictor(name, manifest)
+        pred, meta, fp = loaded[name]
         rec = EC.emit(pred, meta, fp, states, ticker, "yes", decision_t, decision_t)
         outputs.append(json.loads(rec.canonical_json()))
     record = {"schema": SCHEMA, "research_only": True, "alert": False, "order": False,

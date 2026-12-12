@@ -86,9 +86,13 @@ def _master_tick(ticker: str):
     return fn
 
 
-def _neural_tick(paths, ticker: str, runner=INR.run):
+def _neural_tick(paths, ticker: str, runner=INR.run, preloaded=None):
     def fn(tick: dict) -> list:
-        rec = runner(paths, ticker, float(tick["t"]))
+        t = float(tick["t"])
+        if runner is INR.run and preloaded is not None:
+            rec = runner(paths, ticker, t, preloaded=preloaded)   # checkpoints loaded once per worker (90186)
+        else:
+            rec = runner(paths, ticker, t)
         return rec["outputs"]
 
     return fn
@@ -105,7 +109,8 @@ def run_pipeline(paths, ticker: str, ticks: list, price_forecasters: dict, *, ru
     for name, forecast_fn in price_forecasters.items():
         engines[f"price:{name}"] = PS.make_tick_fn(paths, ticker, forecast_fn, horizon_s=60.0, step_s=1.0,
                                                   length=length, side="yes", model_digest=None)
-    engines["neural_engine_c"] = _neural_tick(paths, ticker, neural_runner)
+    preloaded = INR.load_predictors() if neural_runner is INR.run else None
+    engines["neural_engine_c"] = _neural_tick(paths, ticker, neural_runner, preloaded)
     engines["engine_j"] = _engine_j_tick(ticker)
     engines["master"] = _master_tick(ticker)
     engines["sell_watch"] = _sell_tick(paths, ticker)

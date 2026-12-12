@@ -2192,8 +2192,8 @@
       "priority": 0,
       "status": "IN PROGRESS",
       "depends_on": [],
-      "title": "P0 Cross-exchange lead-lag and Kalshi repricing measurement (Engine I). Descriptive reporting on protected recordings authorized by 90218 under the existing protection protocol: no training, tuning, calibration, feature or model selection, or promotion. Venue lead-lag: OKX, Bitstamp, Binance.US, Coinbase; Kraken not yet captured.",
-      "evidence": "90215: xvenue_collector started locally (XVENUE_HOME ~/dual-ai-alerts/xvenue); all three venues connected; tests pass (test_xvenue_collector, test_research_road90_engine_i). | 90218: pre-registered 4b849fc; first descriptive run bdf6829 (underpowered, no delay detected). Venue lead-lag verdict pending 21-min capture."
+      "title": "P0 Cross-exchange lead-lag and Kalshi repricing measurement (Engine I). Descriptive reporting on protected recordings authorized by 90218 under the existing protection protocol: no training, tuning, calibration, feature or model selection, or promotion. Venue lead-lag: OKX, Bitstamp, Binance.US, Coinbase; Kraken BTC/USD trade collector added (90219, fb25eb7) and running locally; Kraken lead-lag is pending overlap data.",
+      "evidence": "90215: xvenue_collector started locally (XVENUE_HOME ~/dual-ai-alerts/xvenue); all three venues connected; tests pass (test_xvenue_collector, test_research_road90_engine_i). | 90218: pre-registered 4b849fc; first descriptive run bdf6829 (underpowered, no delay detected). Venue lead-lag verdict pending 21-min capture. | 90219: Kraken collector fb25eb7; collector restarted with four venues; all connected."
     }
   ]
 }

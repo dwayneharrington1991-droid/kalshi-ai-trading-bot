@@ -19,7 +19,7 @@ Status legend: VERIFIED COMPLETE | IN PROGRESS | READY TO EXECUTE | BLOCKED (rea
 - BLOCKED — Executed trade flow / CVD: the recorder subscribes to orderbook_delta and ticker only. Trade-channel subscription is not yet verified and is not added.
 
 ## Predictive components (none trained or live)
-- AWAITING DATA — Baseline model on recorded 35–45¢ candidates (needs days of data).
+- AWAITING DATA — Baseline on the recorded 35–45¢ candidates (needs days of data; the dev-bundle baseline above is done).
 - VERIFIED COMPLETE — Outcome ledger: append-only, digest-checked, outcomes refused before horizon, unresolved kept in denominator (`scripts/research_road90_ledger.py`, 6 tests).
 - READY TO EXECUTE — SCALP CALL / SELL WATCH dry-run formatter (no delivery).
 - READY TO EXECUTE — Setup detectors with matched price-only and momentum baselines.
@@ -39,7 +39,8 @@ Status legend: VERIFIED COMPLETE | IN PROGRESS | READY TO EXECUTE | BLOCKED (rea
   - `research_r3/fit/quotes/kalshi.jsonl.gz` — 112 markets, fit window Dec 8 00:00Z to Dec 9 04:00Z, sha256 fbd8dc25e0390845…, 9,549,305 bytes; outcome field empty.
 - Fresh but not yet registered as an independent cohort: `~/.kalshi-research/recordings/` (genuine live Kalshi quotes, about 1.5 hours, one or more markets per file; labels require venue close times, which the recorder now records).
 - Eligibility rule: a baseline may train only on development data, must report development-only status, and cannot be promoted without a later registered prospective window.
-- Status: inventory VERIFIED COMPLETE. Baseline training is READY TO EXECUTE (needs a labeler for the dev bundle, which lacks outcome fields and has its own open/close columns).
+- Status: inventory VERIFIED COMPLETE.
+- VERIFIED COMPLETE (development only, negative result) — Baseline on the dev bundle (`scripts/research_road90_baseline.py`), chronological 74/33 market split, +25 cent target: 180 s price-only AUC 0.474, price+momentum+size AUC 0.468 (test base rate 0.246); 300 s AUC 0.474 and 0.483 (base rate 0.372). No predictive skill on this development data. Candidates overlap within markets, so these are not independent tests.
 
 ## Reproduce
 - Recorder self-test: `venv\Scripts\python.exe scripts\research_road90_ws_recorder.py --self-test`

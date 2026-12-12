@@ -1,0 +1,66 @@
+"""Live feed runner for the low-latency worker (R90-235/197). DEVELOPMENT ONLY. Research records only.
+
+Follows the newest recording (rotating to a new file when the recorder starts one), feeds recorded market messages
+through the book logic into the worker's fast path, and logs per-tick latency and drop counts. No orders, no alerts.
+Usage: python research_road90_live_worker.py <seconds> <log.jsonl>
+"""
+from __future__ import annotations
+
+import json
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import research_road90_book as BK  # noqa: E402
+import research_road90_feed_driver as FD  # noqa: E402
+import research_road90_lowlatency as LL  # noqa: E402
+
+RECORD_DIR = Path.home() / ".kalshi-research" / "recordings"
+
+
+def newest_recording() -> Path | None:
+    files = list(RECORD_DIR.glob("ws_*.jsonl.gz*"))
+    return max(files, key=lambda p: p.stat().st_mtime) if files else None
+
+
+def run(seconds: float, log: Path, worker: LL.Worker, poll_s: float = 0.25) -> dict:
+    deadline = time.monotonic() + seconds
+    current, tail, books = None, None, {}
+    ticks, rotations = 0, 0
+    while time.monotonic() < deadline:
+        rec_path = newest_recording()
+        if rec_path is not None and rec_path != current:
+            if current is not None:
+                rotations += 1
+            current, tail, books = rec_path, FD.GzipTail(rec_path), {}
+        if tail is None:
+            time.sleep(poll_s)
+            continue
+        t0 = time.monotonic()
+        batch = tail.poll()
+        if not batch:
+            time.sleep(poll_s)
+            continue
+        n = FD.drive_records(batch, worker)
+        ticks += n
+        with open(log, "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"utc": time.time(), "file": current.name, "records": len(batch),
+                                 "ticks": n, "batch_s": round(time.monotonic() - t0, 6)}) + "\n")
+    def pct(values, q):
+        vals = sorted(values)
+        return round(vals[min(len(vals) - 1, int(q * len(vals)))], 9) if vals else None
+    return {"ticks": ticks, "rotations": rotations, "counts": dict(worker.counts),
+            "fast_latency_p50_s": pct(worker.fast_latencies, 0.5), "fast_latency_p99_s": pct(worker.fast_latencies, 0.99),
+            "data_lag_p50_s": pct(worker.data_lag, 0.5), "data_lag_p99_s": pct(worker.data_lag, 0.99),
+            "data_lag_last_s": round(worker.data_lag[-1], 3) if worker.data_lag else None,
+            "file": current.name if current else None}
+
+
+if __name__ == "__main__":
+    secs = float(sys.argv[1]) if len(sys.argv) > 1 else 60.0
+    log = Path(sys.argv[2]) if len(sys.argv) > 2 else Path.home() / ".kalshi-research" / "live_worker_log.jsonl"
+    w = LL.Worker({})
+    print(json.dumps(run(secs, log, w), indent=1))
+    w.close()

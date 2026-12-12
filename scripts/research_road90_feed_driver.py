@@ -5,7 +5,9 @@ two-sided top-of-book update. The live feed will use the same entry point once i
 """
 from __future__ import annotations
 
+import json
 import sys
+import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -14,11 +16,43 @@ import research_road90_book as BK  # noqa: E402
 import research_road90_lowlatency as LL  # noqa: E402
 
 
-def drive(recording: Path, worker: LL.Worker) -> int:
-    """Apply each record to its market's book and feed every valid top to the worker. Returns ticks delivered."""
+class GzipTail:
+    """Incremental reader for a gzip file that is still being written (the live .partial recording).
+    Decompresses only new bytes; yields complete JSON lines; a partial last line waits for the next poll."""
+
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self.offset = 0
+        self.buf = b""
+        self.dec = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        self.text = ""
+
+    def poll(self) -> list:
+        with open(self.path, "rb") as fh:
+            fh.seek(self.offset)
+            chunk = fh.read()
+        self.offset += len(chunk)
+        if not chunk:
+            return []
+        out = self.dec.decompress(chunk)
+        self.text += out.decode("utf-8", "replace")
+        lines = self.text.split("\n")
+        self.text = lines.pop()             # incomplete last line stays buffered
+        recs = []
+        for line in lines:
+            if line.strip():
+                try:
+                    recs.append(json.loads(line))
+                except json.JSONDecodeError:
+                    continue
+        return recs
+
+
+def drive_records(records, worker: LL.Worker) -> int:
+    """Apply records to their markets' books and feed every valid top to the worker. Returns ticks delivered."""
     books: dict = {}
     delivered = 0
-    for rec in BK.iter_records(recording):
+    for rec in records:
         rtype = rec.get("type")
         received = float(rec.get("received_at", 0.0))
         if rtype in ("gap_invalidated", "connected"):
@@ -44,3 +78,8 @@ def drive(recording: Path, worker: LL.Worker) -> int:
             worker.on_tick(tk, received, float(top["bid"]), float(top["ask"]))
             delivered += 1
     return delivered
+
+
+def drive(recording: Path, worker: LL.Worker) -> int:
+    """Replay a finished or partial recording through the worker."""
+    return drive_records(BK.iter_records(Path(recording)), worker)

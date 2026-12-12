@@ -77,25 +77,36 @@ class SlowWorker:
         self.pool.shutdown(wait=False, cancel_futures=True)
 
 
+RECORD_CAP = 5000          # bounded memory: only the newest records are kept in memory; counts are exact
+RESERVOIR = 100000
+
+
 class Worker:
     def __init__(self, forecasters: dict, log_path: Path | None = None):
         self.fast = FastFeatures()
         self.slow = {n: SlowWorker(n, f) for n, f in forecasters.items()}
         self.log_path = log_path
-        self.records = []
+        self.records = collections.deque(maxlen=RECORD_CAP)
+        self.counts = collections.Counter()
+        self.fast_latencies = collections.deque(maxlen=RESERVOIR)   # seconds, perf_counter
+        self.data_lag = collections.deque(maxlen=RESERVOIR)         # seconds: processing time - receipt time
 
     def _emit(self, rec: dict) -> None:
         rec["emitted_monotonic"] = time.monotonic()
         self.records.append(rec)
+        self.counts[f"{rec.get('kind')}:{rec.get('status', 'ok')}"] += 1
         if self.log_path is not None:
             with open(self.log_path, "a", encoding="utf-8") as fh:
                 fh.write(json.dumps(rec, sort_keys=True) + "\n")
 
     def on_tick(self, ticker: str, t: float, yes_bid: float, yes_ask: float) -> dict:
         """Fast path. Returns the fast features immediately; slow work is only submitted, never awaited."""
-        tick_received = time.monotonic()
+        start = time.perf_counter()
         feats = self.fast.update(ticker, t, yes_bid, yes_ask)
-        feats["fast_latency_s"] = round(time.monotonic() - tick_received, 6)
+        elapsed = time.perf_counter() - start
+        self.fast_latencies.append(elapsed)
+        self.data_lag.append(time.time() - t)
+        feats["fast_latency_s"] = round(elapsed, 9)
         self._emit({"kind": "fast", "ticker": ticker, **feats})
         context = {"ticker": ticker, "t": t, "yes_bid": yes_bid, "yes_ask": yes_ask}
         for name, worker in self.slow.items():

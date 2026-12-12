@@ -21,3 +21,22 @@ def test_replay_feeds_both_sides_and_gap_clears_state(tmp_path):
     assert n == len(fast) >= 2
     assert all("no_ask" in r and "up_move_5s" in r and "down_move_5s" in r for r in fast)
     assert fast[0]["no_ask"] == 0.6                       # NO ask = 1 - YES bid (0.40)
+
+
+def test_live_tail_reads_only_new_data_from_a_growing_gzip(tmp_path):
+    import zlib
+    p = tmp_path / "ws_live.jsonl.gz.partial"
+    comp = zlib.compressobj(wbits=16 + zlib.MAX_WBITS)
+    snap = {"market_ticker": "KX-2", "yes_dollars_fp": [["0.30", "5"]], "no_dollars_fp": [["0.60", "5"]]}
+    first = comp.compress((json.dumps({"type": "orderbook_snapshot", "received_at": 1.0, "msg": snap}) + "\n").encode())
+    first += comp.flush(zlib.Z_SYNC_FLUSH)
+    p.write_bytes(first)
+    tail = FD.GzipTail(p)
+    got1 = tail.poll()
+    assert [r["received_at"] for r in got1] == [1.0]
+    more = comp.compress((json.dumps({"type": "orderbook_snapshot", "received_at": 2.0, "msg": snap}) + "\n").encode())
+    more += comp.flush(zlib.Z_SYNC_FLUSH)
+    p.write_bytes(first + more)
+    got2 = tail.poll()
+    assert [r["received_at"] for r in got2] == [2.0]         # the first record is not re-delivered
+    assert tail.poll() == []

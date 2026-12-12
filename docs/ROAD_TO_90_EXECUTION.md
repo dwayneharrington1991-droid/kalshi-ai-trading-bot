@@ -196,3 +196,56 @@ Research-only until independently validated. Live Telegram delivery remains gate
 - [x] Separate predictive model for 10–15 s reversal onset, independent of the developing-reversal baseline: BUILT as software in `scripts/research_road90_onset_model.py` (causal features: level, 5/10/15 s change, log depth; chronological split that refuses unsorted markets; logistic fit on train only; digest; refusals for missing or non-binary labels). 8 mechanics tests pass on SYNTHETIC data with a planted signal only. NOT trained on real data. No predictive skill is claimed. [BLOCKED: evaluation against Kalshi probabilities and momentum baselines needs held-out eligible data and a confirmed onset label.]
 - [ ] Telegram research transport connection: [BLOCKED: needs a separate research bot token and chat id (restricted key folder), and eligibility.]
 - [ ] Verify continuous independent operation without Claude open: [BLOCKED: monitoring runs only inside this session; a scheduled task awaits owner approval.]
+
+## 19. Executable assignments (command 90156 audit of 90128–90155)
+Stable IDs [R90-nnn] key the stop gate's waiting state, so editing status text does not reset a recheck. Implementation, testing, integration, training and validation are separate items. Data-dependent fitting or validation is tagged AWAITING DATA; nothing else is tagged.
+
+### 19a. CI and test structure
+- [ ] [R90-101] CPU torch and chronos CI repair: add CPU-only torch and chronos-forecasting to the research CI environment (approved in 90155). Edit .github/workflows/ci.yml only; keep production test steps unchanged.
+- [ ] [R90-102] Portable versus integration test separation: add a pytest marker `requires_local` for tests needing local recordings, the dev bundle, the Hugging Face cache or the recorder heartbeat; skip them only when the resource is absent, with the reason printed. Do not weaken production tests.
+- [ ] [R90-103] Local verification of the CI change: run the portable subset with the venv and confirm the integration subset skips with reasons and no failures.
+
+### 19b. Forecasting models and adapters
+- [ ] [R90-104] TiRex installation: create an isolated research environment with a pinned lock (official package), record its hash and rollback path, run its smoke test on synthetic input.
+- [ ] [R90-105] TimesFM 2.5 installation: same procedure as R90-104 for the official timesfm package; smoke test on synthetic input.
+- [ ] [R90-106] Chronos-2 adapter: wrap chronos-2 for experimental horizons (approved as the longer-horizon model); tests for input shape, horizon limit 1024 and abstention on missing history.
+- [ ] [R90-107] Chronos-Bolt adapter pinned to its native 64-step horizon (approved); tests reject horizons above 64 unless a validated flag is set.
+- [ ] [R90-108] TiRex and TimesFM adapters with operational tests (mock input, abstention, horizon limits, EngineOutput validity).
+- [ ] [R90-109] Remaining forecasting adapters: DeepLOB, TLOB, LiT, LOBERT, causal TCN, gated GRU, causal attention wired through the engine interface, with shape and causality tests. Training is separate (R90-119).
+
+### 19c. Experiment wrappers and registry
+- [ ] [R90-110] Recording-path experiment wrappers: one callable per registered experiment that takes a recording path and returns a dict (status, records, result or abstention reason). Tested on synthetic recordings.
+- [ ] [R90-111] Executable experiment registry: populate APPROVED_EVALUATIONS from the wrappers whose implementations are ready (see docs/ROAD90_EXPERIMENT_REGISTER.md); tests that the registry matches the register.
+
+### 19d. Recorder and data
+- [ ] [R90-112] Recorder rotation and atomic finalization: write to a temporary file, fsync, rename on close; on restart, finalise or salvage any unfinished stream with a checksum. Tested with fault injection on synthetic files.
+- [ ] [R90-113] Safe Oracle extraction safeguards: an interruptible query deadline (checked during the query, not only between queries), a per-query row limit and a read-only connection. Tested against a local SQLite fixture; no production query.
+
+### 19e. Trade data and features
+- [ ] [R90-114] Executed-trade recording: parse, validate and store executed trades from the recorder's trade channel, with taker side and sequence checks, tested on synthetic messages.
+- [ ] [R90-115] CVD integration: cumulative volume delta and divergence features from executed trades, causal, tested for lookahead.
+
+### 19f. Engines and MASTER
+- [ ] [R90-116] Engine F predictive pipeline: feature build, model definition and tests (software). Fitting: AWAITING DATA.
+- [ ] [R90-117] Engine I predictive pipeline (cross-exchange lead-lag features and model) and tests. Fitting: AWAITING DATA.
+- [ ] [R90-118] Engine J predictive pipeline (anticipation features and model) and tests; the study definition must be frozen first. Fitting: AWAITING DATA.
+- [ ] [R90-119] Training orchestration: automatic experiment selection, dataset eligibility check, checkpointing and reproducible seeds, tested on synthetic fixtures. Real fitting: AWAITING DATA.
+- [ ] [R90-120] Engine K anticipatory prediction adapter wired to the 10–15 s onset model; tests only.
+- [ ] [R90-121] MASTER independent forecasting: separate outputs for executable price, market-implied probability, independent settlement probability, reversal probability, target-hit probability, time to target and after-fee value; no averaging across outcomes or horizons; tests.
+- [ ] [R90-122] MASTER adaptive calibration: reliability bins and a weighting method, with an abstention rule; tests on synthetic data. Fitting on real data: AWAITING DATA.
+- [ ] [R90-123] Continuous shadow inference: read-only runner that emits forecasts for new eligible data without any order or alert; tests with the mock transport.
+- [ ] [R90-124] Intelligent SELL integration: SELL timing monitor for both sides, wired to the SELL WATCH message; tests.
+- [ ] [R90-125] Genuine 10–15 s advance reversal forecasting: the onset model with features from the causal pipeline, separate from the developing-reversal baseline; tests. Evaluation: AWAITING DATA.
+
+### 19g. Telegram
+- [ ] [R90-126] Telegram transport: research-only sender with routing, formatting for SCALP CALL, SELL WATCH and FLIP WARNING (TESTING), deduplication and stale suppression; mock tests.
+- [ ] [R90-127] Telegram local outbox and delivery-latency measurement, with the end-to-end timer stamped at detection and at send; mock tests.
+- [ ] [R90-128] Telegram credential configuration: [BLOCKED: manual prerequisite, separate research bot token and chat id in the restricted key folder, supplied by the owner; transport must not require them for tests].
+
+### 19h. Ledger and scoreboards
+- [ ] [R90-129] Prediction and outcome ledger integration: wire the ledger to the shadow runner, with duplicate suppression and verify(); tests.
+- [ ] [R90-130] Accuracy and profitability scoreboards: per horizon and price cohort, with sample minimums and insufficient-sample reporting; tests on synthetic data. Real scoring: AWAITING DATA.
+
+### 19i. Remaining reviews and supervisor
+- [ ] [R90-131] Remaining isolated branch research: review the production-touching branches in a worktree, extract only verified compatible research improvements, no merges; record results in docs/.
+- [ ] [R90-132] Scheduled supervisor persistence verification: confirm the scheduled task runs the check with this session closed (the first run with the session closed will be recorded here).

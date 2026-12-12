@@ -119,3 +119,14 @@ def test_due_waiting_blocks_once_then_is_quiet_for_its_interval(tmp_path, monkey
     assert "WAITING FOR EXTERNAL RESULT" in capsys.readouterr().out
 
 
+
+
+def test_stable_id_key_survives_status_text_edits():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("gate", Path(__file__).resolve().parent.parent / ".claude/hooks/road90_stop_gate.py")
+    gate = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(gate)
+    a = "[R90-777] Some item. [WAITING FOR EXTERNAL RESULT: first status text here; interval=900s]"
+    b = "[R90-777] Some item. [WAITING FOR EXTERNAL RESULT: a completely different status text; interval=900s]"
+    assert gate._key(a) == gate._key(b) == "R90-777"
+    assert gate._key("no id here at all") != gate._key("no id here at all!")

@@ -47,7 +47,15 @@ MIN_INTERVAL_S = 300
 MAX_INTERVAL_S = 3600
 
 
+STABLE_ID = re.compile(r"\[(R90-\d{3})\]")
+
+
 def _key(text: str) -> str:
+    """Waiting-state key. A stable item ID ([R90-nnn]) keys the item, so editing its status text cannot reset its
+    recheck interval. Items without an ID fall back to a hash of the full text."""
+    m = STABLE_ID.search(text)
+    if m:
+        return m.group(1)
     import hashlib
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 

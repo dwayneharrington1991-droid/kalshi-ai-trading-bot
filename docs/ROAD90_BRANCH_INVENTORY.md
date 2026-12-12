@@ -114,3 +114,11 @@ evidence). That is R90-131F and stays open. No branch is integrated.
   test_signals_streaming, test_signals_scalp_paper: not fully run because collection of the group was interrupted by the import error.
   Status: NOT VERIFIED on Windows.
 - Verdict for this pass: NOT INTEGRATION-READY (portability defect; production-facing paths). Other candidates still unreviewed.
+
+### claude/final-candle-integration (reviewed 2026-12-12, isolated detached worktree, no merge)
+- Changes: 84 files, +15655/-521. Includes src/signals_display/runtime.py with the same unconditional POSIX-only `resource` import as above.
+- FINDING (defect): tests/test_signals_ensemble.py fails collection on Windows with ModuleNotFoundError 'fcntl' (POSIX-only);
+  4 collection errors interrupted the test run. Not fixed here (branch not merged).
+- Claims: docs/SIGNALS_DISPLAY.md says "edge unverified" and "no present claim of 90% accuracy or profitable edge".
+  docs/OPERATION_KALSHI_BEAST_STATUS.md labels its "Selective 80% accuracy objective" IMPLEMENTED / UNVERIFIED (an objective, not a result).
+- Verdict for this pass: NOT INTEGRATION-READY on Windows (POSIX-only imports in production-facing code). Test results not established.

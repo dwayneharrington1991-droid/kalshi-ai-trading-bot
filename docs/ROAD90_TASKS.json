@@ -2097,12 +2097,12 @@
     },
     {
       "id": "R90-230",
-      "owner": "OWNER",
-      "status": "WAITING FOR OWNER",
+      "owner": "CLAUDE",
+      "status": "COMPLETED",
       "priority": 230,
       "depends_on": [],
-      "title": "Decide ledger schema: research_road90_ledger (cccfe8e: dict-free record_prediction/record_outcome with prediction ids) versus research_road90_before_after (84a6487: sha256 records, read(), verify()). 5 tests in tests/test_research_road90_before_after.py fail until one schema is chosen; no test weakened. [BLOCKED: owner decision on ledger schema required]",
-      "evidence": null
+      "title": "Ledger schema decision (90171): preserve cccfe8e API; versioned v2 layer for 84a6487 SHA-256 records (record_prediction/record_outcome dispatch on argument type; read(); verify()). Both formats validated.",
+      "evidence": "90171 decision by owner authorization; scripts/research_road90_ledger.py; tests/test_research_road90_ledger_versions.py (5 pass); tests/test_research_road90_before_after.py (5 previously failing tests pass unchanged); tests/test_research_road90_ledger.py and fee tests still pass. v1 records carry no hashes, so tamper detection applies to v2 only; documented in verify()."
     }
   ]
 }

@@ -30,6 +30,10 @@ def run(seconds: float, log: Path, worker: LL.Worker, poll_s: float = 0.25) -> d
     deadline = time.monotonic() + seconds
     current, tail, books = None, None, {}
     ticks, rotations = 0, 0
+    # Build the books from the previous complete file (snapshots live there), emitting nothing (backlog only).
+    files = sorted(RECORD_DIR.glob("ws_*.jsonl.gz"), key=lambda p: p.stat().st_mtime)
+    if files:
+        FD.drive_records(BK.iter_records(files[-1]), worker, books, emit_from=float("inf"))
     while time.monotonic() < deadline:
         rec_path = newest_recording()
         if rec_path is not None and rec_path != current:

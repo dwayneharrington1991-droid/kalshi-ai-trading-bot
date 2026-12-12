@@ -102,3 +102,16 @@ def test_flip_candidates_are_recorded_during_live_ticks(tmp_path):
     assert w.counts["flip:candidate_recorded"] == 1
     import research_road90_ledger as LG
     assert len([r for r in LG.read(ledger) if r.get("kind") == "prediction"]) == 3
+
+
+def test_flip_duplicates_within_cooldown_are_suppressed(tmp_path):
+    import research_road90_flip_research as FR
+    base = time.time()
+    w = LL.Worker({}, flip_ledger=tmp_path / "f.jsonl")
+    w.on_tick("KX-10", base - 5.0, 0.29, 0.30)
+    w.on_tick("KX-10", base, 0.32, 0.33)                     # candidate, recorded
+    w.on_tick("KX-10", base + 0.5, 0.33, 0.34)               # same episode: suppressed
+    w.close()
+    assert w.counts["flip:candidate_recorded"] == 1
+    assert w.counts["flip:duplicate_suppressed"] >= 1
+    assert FR.COOLDOWN_S == 10.0

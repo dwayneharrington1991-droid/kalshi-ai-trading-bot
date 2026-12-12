@@ -159,6 +159,7 @@ class Worker:
             import research_road90_flip_research as FR
             self.flip = FR.FlipRule()
             self._FR = FR
+            self._flip_last: dict = {}
         self.slow = slow if slow is not None else {n: SlowWorker(n, f) for n, f in forecasters.items()}
         self.log_path = log_path
         self.records = collections.deque(maxlen=RECORD_CAP)
@@ -188,7 +189,11 @@ class Worker:
         self._emit({"kind": "fast", "ticker": ticker, **feats})
         if self.flip is not None:
             cand = self.flip.update(ticker, t, yes_ask, round(1.0 - yes_bid, 4))
-            if cand is not None and not cand.get("abstain"):
+            key = (ticker, cand.get("away_from")) if cand is not None and not cand.get("abstain") else None
+            if key is not None and t - self._flip_last.get(key, -1e18) < self._FR.COOLDOWN_S:
+                self._emit({"kind": "flip", "status": "duplicate_suppressed", "ticker": ticker, "t": t})
+            elif key is not None:
+                self._flip_last[key] = t
                 try:
                     self._FR.record_candidate(self.flip_ledger, ticker, t, cand)
                     self._emit({"kind": "flip", "status": "candidate_recorded", "ticker": ticker, "t": t,

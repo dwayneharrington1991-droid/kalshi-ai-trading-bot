@@ -23,7 +23,10 @@ MODEL_ID = "flip_rule_v0"
 HORIZONS = (10, 15, 20)
 RISE_C = 1.0          # cents
 OPP_MAX_C = 0.5       # cents
-MAX_RECORD_LAG_S = 2.0
+# Processing-time guard against batch backfill. It is NOT a feed-lag guard: the recorder runs seconds behind live, so a
+# 2 s bound refused most valid candidates (90201). Anything recorded later than this is treated as retrospective.
+MAX_RECORD_LAG_S = 30.0
+COOLDOWN_S = 10.0      # one prospective candidate per market and side per episode (duplicate suppression)
 # Executable-price bands in cents (requested): 0.1-0.5, 0.5-1, 1-3, 3-5, 5-10, 10+.
 BANDS = ((0.1, 0.5, "0.1-0.5c"), (0.5, 1.0, "0.5-1c"), (1.0, 3.0, "1-3c"),
          (3.0, 5.0, "3-5c"), (5.0, 10.0, "5-10c"), (10.0, 100.0, "10c+"))

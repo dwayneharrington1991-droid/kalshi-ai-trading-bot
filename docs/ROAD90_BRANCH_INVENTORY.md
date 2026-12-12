@@ -131,3 +131,12 @@ evidence). That is R90-131F and stays open. No branch is integrated.
 - Claims: docs/SIGNALS_DISPLAY.md says "edge unverified" and "no present claim of 90% accuracy or profitable edge";
   docs/OPERATION_KALSHI_BEAST_STATUS.md labels a "Selective 80% accuracy objective" IMPLEMENTED / UNVERIFIED (an objective, not a result).
 - Verdict: NOT INTEGRATION-READY on Windows (POSIX-only imports in production-facing code); test results not established.
+
+### codex/opening-gap-repair (reviewed 2026-12-12, isolated detached worktree, no merge)
+- Commit 7ba1763 "Correct historical trade candle recovery"; 64 files, +7880/-289.
+- FINDING (defect, Windows): the same POSIX-only imports as the branches above (src/signals_display/runtime.py,
+  model_registry.py, scripts/benchmark_signals.py, scripts/start_dashboard.py). Test collection on Windows: 1 skipped,
+  23 errors (test run not established). Not fixed here.
+- Claims: same docs as above; "edge unverified" / "no present claim of 90% accuracy or profitable edge";
+  "Selective 80% accuracy objective" is IMPLEMENTED / UNVERIFIED (an objective, not a result).
+- Verdict: NOT INTEGRATION-READY on Windows; test results not established.

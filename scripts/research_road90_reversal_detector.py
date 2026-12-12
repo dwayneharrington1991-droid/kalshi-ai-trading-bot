@@ -14,11 +14,13 @@ A LOW PRICE ALONE NEVER TRIGGERS: the rule is an absolute move and a depth floor
 from __future__ import annotations
 
 import bisect
+import math
 
 ALLOWED_WINDOWS = (120, 60)
 LOOKBACK_S = 15.0
 MOVE_MIN = 0.02
 MIN_DEPTH = 10.0
+MAX_AGE_S = 5.0
 
 
 def _at_or_before(times, values, t):
@@ -33,6 +35,12 @@ def detect(samples: dict, t: float, close_t: float, window_s: int, side: str) ->
         raise ValueError("side must be UP or DOWN")
     if window_s not in ALLOWED_WINDOWS:
         raise ValueError("window_s must be 120 or 60")
+    return developing(samples, t, close_t, window_s, side)
+
+
+def developing(samples: dict, t: float, close_t: float, window_s: int, side: str) -> dict:
+    if side not in ("UP", "DOWN") or not all(math.isfinite(x) for x in (t, close_t, window_s)) or window_s <= 0:
+        raise ValueError("invalid developing-reversal decision")
     reasons = []
     remaining = close_t - t
     if not (0.0 < remaining <= window_s):
@@ -42,6 +50,10 @@ def detect(samples: dict, t: float, close_t: float, window_s: int, side: str) ->
     depth = _at_or_before(samples["times"], samples["depth"], t)
     if now is None or then is None or depth is None:
         reasons.append("no decision-time history")
+    elif (t - now[0] > MAX_AGE_S or t - LOOKBACK_S - then[0] > MAX_AGE_S
+            or not all(math.isfinite(row[1]) for row in (now, then, depth))
+            or not (0 < now[1] < 1 and 0 < then[1] < 1)):
+        reasons.append("stale or invalid decision-time quote")
     else:
         move = now[1] - then[1]
         if move < MOVE_MIN:

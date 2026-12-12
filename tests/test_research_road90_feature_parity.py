@@ -36,3 +36,15 @@ def test_real_recording_replay_has_zero_mismatches():
     c = P.compare_recording(REC)
     assert c["events"] > 0 and c["compared"] > 0
     assert c["mismatch"] == 0 and c["one_none"] == 0, c["examples"]
+
+
+def test_global_reconnect_is_not_a_book_comparison(monkeypatch):
+    messages = [
+        {"type": "connected", "received_at": 0.},
+        {"type": "orderbook_snapshot", "received_at": 1.,
+         "msg": {"market_ticker": "T", "yes_dollars_fp": [[.60, 100.]], "no_dollars_fp": [[.39, 50.]]}},
+        {"type": "gap_invalidated", "received_at": 2.},
+    ]
+    monkeypatch.setattr(BK, "iter_records", lambda *args: iter(messages))
+    report = P.compare_recording(Path("unused"), max_events=3)
+    assert report["events"] == 3 and report["compared"] == 1 and report["both_none"] == 0

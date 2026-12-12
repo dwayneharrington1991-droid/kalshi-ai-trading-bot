@@ -22,6 +22,8 @@ def compare_recording(path: Path, max_events: int | None = None) -> dict:
     books: dict = {}
     counts = {"events": 0, "compared": 0, "both_none": 0, "one_none": 0, "mismatch": 0, "examples": []}
     for rec in BK.iter_records(path):
+        if max_events is not None and counts["events"] >= max_events:
+            break
         rtype = rec.get("type")
         received = float(rec.get("received_at", 0.0))
         if rtype in ("orderbook_snapshot", "orderbook_delta"):
@@ -36,11 +38,11 @@ def compare_recording(path: Path, max_events: int | None = None) -> dict:
         elif rtype in ("gap_invalidated", "connected"):
             for b in books.values():
                 b.invalidate()
+            counts["events"] += 1
+            continue
         else:
             continue
         counts["events"] += 1
-        if max_events is not None and counts["events"] > max_events:
-            break
         top = book.top()
         lv = TN.levels_if_valid(book)
         eng = None if lv is None else {"bid": float(lv[0, 0]), "bid_size": float(lv[0, 1]),

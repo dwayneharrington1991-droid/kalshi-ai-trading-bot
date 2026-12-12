@@ -214,7 +214,7 @@ Stable IDs [R90-nnn] key the stop gate's waiting state, so editing status text d
 - [x] [R90-109] Remaining forecasting adapters: the seven architectures (causal_attn, causal_tcn, deeplob_lite, gated_gru, lit_lite, lobert_lite, tlob_lite) are wired through the engine-C adapter and the inference runner. Evidence: tests/test_research_road90_engine_c_adapter.py and tests/test_research_road90_inference.py, 25 pass locally: every architecture loads and returns a probability; no lookahead; stale input abstains with a reason; tampered checkpoint digest refused. Training is separate (R90-119).
 
 ### 19c. Experiment wrappers and registry
-- [ ] [R90-110] Recording-path experiment wrappers: one callable per registered experiment that takes a recording path and returns a dict (status, records, result or abstention reason). Tested on synthetic recordings.
+- [x] [R90-110] Recording-path experiment wrappers: `scripts/research_road90_recording_wrappers.py` with REGISTRY of three callables (integrity, book_top_series, reversal_baseline_120). Each takes a recording path and returns {experiment, status ok|insufficient|abstain|error, records, result, reason}. Sample rule: fewer than 100 decisions reports insufficient with no rate. Tests: 8 pass on synthetic gzip recordings, including a truncated copy and a check that the source is unchanged. Not yet run on the real recordings; that is a separate read-only step.
 - [ ] [R90-111] Executable experiment registry: populate APPROVED_EVALUATIONS from the wrappers whose implementations are ready (see docs/ROAD90_EXPERIMENT_REGISTER.md); tests that the registry matches the register.
 
 ### 19d. Recorder and data

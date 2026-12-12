@@ -5,7 +5,7 @@ Field names are the ones observed in captured trade-channel messages (7,528 capt
   taker_outcome_side, taker_book_side, is_block_trade (bool), ts (int seconds), ts_ms (int).
 
 UNVERIFIED (owner item 90149, not yet checked against official docs): which of taker_side / taker_outcome_side /
-taker_book_side means the aggressive BUYER. CVD therefore uses the mapping TAKER_BUY_SIDE, labelled UNVERIFIED.
+taker_book_side means the aggressive BUYER. CVD uses the mapping TAKER_BUY_SIDE (book-aligned evidence, R90-202; not in official docs).
 Every record keeps all raw taker fields, so the mapping can be changed later without re-recording.
 """
 from __future__ import annotations
@@ -71,3 +71,21 @@ def cvd_series(trades: list) -> list:
         running += sign * t["count"]
         out.append({"received_at": t["received_at"], "cvd": running, "mapping": "UNVERIFIED"})
     return out
+
+
+def cvd_window(trades: list, t: float, window_s: float, coverage_start: float):
+    """Causal signed volume over (t - window_s, t]; uses only trades received at or before t.
+
+    Returns None (MISSING, never zero) when trade coverage does not reach back to t - window_s, so a feature
+    built from a partial trade history cannot masquerade as a genuine zero. ``coverage_start`` is the earliest
+    receipt time at which the trade channel was verified live.
+    """
+    if t - window_s < coverage_start:
+        return None
+    total = 0.0
+    for tr in trades:
+        ts = tr["received_at"]
+        if t - window_s < ts <= t:
+            sign = 1.0 if tr["taker_side"] == TAKER_BUY_SIDE else -1.0
+            total += sign * tr["count"]
+    return total

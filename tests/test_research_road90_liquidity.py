@@ -76,3 +76,10 @@ def test_missed_fill_has_no_slippage_value():
     from research_road90_liquidity import slippage
     b = _book([[0.60, 10.0]], [[0.39, 5.0]])
     assert slippage(b, 1, "buy", limit=0.60)["slippage_c"] is None
+
+
+def test_fractional_depth_remains_exact_across_levels():
+    b = _book([["0.60", "1.00"]], [["0.39", "0.10"], ["0.38", "0.20"], ["0.37", "1.00"]])
+    f = LQ.buy_yes(b, .30, limit=.70)
+    assert f.status == "FULL" and f.filled == .30 and f.cost == .185
+    assert f.levels == [(.61, .10), (.62, .20)]

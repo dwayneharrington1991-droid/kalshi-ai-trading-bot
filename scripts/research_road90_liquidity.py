@@ -9,6 +9,7 @@ Outcome: filled quantity, average price, PARTIAL (0 < filled < qty) or MISSED (f
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from decimal import Decimal
 
 
 @dataclass
@@ -32,17 +33,22 @@ class Fill:
 
 
 def _walk(levels: list, qty: float) -> Fill:
-    f = Fill(qty=qty)
+    requested = Decimal(str(qty))
+    total_filled = Decimal(0)
+    total_cost = Decimal(0)
+    fills = []
     for px, size in levels:
-        if f.filled >= qty - 1e-12:
+        remaining = requested - total_filled
+        if remaining <= 0:
             break
-        take = min(size, qty - f.filled)
+        take = min(Decimal(str(size)), remaining)
         if take <= 0:
             continue
-        f.filled += take
-        f.cost += take * px
-        f.levels.append((px, take))
-    return f
+        total_filled += take
+        total_cost += take * Decimal(str(px))
+        fills.append((px, float(take)))
+    # Preserve the existing report interface while keeping book walking exact.
+    return Fill(qty=qty, filled=float(total_filled), cost=float(total_cost), levels=fills)
 
 
 def buy_yes(book, qty: float, limit: float) -> Fill:

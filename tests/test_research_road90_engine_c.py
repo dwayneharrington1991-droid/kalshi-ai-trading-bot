@@ -84,3 +84,32 @@ def test_compare_purges_entire_boundary_market_and_reports_matched_price_bands(m
         band = result["horizons"][horizon]["30-35"]
         assert band["eligible_paired_rows"] == 2
         assert band["metrics"]["quote_logistic"]["rows"] == band["metrics"]["gated_gru"]["rows"]
+
+
+def test_engine_c_gross_targets_share_the_existing_competing_exit_labels(monkeypatch):
+    sample = {"ask": .40, "side": "UP", "opened": 900, "decision": 90, "ticker": "A",
+              "features": {"spread": .03}}
+    monkeypatch.setattr(engine, "opportunities", lambda m, d: iter([(sample, [], [], 1., None)]))
+    monkeypatch.setattr(engine, "asof_quote", lambda *args: None)
+    monkeypatch.setattr(engine, "tensor_at", lambda *args, W: np.ones((W, 10, 5), np.float32))
+    calls = []
+
+    def executable(*args):
+        calls.append(args[4])
+        return {"gross_hit_20c": 1, "gross_hit_30c": 0}, "observed", 900, {}
+
+    monkeypatch.setattr(engine, "label_paths", executable)
+    tasks = ((180, 20), (180, 30), (180, 40), (300, 30))
+    generated = engine.build_examples([{}], (), 5, 30, tasks)
+    assert calls == [180, 300]
+    np.testing.assert_allclose(generated.labels, [[1, 0, np.nan, 0]], equal_nan=True)
+
+
+def test_cpu_encoder_handles_one_supported_large_movement_task():
+    pytest.importorskip("torch")
+    data = miniature(range(0, 5400, 900), "fit")
+    evaluation = miniature(range(7200, 9900, 900), "assessment")
+    data.labels = data.labels[:, :1]
+    center, scale = engine.moments(data.tensors)
+    p, _ = engine.cpu_train("gated_gru", data, evaluation, center, scale, 1)
+    assert p.shape == (len(evaluation.labels), 1)

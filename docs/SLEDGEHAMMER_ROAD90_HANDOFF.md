@@ -124,3 +124,36 @@ SLEDGEHAMMER_OFFBOX_WORKER=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTHONPATH
 Omit `--delay` to run all four reaction delays, or repeat it to select a subset. Add `--fit-engines`, `--fit-engines-sha256`, `--calibration-engines` and `--calibration-engines-sha256` together when the registry pins the engine producer versions. For Engine C, run the earlier off-box command with `road90_engine_c.objective="large_targets"`. It trains the same existing encoder in one batched pass for all supported target/horizon combinations. Each task has its own mask and output head; tasks without enough known positive and negative fit data are listed as withheld. It compares with quote HGB and logistic on the exact same labels and rows.
 
 [Separate collection proposal](../research_artifacts/cohorts/road90-breakthrough-20270105-proposal.json) lists distinct UTC windows after the registered December studies. Claude must confirm availability of the private collectors and snapshot export, the final producer identities, any newer overlapping private reservations, and a frozen prospective scorer. It is a collection proposal only. No collection or schedule was started from this Cloud environment, and the two new CLIs have no prospective data read path.
+
+## Executable sell timing, causal setups and model parity
+
+The predictive exit benchmark is `scripts/research_road90_executable_sell.py`. Its name is distinct from Claude's existing exploratory sell table and it leaves that file intact. It uses matched entries at 35–45¢, absolute sell targets at 65/70/75¢, and all five 180–300 s horizons. At 30-second checks beginning one minute after decision, the Ridge and histogram-boosting challengers estimate continuation net minus a manual-reaction sale at the check. Fit uses observed paired labels on older markets; assessment predictions never see either sale outcome. A missing bid after a qualifying trigger stays unresolved. An evidence gap before a stop/target keeps that path unverified. Fixed-time, target/stop and deterministic deterioration controls use the same entry, reaction, size and fee rules. The research reports observed paired effects and conservative net bounds, lost winners and large losses avoided. One-contract top-of-book fill mechanics do not establish multi-contract, partial fill, order queue, or account execution performance.
+
+Register the separate `road90_sell_timing_sha256` using `research_road90_executable_sell.protocol_sha256()` on the reviewed branch, with new phase manifests and the normal study protection inventory. This command uses the existing acknowledged off-box worker check:
+
+```bash
+SLEDGEHAMMER_OFFBOX_WORKER=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+  PYTHONPATH="$PWD:$PWD/scripts" python scripts/research_road90_executable_sell.py \
+  --registry "$REGISTRY" --registry-sha256 "$REGISTRY_SHA" \
+  --fit "$FIT_BUNDLE" --fit-sha256 "$FIT_MANIFEST_SHA" \
+  --calibration "$ASSESSMENT_BUNDLE" --calibration-sha256 "$ASSESSMENT_MANIFEST_SHA"
+```
+
+Offsets 0/5/10/15/20/25 s model six possible phases of a 30-second sampling loop. The audit keeps actual receipts at their original timestamps and compares observed entries and horizon bids against the dense tape at 3/5/10/15 s reaction delays. A 30-second alert loop can consume a fresh executable feed; a 30-second quote archive by itself cannot establish a five-second executable arrival window or provide subsecond order-book features.
+
+For setup-conditioned models use the existing breakthrough command with this branch's new protocol digest. Separate features cover 15/30/60/120/180 s of strictly predecision data. The detector requires fresh contiguous observations and never pads a missing window. It tests quote sweep/reclaim, failed breakouts, support/resistance rejection, breakout depth pressure, momentum exhaustion, compression/expansion, and same-level displayed size decline. Complementary quote gaps require synchronized observations. Receipt-proven two-venue executed pressure can add flow divergence and lead proxies. These indicators neither assert verified Kalshi wall executions nor treat a spot proxy as official BRTI. The case/control diagnostic pairs detectable setups against absent setups in the same entry price, time, spread, depth and prior range strata, across distinct markets. It reports unknown outcomes separately. Treat these pair summaries as descriptive.
+
+Engine C keeps its seven existing encoders and standard setup, with a vectorized masked loss and optional `road90_engine_c.variants` values `standard`, `robust_norm`, or `rare_hit_weighted`. The robust variant uses fit-only median/IQR and bounded normalization. The rare-hit variant uses a capped positive-class weight and an analytic logit correction, which does not replace test calibration. Run one variant or model subset at a time on a constrained worker. MASTER now reports a forward-only variant that retains improving, nonredundant market-level residual sources, and a separate spread-regime interaction when both groups have adequate fit coverage. Compare them with the existing stack on identical assessment rows.
+
+For final-model shadow parity use:
+
+```bash
+PYTHONPATH="$PWD:$PWD/scripts" python scripts/research_road90_shadow_parity.py \
+  --registry "$REGISTRY" --registry-sha256 "$REGISTRY_SHA" \
+  --shadow "$SHADOW_PACKET" --shadow-sha256 "$SHADOW_SHA" \
+  --replay "$INDEPENDENT_REPLAY" --replay-sha256 "$REPLAY_SHA"
+```
+
+The registry's `road90_shadow_parity` declares `model_sha256`, `feature_protocol_sha256`, `feature_names`, `decision_offsets` (such as 90 and 450), and `delay`. Packets have schema `road90-shadow-parity.v1`, the registry SHA, phase `calibration`, and source `shadow` or `replay`. Rows hold `ticker,open,decision,horizon,side,target,published,latest_feature_receipt,quote_receipt,bid,ask,bid_size,ask_size,features,target_probability,expected_net,delay,model_sha256,feature_protocol_sha256`. Epoch fields are UTC seconds. Reconstruct the replay independently from the trusted receipts. The audit catches duplicate identities, stale or future inputs, late publication, feature/output mismatches, and wrong model versions. It checks packet parity. It does not establish live service delivery, authenticity of exported inputs, strategy skill, or fill execution.
+
+Treat the earlier January proposal as pinned to PR #25. Use a new version and digests for the changes on this branch, without replacing any prior study file or opening protected data.

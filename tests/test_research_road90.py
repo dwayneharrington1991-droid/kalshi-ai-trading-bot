@@ -261,3 +261,10 @@ def test_named_paths_keep_exact_decision_ask_and_apply_market_grid_correction():
     grid = study.target_economics(rows, dict.fromkeys(range(8), 40), fixed_grid=True)
     assert grid["30-35"]["net_market_sign_test"]["planned_cells"] == 800
     assert grid["30-35"]["net_market_sign_test"]["adjusted_p"] == 1.
+
+
+def test_diverse_master_keeps_quote_drops_redundant_and_weak_oof_arms():
+    y = np.asarray([.05, .15, .25, .35, .45, .55])
+    error = np.asarray([.02, -.02, .01, -.01, .03, -.03])
+    predictors = np.column_stack((y + .10, y + error, y + 2 * error, y + .30, y + error[::-1] ** 2))
+    assert set(study.diverse_engines(predictors, y, list("ABCDEF"), False)) == {0, 1, 4}

@@ -115,3 +115,26 @@ def test_cpu_encoder_handles_one_supported_large_movement_task():
     center, scale = engine.moments(data.tensors)
     p, _ = engine.cpu_train("gated_gru", data, evaluation, center, scale, 1)
     assert p.shape == (len(evaluation.labels), 1)
+
+
+def test_vectorized_masked_loss_matches_each_task_and_excludes_unknown_gradient():
+    torch = pytest.importorskip("torch")
+    p = torch.tensor([[.45, .2], [0., 1.]], requires_grad=True)
+    y = torch.tensor([[1., float("nan")], [0., 1.]])
+    count = torch.tensor([2., 1.])
+    masked = engine.masked_objective(p, y, count, None)
+    expected = (torch.nn.functional.binary_cross_entropy_with_logits(p[:, 0], y[:, 0])
+                + torch.nn.functional.binary_cross_entropy_with_logits(p[1:, 1], y[1:, 1]))
+    assert torch.allclose(masked, expected)
+    masked.backward()
+    assert p.grad[0, 1] == 0
+
+
+@pytest.mark.parametrize("variant", ("robust_norm", "rare_hit_weighted"))
+def test_existing_engine_c_robust_and_weighted_ablations_are_finite(variant):
+    pytest.importorskip("torch")
+    data = miniature(range(0, 9000, 900), "fit")
+    assess = miniature(range(9900, 14400, 900), "assessment")
+    center, scale = engine.robust_moments(data.tensors) if variant == "robust_norm" else engine.moments(data.tensors)
+    probability, _ = engine.cpu_train("gated_gru", data, assess, center, scale, 1, variant=variant)
+    assert probability.shape == assess.labels.shape and np.isfinite(probability).all()

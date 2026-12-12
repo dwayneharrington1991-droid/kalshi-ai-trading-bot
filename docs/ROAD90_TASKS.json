@@ -1810,11 +1810,12 @@
     {
       "id": "R90-202",
       "owner": "CLAUDE",
-      "status": "READY",
+      "status": "IN PROGRESS",
       "priority": 2,
       "depends_on": [],
       "title": "Verify live taker-side semantics; exclude unverified signed CVD from qualified forecasts",
-      "evidence": null
+      "evidence": null,
+      "progress_90166": "Taker-side test NOT valid yet. Trade-channel parsing is confirmed on live data (~77k trades in one partial, fields as documented). Book reconstruction from the recording is broken: 6 snapshots vs 905,732 deltas; 79,350 of 80,014 trades with a reconstructed book (99.2%) show a crossed book (YES bid + NO bid > 1). Official docs (docs.kalshi.com/websockets/public-trades) do not define taker_side unambiguously. Next: fix snapshot/delta consistency (per-market snapshot coverage, seq/sid handling), then re-run the cross-tab. Until then CVD must not influence qualified forecasts."
     },
     {
       "id": "R90-203",

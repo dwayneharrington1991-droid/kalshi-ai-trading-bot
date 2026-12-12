@@ -1,0 +1,111 @@
+"""Software-correctness tests for the eligibility check. Synthetic recordings in tmp dirs only."""
+import gzip
+import json
+
+import pytest
+import research_road90_eligibility as E
+
+
+def _write(path, rows, gz=False):
+    text = "".join(json.dumps(r) + "\n" for r in rows)
+    if gz:
+        with gzip.open(path, "wt", encoding="utf-8") as fh:
+            fh.write(text)
+    else:
+        path.write_text(text, encoding="utf-8")
+
+
+def _rows(times, clock=True):
+    out = []
+    for t in times:
+        msg = {"market_ticker": "K"} if not clock else {"market_ticker": "K", "clock": 1}
+        out.append({"received_at": t, "type": "orderbook_delta", "msg": msg})
+    return out
+
+
+def test_eligible_when_timing_present_no_gap_no_protected(tmp_path):
+    f = tmp_path / "ws_1.jsonl"
+    _write(f, _rows([100.0, 110.0, 120.0]))
+    r = E.check_file(f, protected=[(500.0, 600.0)])
+    assert r["eligible"] and r["venue_timing"] and r["max_gap_s"] == 10.0
+
+
+def test_gap_over_threshold_makes_ineligible(tmp_path):
+    f = tmp_path / "ws_2.jsonl.gz"
+    _write(f, _rows([100.0, 100.0 + E.MAX_GAP_S + 5]), gz=True)
+    r = E.check_file(f, protected=[])
+    assert not r["eligible"] and any("gap" in x for x in r["reasons"])
+
+
+def test_missing_venue_timing_makes_ineligible(tmp_path):
+    f = tmp_path / "ws_3.jsonl"
+    _write(f, _rows([100.0, 110.0], clock=False))
+    r = E.check_file(f, protected=[])
+    assert not r["eligible"] and "no venue timing" in r["reasons"]
+
+
+def test_protected_overlap_makes_ineligible(tmp_path):
+    f = tmp_path / "ws_4.jsonl"
+    _write(f, _rows([100.0, 200.0]))
+    r = E.check_file(f, protected=[(150.0, 160.0)])
+    assert not r["eligible"] and r["protected_overlaps"] == [[150.0, 160.0]]
+
+
+def test_absent_protected_file_fails_closed(tmp_path):
+    rec = tmp_path / "rec"
+    rec.mkdir()
+    _write(rec / "ws_5.jsonl", _rows([100.0, 110.0]))
+    res = E.run(recordings=rec, state_path=tmp_path / "s.json", protected_path=tmp_path / "missing.json")
+    assert res["protected_file_present"] is False
+    assert all(not r["eligible"] for r in res["results"])
+
+
+def test_check_only_does_not_mark_files_seen(tmp_path):
+    rec = tmp_path / "rec"
+    rec.mkdir()
+    _write(rec / "ws_6.jsonl", _rows([100.0, 110.0]))
+    prot = tmp_path / "p.json"
+    prot.write_text("[]", encoding="utf-8")
+    st = tmp_path / "s.json"
+    E.run(recordings=rec, state_path=st, protected_path=prot, run_evaluations=False)
+    assert not st.exists()
+
+
+def test_production_registry_is_empty_so_nothing_runs(tmp_path):
+    rec = tmp_path / "rec"
+    rec.mkdir()
+    _write(rec / "ws_7.jsonl", _rows([100.0, 110.0]))
+    prot = tmp_path / "p.json"
+    prot.write_text("[]", encoding="utf-8")
+    res = E.run(recordings=rec, state_path=tmp_path / "s.json", protected_path=prot, run_evaluations=True)
+    assert res["approved_evaluations_registered"] == [] and res["evaluations_run"] == []
+
+
+def test_registered_evaluation_runs_only_on_eligible(tmp_path, monkeypatch):
+    rec = tmp_path / "rec"
+    rec.mkdir()
+    _write(rec / "ws_ok.jsonl", _rows([100.0, 110.0]))
+    _write(rec / "ws_gap.jsonl", _rows([100.0, 1000.0]))
+    prot = tmp_path / "p.json"
+    prot.write_text("[]", encoding="utf-8")
+    monkeypatch.setitem(E.APPROVED_EVALUATIONS, "probe", lambda p: {"seen": p.name})
+    res = E.run(recordings=rec, state_path=tmp_path / "s.json", protected_path=prot, run_evaluations=True)
+    assert [e["file"] for e in res["evaluations_run"]] == ["ws_ok.jsonl"]
+
+
+def test_emergency_stop_reads_nothing(tmp_path, monkeypatch):
+    stop = tmp_path / "ROAD90_STOP"
+    stop.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(E, "EMERGENCY_STOP", stop)
+    with pytest.raises(E.Stopped, match="emergency"):
+        E.run(recordings=tmp_path, state_path=tmp_path / "s.json", protected_path=tmp_path / "p.json")
+
+
+def test_single_instance_lock(tmp_path):
+    lock = tmp_path / "x.lock"
+    fd = E.acquire_lock(lock)
+    with pytest.raises(E.Stopped, match="another instance"):
+        E.acquire_lock(lock)
+    E.release_lock(fd, lock)
+    fd2 = E.acquire_lock(lock)
+    E.release_lock(fd2, lock)

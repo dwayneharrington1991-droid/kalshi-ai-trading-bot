@@ -122,7 +122,9 @@ Labels on assignment headers are informational only. Previous completion notes a
 - [x] Record any inaccessible workspace with the exact missing file names. `docs/ROAD90_WORKSPACE_ACCESS.md`: all 7 git worktrees exist and are readable; none inaccessible. Every file named in the queue exists, except one wrong path: `scripts/logistic_target_hit.json` is actually at `research_artifacts/scalp2/logistic_target_hit.json`. Files without a directory exist under `scripts/`.
 
 ## 14. Persistent eligibility process
-- [ ] Script that checks for new recorded data meeting a registered eligibility rule (venue timing present, no gaps over threshold, not overlapping protected windows) and runs approved evaluations.
+- [x] Script that checks for new recorded data meeting a registered eligibility rule (venue timing present, no gaps over threshold, not overlapping protected windows) and runs approved evaluations. `scripts/research_road90_eligibility.py` + `tests/test_research_road90_eligibility.py` (10 pass). Rule: venue `clock`/`ts` present; max gap ≤ 60 s; no protected-window overlap; a missing protected-windows file fails closed. Single-instance exclusive lock file; emergency stop `.claude/ROAD90_STOP` exits before reading data. Evaluations run only if registered in code; the production registry is EMPTY. Check-only run on the 12 real recordings: 0 eligible (protected-windows file absent). No state file written.
+- [ ] Protected-windows file: [AWAITING DATA: the owner's list of protected study windows as epoch-second [start, end] pairs, saved to ~/.kalshi-research/protected_windows.json]. Until it exists, no recording is eligible.
+- [ ] Approved evaluations: [AWAITING DATA: owner approval of which evaluations may run on eligible new recordings; none are registered]. Register them in APPROVED_EVALUATIONS only after approval.
 - [ ] Authorized desktop supervision of that script, with the same single-instance and emergency-stop controls.
 
 ## 15. Verification and CI

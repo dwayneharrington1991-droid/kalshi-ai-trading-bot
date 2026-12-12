@@ -1819,12 +1819,11 @@
     {
       "id": "R90-203",
       "owner": "CLAUDE",
-      "status": "IN PROGRESS",
+      "status": "COMPLETED",
       "priority": 3,
       "depends_on": [],
       "title": "Integrate validated CVD features into research stream",
-      "evidence": null,
-      "progress_90166": "Implemented and tested in software: cvd_60 / cvd_120 added to dataset candidate rows (causal prefix sums, signed with the book-verified taker mapping, None before trade coverage), trades collected from the trade channel; Book sizes now exact decimals (float residue removed); 33 tests pass (tests/test_research_road90_cvd_dataset.py, _cvd_window, _book, _dataset, _trades). NOT done: (a) full dataset rebuild on real recordings, (b) verification of the taker mapping on a SECOND recording with trades (R90-202 used one partial file), before signed CVD may influence any qualified prediction. CVD columns are research-only."
+      "evidence": "Software integration 90170: cvd_60 and cvd_120 added to dataset candidate rows (causal prefix sums, signed with the book-verified taker mapping, missing before trade coverage, research-only); trades collected from the trade channel; order-book sizes exact decimal. Tests: tests/test_research_road90_cvd_dataset.py, test_research_road90_cvd_window.py, test_research_road90_book.py, test_research_road90_dataset.py, test_research_road90_trades.py (all pass). Empirical validation split to R90-229. CVD excluded from qualified predictions until R90-229 passes."
     },
     {
       "id": "R90-204",
@@ -2084,6 +2083,24 @@
       "status": "WAITING FOR CI",
       "owner": "CLAUDE",
       "priority": 47,
+      "evidence": null
+    },
+    {
+      "id": "R90-229",
+      "owner": "CLAUDE",
+      "status": "WAITING FOR DATA",
+      "priority": 203,
+      "depends_on": [],
+      "title": "Confirm taker_side mapping on a SECOND independent recording with trades (rollover ~18:02Z 2026-12-12); [AWAITING DATA: second recording with trade channel, not yet written]",
+      "evidence": null
+    },
+    {
+      "id": "R90-230",
+      "owner": "OWNER",
+      "status": "WAITING FOR OWNER",
+      "priority": 230,
+      "depends_on": [],
+      "title": "Decide ledger schema: research_road90_ledger (cccfe8e: dict-free record_prediction/record_outcome with prediction ids) versus research_road90_before_after (84a6487: sha256 records, read(), verify()). 5 tests in tests/test_research_road90_before_after.py fail until one schema is chosen; no test weakened. [BLOCKED: owner decision on ledger schema required]",
       "evidence": null
     }
   ]

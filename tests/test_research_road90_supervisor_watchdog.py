@@ -42,6 +42,7 @@ def _load(tmp_path, monkeypatch, stub_source):
     monkeypatch.setattr(sup, "POLL_SECONDS", 0.2)
     monkeypatch.setattr(sup, "BASE_DELAY_SECONDS", 0.1)
     monkeypatch.setattr(sup, "FAST_FAIL_SECONDS", 0)
+    monkeypatch.setattr(sup, "STOP_GRACE_SECONDS", 2)
     # Healthy stub needs the heartbeat path as argv; silent stub ignores it.
     monkeypatch.setattr(sup.subprocess, "Popen", _popen_with_hb(sup.subprocess.Popen, state / "recorder_heartbeat.json"))
     return sup, state
@@ -109,4 +110,28 @@ def test_stop_file_ends_a_healthy_running_recorder(tmp_path, monkeypatch):
     elapsed = time.time() - t0
     log = sup.LOG.read_text(encoding="utf-8")
     assert elapsed < 20, f"supervisor did not return promptly ({elapsed:.1f}s)\n{log}"
-    assert "stopping recorder" in log, log
+    assert "waiting for recorder to flush" in log, log
+    assert "recorder did not exit" in log, log  # healthy stub ignores the stop file, so the grace period ends in a kill
+
+
+GRACEFUL_STUB = (
+    "import json, time, pathlib, sys\n"
+    "hb = pathlib.Path(sys.argv[-1])\n"
+    "stop = hb.parent / 'STOP_RECORDER'\n"
+    "while not stop.exists():\n"
+    "    hb.write_text(json.dumps({'last_market_message': time.time()}))\n"
+    "    time.sleep(0.1)\n"
+    "time.sleep(1.0)  # simulated flush of buffered records before exit\n"
+    "(hb.parent / 'flushed.marker').write_text('ok')\n"
+)
+
+
+def test_stop_file_lets_recorder_flush_before_exit(tmp_path, monkeypatch):
+    sup, state = _load(tmp_path, monkeypatch, GRACEFUL_STUB)
+    monkeypatch.setattr(sup, "STOP_GRACE_SECONDS", 15)
+    _stop_after(sup, 2)
+    sup._run()
+    log = sup.LOG.read_text(encoding="utf-8")
+    assert (state / "flushed.marker").exists(), "recorder was killed before its final flush"
+    assert "waiting for recorder to flush" in log, log
+    assert "killing" not in log, log

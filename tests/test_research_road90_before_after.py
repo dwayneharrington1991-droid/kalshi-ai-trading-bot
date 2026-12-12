@@ -1,22 +1,31 @@
 """Software-correctness tests for the before-and-after generator. Synthetic fixtures only; no market data."""
 import ast
+import hashlib
 import json
 from pathlib import Path
 
 import pytest
 import research_road90_before_after as BA
-import research_road90_ledger as L
 
 SRC = Path(BA.__file__).read_text(encoding="utf-8")
 
 
-def _pred(path, model, t, side="yes", target=0.65):
-    return L.record_prediction(path, dict(market="M1", side=side, decision_t=t, horizon_s=180, entry_ask=0.40,
-                                          target=target, model_id=model, probability=0.5))
+def _append(path, record):
+    digest = hashlib.sha256(json.dumps(record, sort_keys=True).encode("utf-8")).hexdigest()
+    record = {**record, "sha256": digest}
+    with path.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(record, sort_keys=True) + "\n")
+    return record
 
 
-def _out(path, rec, status):
-    return L.record_outcome(path, rec["sha256"], {"status": status, "observed_through": rec["decision_t"] + 200})
+def _pred(path, model, t, side="yes", target=0.65, entry_ask=0.40, probability=0.5):
+    return _append(path, dict(kind="prediction", market="M1", side=side, decision_t=t, horizon_s=180,
+                             entry_ask=entry_ask, target=target, model_id=model, probability=probability))
+
+
+def _out(path, rec, status, seconds=200):
+    return _append(path, dict(kind="outcome", prediction_sha256=rec["sha256"], status=status,
+                              observed_through=rec["decision_t"] + seconds))
 
 
 def test_generator_imports_only_ledger_and_stdlib():
@@ -82,3 +91,27 @@ def test_baseline_definition_validation(tmp_path):
 def test_empty_ledger_reports_zero_not_error(tmp_path):
     res = BA.build(tmp_path / "missing.jsonl", [dict(name="x", before_model_id="a", after_model_id="b")])
     assert res["predictions"] == 0 and res["rows"][0]["verdict"] == "INSUFFICIENT"
+
+
+def test_distinct_executable_entry_prices_cannot_pair(tmp_path):
+    path = tmp_path / "legacy.jsonl"
+    _pred(path, "before", 100.)
+    _pred(path, "after", 100., entry_ask=.41)
+    row = BA.build(path, [dict(name="x", before_model_id="before", after_model_id="after")])["rows"][0]
+    assert row["pairs"] == row["before_n"] == row["after_n"] == 0
+
+
+def test_ambiguous_same_model_opportunity_is_rejected(tmp_path):
+    path = tmp_path / "legacy.jsonl"
+    _pred(path, "before", 100.)
+    _pred(path, "before", 100., probability=.6)
+    _pred(path, "after", 100.)
+    with pytest.raises(ValueError, match="ambiguous"):
+        BA.build(path, [dict(name="x", before_model_id="before", after_model_id="after")])
+
+
+def test_digest_alone_does_not_validate_a_premature_outcome(tmp_path):
+    path = tmp_path / "legacy.jsonl"
+    _out(path, _pred(path, "before", 100.), "hit", seconds=179)
+    with pytest.raises(ValueError, match="horizon"):
+        BA.build(path, [])

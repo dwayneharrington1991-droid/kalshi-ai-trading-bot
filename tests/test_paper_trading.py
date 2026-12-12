@@ -142,6 +142,28 @@ def test_ledger_is_append_only_and_summary_counts(tmp_path):
     assert s["closed"] == 1 and s["wins"] == 1 and s["fills"] == 1 and s["fill_rate"] == 1.0 and s["mode"] == "PAPER"
 
 
+def test_paper_ledger_waits_for_a_short_lock(tmp_path):
+    import sqlite3
+    import threading
+
+    path = tmp_path / "locked.db"
+    ledger = Ledger(path)
+    blocker = sqlite3.connect(path, timeout=1, check_same_thread=False)
+    blocker.execute("BEGIN EXCLUSIVE")
+
+    def release():
+        import time
+        time.sleep(0.2)
+        blocker.commit()
+        blocker.close()
+
+    thread = threading.Thread(target=release)
+    thread.start()
+    ledger.add(1.0, "LOCK_TEST", ticker="T", cash=20.0)
+    thread.join()
+    assert ledger.events()[-1][1] == "LOCK_TEST"
+
+
 def test_no_order_code_or_live_imports_in_the_paper_package():
     for path in (ROOT / "src" / "paper_trading").glob("*.py"):
         text = path.read_text()

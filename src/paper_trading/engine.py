@@ -99,7 +99,10 @@ class Ledger:
     """Append-only event log (UPDATE/DELETE refused by triggers)."""
 
     def __init__(self, path):
-        self.db = sqlite3.connect(path)
+        self.db = sqlite3.connect(path, timeout=30)
+        self.db.execute("PRAGMA busy_timeout=30000")
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.execute("PRAGMA synchronous=NORMAL")
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS paper_events(id INTEGER PRIMARY KEY, ts REAL, kind TEXT, ticker TEXT, side TEXT,
               qty REAL, price REAL, fee REAL, cash REAL, detail TEXT);
@@ -110,9 +113,23 @@ class Ledger:
         """)
 
     def add(self, ts, kind, ticker=None, side=None, qty=None, price=None, fee_=None, cash=None, **detail):
-        self.db.execute("INSERT INTO paper_events(ts,kind,ticker,side,qty,price,fee,cash,detail) VALUES(?,?,?,?,?,?,?,?,?)",
-                        (ts, kind, ticker, side, qty, price, fee_, cash, json.dumps(detail, default=str)))
-        self.db.commit()
+        deadline = time.monotonic() + 30
+        while True:
+            try:
+                self.db.execute(
+                    "INSERT INTO paper_events(ts,kind,ticker,side,qty,price,fee,cash,detail) "
+                    "VALUES(?,?,?,?,?,?,?,?,?)",
+                    (ts, kind, ticker, side, qty, price, fee_, cash, json.dumps(detail, default=str)),
+                )
+                self.db.commit()
+                return
+            except sqlite3.OperationalError as exc:
+                if "locked" not in str(exc).lower() and "busy" not in str(exc).lower():
+                    raise
+                self.db.rollback()
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(.05)
 
     def events(self):
         return self.db.execute("SELECT ts,kind,ticker,side,qty,price,fee,cash,detail FROM paper_events ORDER BY id").fetchall()

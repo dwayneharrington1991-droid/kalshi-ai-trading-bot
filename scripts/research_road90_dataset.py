@@ -62,18 +62,37 @@ def build(paths, audit=None, settlements=None) -> list:
     meta: dict = {}
     books: dict = {}
     trades: dict = {}      # ticker -> list of (received, signed count) from the verified trade channel
-    coverage_start = None  # earliest receipt time of any trade: CVD before it is MISSING, not zero
+    trade_active = False   # trade channel acknowledged on the current connection
+    subscribed_now: set = set()  # markets subscribed on the current connection
+    open_since: dict = {}  # ticker -> start of its current covered interval
+    intervals: dict = {}   # ticker -> [(start, end)] covered intervals; end None = still open at end of data
     for path in sorted(paths):
         for rec in iter_records(Path(path)):
             rtype = rec.get("type")
             received = float(rec.get("received_at", 0.0))
+            # Trade-coverage intervals (90173): a market is covered only while the trade channel is acknowledged
+            # and the market is subscribed on the same connection. Any reconnect, gap or stop closes every interval.
+            if rtype == "subscribed" and (rec.get("msg") or {}).get("channel") == "trade":
+                trade_active = True
+                for tk in subscribed_now:
+                    open_since.setdefault(tk, received)
+            elif rtype == "rotation_subscribe":
+                for tk in rec.get("tickers") or []:
+                    subscribed_now.add(tk)
+                    if trade_active:
+                        open_since.setdefault(tk, received)
+            elif rtype in COVERAGE_BREAKS or (rtype == "trade" and str(rec.get("seq_status", "")).startswith("gap")):
+                for tk, s0 in open_since.items():
+                    intervals.setdefault(tk, []).append((s0, received))
+                open_since.clear()
+                subscribed_now.clear()
+                trade_active = False
             if rtype == "trade":
                 m = rec.get("msg") or {}
                 tk = m.get("market_ticker")
                 if tk and m.get("taker_side") in ("yes", "no") and m.get("count_fp") is not None:
                     sign = 1.0 if m["taker_side"] == TAKER_BUY_SIDE else -1.0
                     trades.setdefault(tk, []).append((received, sign * float(m["count_fp"])))
-                    coverage_start = received if coverage_start is None else min(coverage_start, received)
                 continue
             if rtype == "market_metadata":
                 meta[rec["ticker"]] = {"open_time": _epoch(rec.get("open_time")),
@@ -107,15 +126,17 @@ def build(paths, audit=None, settlements=None) -> list:
     rows = []
     for ticker, s in series.items():
         rows.extend(_market_rows(ticker, s, first_seen.get(ticker), meta.get(ticker), audit))
+    for tk, s0 in open_since.items():
+        intervals.setdefault(tk, []).append((s0, None))
     index = {tk: _cvd_index(v) for tk, v in trades.items()}
     for row in rows:
         idx = index.get(row["ticker"])
         for w in CVD_WINDOWS:
-            row[f"cvd_{w}"] = _cvd_at(idx, row["t"], w, coverage_start)
+            row[f"cvd_{w}"] = _cvd_at(idx, row["t"], w, intervals.get(row["ticker"]))
     vindex = {tk: _side_volume_index(v) for tk, v in trades.items()}
     for row in rows:
         vidx = vindex.get(row["ticker"])
-        covered = coverage_start is not None and row["t"] - 60.0 >= coverage_start
+        covered = _covered(intervals.get(row["ticker"]), row["t"], 60.0)
         vol = _buyer_volume_at(vidx, row["t"], 60.0, row["side"]) if covered else None
         row["absorption_flag_60s"] = _absorption_flag(vol, row.get("depth_same_wall_depletion_60s")) if covered else None
     apply_settlement_labels(rows, settlements)
@@ -141,9 +162,21 @@ def _cvd_index(items: list):
     return times, cum
 
 
-def _cvd_at(idx, t: float, window_s: float, coverage_start):
-    """Causal signed volume over (t - window_s, t]. None when trade coverage does not reach the window start."""
-    if coverage_start is None or t - window_s < coverage_start:
+COVERAGE_BREAKS = ("connecting", "connected", "reconnect", "gap_invalidated", "stopped", "session_end")
+
+
+def _covered(intervals, t: float, window_s: float) -> bool:
+    """True only when the whole window (t - window_s, t] lies inside ONE covered interval. A reconnect, sequence gap or
+    unacknowledged subscription anywhere in the window makes it MISSING, never zero (Codex reproduction, 90173)."""
+    if not intervals:
+        return False
+    start = t - window_s
+    return any(s <= start and (e is None or e >= t) for s, e in intervals)
+
+
+def _cvd_at(idx, t: float, window_s: float, intervals):
+    """Causal signed volume over (t - window_s, t]. None (missing) unless the whole window is covered."""
+    if not _covered(intervals, t, window_s):
         return None
     if idx is None:
         return 0.0  # covered period with no trades in this market

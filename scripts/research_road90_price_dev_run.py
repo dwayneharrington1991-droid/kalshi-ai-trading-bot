@@ -43,6 +43,14 @@ def load_forecaster(name: str):
     raise SystemExit(f"unknown model {name!r}")
 
 
+def new_run_id(model_name: str) -> str:
+    """Unique run ID per invocation: historical logs are never overwritten or deleted."""
+    import datetime
+    import uuid
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    return f"{model_name}_{stamp}_{uuid.uuid4().hex[:8]}"
+
+
 def main(out_log: Path, model_name: str = "tirex", n_ticks: int = 3) -> dict:
     rec = newest_complete_recording(Path.home() / ".kalshi-research" / "recordings")
     last_t, ticker, snap_t = None, None, None
@@ -69,5 +77,10 @@ def main(out_log: Path, model_name: str = "tirex", n_ticks: int = 3) -> dict:
 
 if __name__ == "__main__":
     name = sys.argv[1] if len(sys.argv) > 1 else "tirex"
-    out = Path.home() / ".kalshi-research" / "shadow" / f"price_dev_{name}.jsonl"
-    print(json.dumps(main(out, name), indent=1))
+    run_id = new_run_id(name)
+    out = Path.home() / ".kalshi-research" / "shadow" / f"price_dev_{run_id}.jsonl"
+    if out.exists():
+        raise SystemExit(f"refusing to overwrite an existing run log: {out.name}")
+    res = main(out, name)
+    res["run_id"] = run_id
+    print(json.dumps(res, indent=1))

@@ -1,0 +1,138 @@
+from pathlib import Path
+import sys
+import time
+
+import numpy as np
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+import research_road90 as study  # noqa: E402
+from research_sledgehammer_cohort import Registry  # noqa: E402
+
+
+def quote(t, bid=.31, ask=.32, age=0):
+    return {"t": t, "ub": bid, "ua": ask, "ubs": 10, "uas": 10, "quote_age": age}
+
+
+def labels(rows, entry, *, horizon=210, delay=5):
+    return study.label_paths(rows, [r["t"] for r in rows], "UP", 90, horizon, delay, .32, entry, 1., .31)
+
+
+@pytest.mark.parametrize("horizon", study.HORIZONS)
+@pytest.mark.parametrize("delay", study.DELAYS)
+def test_future_bid_requires_independent_quote_at_manual_arrival(horizon, delay):
+    at = 90 + horizon + delay
+    rows = [quote(at - 1, .75, .76), quote(at, .67, .68, age=1), quote(at + 1, .44, .46)]
+    result, status, deadline, exits = labels(rows, None, horizon=horizon, delay=delay)
+    assert result == {"bid": .44, "rise": 1}
+    assert status == "entry_unobserved" and deadline == at + 5 and not exits
+    known, status, _, exits = labels(rows, (90 + delay, .33), horizon=horizon, delay=delay)
+    assert status == "missed" and known["profit"] == known["net"] == 0
+    assert set(exits.values()) == {0}
+
+
+def test_target_requires_executable_delayed_sale_and_incomplete_path_censors_profit():
+    rows = [quote(t) for t in range(95, 311)]
+    rows[100 - 95] = quote(100, .50, .51)
+    rows[105 - 95] = quote(105, .49, .50)
+    result, status, _, _ = labels(rows, (95, .32))
+    assert status == "observed" and result["target_hit"] == result["profit"] == 1
+    assert result["time_to_target"] == 15
+    with_gap = [r for r in rows if not 120 <= r["t"] <= 140]
+    unresolved, status, _, exits = labels(with_gap, (95, .32))
+    assert status == "path_unobserved"
+    assert "net" not in unresolved and "profit" not in unresolved and not exits
+
+
+def test_engine_snapshots_reject_duplicates_and_exclude_late_or_wrong_version():
+    when = 1800000000
+    plan = Registry("hash", {"fit": (when, when + 900)}, when)
+    row = {"ticker": "KXBTC15M-A", "opens_at": when, "decision_at": when + 90, "side": "UP", "engines": {
+        "A": {"event_at": when + 87, "received_at": when + 89, "version": "a", "value": .6},
+        "B": {"event_at": when + 89, "received_at": when + 91, "version": "b", "value": .7},
+        "C": {"event_at": when + 89, "received_at": when + 90, "version": "other", "value": .8}}}
+    packet = {"schema": "road90-engine-outputs.v1", "phase": "fit", "registry_sha256": "hash", "rows": [row]}
+    assert list(study.index_engines(packet, plan, "fit", {"A": "a", "B": "b", "C": "c"}).values()) == [{"A": .6}]
+    packet["rows"].append(row)
+    with pytest.raises(ValueError, match="duplicate"):
+        study.index_engines(packet, plan, "fit", {"A": "a"})
+
+
+def sample(i, group):
+    opened = (i + 1) * 900
+    scores = (i % 7) / 10
+    return {"ticker": f"{group}{i}", "open": opened, "decision": opened + 90, "known": opened + 440, "side": "UP",
+            "bid": .32, "ask": .34, "spread": .02, "age": .1, "momentum": .01, "engines": {"A": scores},
+            "labels": {"bid": .18 + scores, "profit": int(scores > .3), "net": scores - .3},
+            "status": "observed", "risk_bound": .36, "exit_net": {"fixed_target": .01}}
+
+
+def test_stacking_folds_purge_whole_market_and_assessment_labels_cannot_change_forecasts(monkeypatch):
+    monkeypatch.setattr(study, "MIN_MARKETS", 5)
+    fit = [sample(i, "fit") for i in range(40)]
+    assessment = [sample(i, "assessment") for i in range(42, 48)]
+    original = study.base
+    calls = []
+
+    def causal(train, assess, head, names):
+        calls.append(len(assess))
+        assert max(r["open"] + 900 for r in train) < min(r["open"] for r in assess)
+        assert {r["ticker"] for r in train}.isdisjoint(r["ticker"] for r in assess)
+        return original(train, assess, head, names)
+
+    monkeypatch.setattr(study, "base", causal)
+    first = study.train_forecasts(fit, assessment, "bid", ("A",))
+    assert len(calls) == 4 and "master_oof" in first
+    for row in assessment:
+        row["labels"]["bid"] = .01
+    second = study.train_forecasts(fit, assessment, "bid", ("A",))
+    np.testing.assert_allclose(first["master_oof"], second["master_oof"])
+    checked = study.evaluate(fit, assessment, ("A", "B"))
+    assert checked["matched_rows"] == 0 and checked["single_engine_matched"]["A"]["heads"]["bid"]
+    assert not checked["single_engine_matched"]["B"]["heads"]
+    assert checked["quote_heads"]["bid"]["persistence"]["rows"] == 6
+
+
+def test_selectivity_counts_unknowns_and_large_exit_loss_separately():
+    rows = [sample(i, "a") for i in range(3)]
+    rows[0]["labels"].clear()
+    rows[1]["labels"]["net"] = -.20
+    rows[2]["labels"]["net"] = .50
+    for row, baseline, candidate in zip(rows, (None, -.20, .40), (None, -.05, -.03)):
+        row["exit_net"] = {"fixed_target": baseline, "target_with_stop": candidate}
+    summary = study.policies(rows, {"net": {"m": np.full(3, .10)}, "profit": {"m": np.full(3, .8)}})
+    cell = summary["m"]["30-35/0.8/0.03"]
+    assert cell["eligible"] == 3 and cell["pnl_unresolved"] == cell["known_losses_at_least_10c"] == 1
+    assert cell["lower_net_per_eligible"] == pytest.approx((-.36 - .20 + .50) / 3)
+    exit_rule = study.compare_exits(rows)["30-35"]["target_with_stop"]
+    assert exit_rule["matched_known"] == 2
+    assert exit_rule["winners_sacrificed"] == exit_rule["large_losses_avoided"] == 1
+
+
+def test_anchored_baseline_retains_decision_bid_and_ignores_assessment_labels():
+    train = [sample(i, "f") for i in range(31)]
+    for row in train:
+        row["labels"]["bid"] = row["bid"] + .06
+    assessment = [sample(34, "a")]
+    assessment[0]["labels"]["bid"] = .02
+    assert study.anchored_residual(train, assessment).tolist() == pytest.approx([.38])
+
+
+@pytest.mark.parametrize("phase,registry_id", [("fit", "other"), ("calibration", "right")])
+def test_quotes_need_phase_and_registry_binding_even_when_digest_matches(phase, registry_id, monkeypatch, tmp_path):
+    plan = Registry("right", {"fit": (0, 900)}, 0)
+    monkeypatch.setattr(study, "pinned_json", lambda *args: {"phase": phase, "registry_sha256": registry_id})
+    monkeypatch.setattr(study, "market_stream", lambda *args: pytest.fail("opened mismatched quote tape"))
+    with pytest.raises(ValueError, match="registry or phase mismatch"):
+        study.phase_quotes(tmp_path, "pin", plan, "fit")
+
+
+def test_cli_checks_protected_overlap_before_opening_data(monkeypatch, capsys):
+    now = time.time()
+    monkeypatch.setattr(study, "registry", lambda *args: Registry("pinned", {"fit": (1797033600, 1797034500)}, now))
+    monkeypatch.setattr(study, "pinned_json", lambda path, digest: pytest.fail("opened study packet before exclusion"))
+    monkeypatch.setattr(sys, "argv", ["road90", "--registry", "plan.json", "--registry-sha256", "pin", "--fit", "fit",
+                                      "--fit-sha256", "pin", "--calibration", "assessment", "--calibration-sha256", "pin"])
+    with pytest.raises(SystemExit) as err:
+        study.main()
+    assert err.value.code == 2 and "overlaps a reserved cohort" in capsys.readouterr().err

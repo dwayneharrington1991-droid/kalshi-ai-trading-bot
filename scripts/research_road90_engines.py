@@ -4,6 +4,7 @@ Every engine letter has exactly one status. Nothing is silently absent:
   EMITTER        an emit() that returns an EngineOutput (possibly an explicit abstention)
   EMITTER_DICT   an emit that returns a plain dict, adapted to EngineOutput by the caller
   TRAINING_ONLY  training code with no forecasting emitter; it can never produce a forecast
+  EMITTER_CLASS  a class whose emit() returns an EngineOutput; Engine J abstains (model_not_fitted) until fitted
   NOT_IMPLEMENTED no module exists; every request returns an explicit abstention
 A registered engine with no fitted or registered model still abstains through its own emitter; this registry never
 turns a missing model into a probability.
@@ -28,7 +29,7 @@ STATUS = {
     "G": ("EMITTER", "research_road90_engine_g"),
     "H": ("EMITTER", "research_road90_engine_h"),
     "I": ("EMITTER", "research_road90_engine_i"),
-    "J": ("NOT_IMPLEMENTED", None),
+    "J": ("EMITTER_CLASS", "research_road90_engine_j_pipeline"),
     "K": ("EMITTER_DICT", "research_road90_engine_k"),
 }
 

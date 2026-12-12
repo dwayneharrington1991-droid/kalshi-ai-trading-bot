@@ -14,8 +14,13 @@ def test_registered_modules_import():
     assert failed == {}, failed
 
 
-def test_not_implemented_engine_abstains_explicitly():
-    assert R.status("J") == "NOT_IMPLEMENTED"
+def test_engine_j_is_an_emitter_class_and_abstains_until_fitted():
+    import research_road90_engine_j_pipeline as J
+    assert R.status("J") == "EMITTER_CLASS"
+    assert "unfitted" in J.ENGINE_VERSION
+
+
+def test_not_implemented_helper_still_abstains_explicitly():
     o = R.abstain_not_implemented("J", "KXBTC15M-T", "yes", 100.0, 100.0)
     assert o.abstain is True and o.probability is None
     assert o.abstain_reason == "engine_not_implemented"

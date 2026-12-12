@@ -34,12 +34,17 @@ def to_record(adapter_out: dict, *, market_ticker: str, side: str, decision_t: f
               step_s: float, model_digest: str | None) -> dict:
     if side not in ("yes", "no"):
         raise PriceForecastRefused("side must be yes or no")
+    if not all(type(v) in (int, float) and math.isfinite(v) for v in (decision_t, horizon_s, step_s)):
+        raise PriceForecastRefused("forecast clocks must be finite")
     if horizon_s <= 0 or step_s <= 0:
         raise PriceForecastRefused("horizon and step must be positive")
     model = adapter_out.get("model")
     if model not in TA.LIMITS and model not in ("chronos2", "chronos_bolt"):
         raise PriceForecastRefused(f"unknown model {model!r}")
-    steps = int(math.ceil(horizon_s / step_s))
+    native_steps = horizon_s / step_s
+    if not math.isfinite(native_steps):
+        raise PriceForecastRefused("unsupported horizon-to-cadence ratio")
+    steps = round(native_steps)
     if model == "chronos2":
         limit = TA.CHRONOS2_MAX_HORIZON
     elif model == "chronos_bolt":
@@ -49,6 +54,9 @@ def to_record(adapter_out: dict, *, market_ticker: str, side: str, decision_t: f
     base = {"kind": KIND, "label": LABEL, "research_only": True, "alert": False, "order": False,
             "model": model, "market_ticker": market_ticker, "side": side, "decision_t": decision_t,
             "horizon_s": horizon_s, "steps": steps, "step_s": step_s, "model_digest": model_digest}
+    if steps < 1 or not math.isclose(native_steps, steps, abs_tol=1e-9, rel_tol=0.):
+        return {**base, "steps": None, "abstain": True, "abstain_reason": "horizon_not_aligned_to_cadence",
+                "median": None, "quantiles": None}
     if adapter_out.get("abstain"):
         return {**base, "abstain": True, "abstain_reason": adapter_out.get("abstain_reason"), "median": None,
                 "quantiles": None}

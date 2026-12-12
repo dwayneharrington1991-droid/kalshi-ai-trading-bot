@@ -1886,11 +1886,12 @@
     {
       "id": "R90-210",
       "owner": "CLAUDE",
-      "status": "READY",
+      "status": "IN PROGRESS",
       "priority": 10,
       "depends_on": [],
       "title": "Integrate forecasting models and native horizon handling",
-      "evidence": null
+      "evidence": null,
+      "progress_90179": "90179: audited existing forecasting adapters (scripts/research_road90_tirex_timesfm_adapter.py; TiRex 1.4.2 limit 64 steps, TimesFM 2.5 limit 128, Chronos-2 ceiling 1024; models installed in ~/.kalshi-research/venv-forecast). tests/test_research_road90_tirex_timesfm_adapter.py and test_research_road90_forecast_clock.py: 17 pass. Native horizon refusal and short-context / non-finite abstention are covered. REMAINING: these outputs are contract-price median and quantile paths, not probabilities, so they cannot enter EngineOutput. Next step: a separate contract-price forecast record type with its own validation, then connect it to the shadow pipeline. No live use until its gate passes."
     },
     {
       "id": "R90-211",

@@ -45,7 +45,8 @@ def one_pass() -> dict:
         _beat(event="skipped_duplicate", reason=str(exc)[:120])
         return {"status": "skipped_duplicate"}
     try:
-        elig = ELIG.run(run_evaluations=False)
+        # cache_path: unchanged recording files are not re-hashed on every pass (bounded CPU, 90189)
+        elig = ELIG.run(run_evaluations=False, cache_path=HOME / "training_eligibility_cache.json")
         eligible_files = [r["file"] for r in elig.get("results", []) if r.get("eligible")]
         result = TO.run_once(
             eligible_fn=lambda: bool(eligible_files),

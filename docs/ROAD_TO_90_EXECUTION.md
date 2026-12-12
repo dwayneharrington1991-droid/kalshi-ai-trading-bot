@@ -29,7 +29,7 @@ Status legend: VERIFIED COMPLETE | IN PROGRESS | READY TO EXECUTE | BLOCKED (rea
 
 ## Directive assignments not yet itemized (added in this pass)
 - VERIFIED COMPLETE (scoreboard function; no live predictions yet, so no before/after row can be measured) — `scoreboard()` in `scripts/research_road90_ledger.py` counts predictions, hits, misses, expired, unresolved and not-filled, with unresolved kept in the denominator.
-- READY TO EXECUTE — Intelligent SELL timing study on the dev bundle: fixed-time vs target vs deterioration exits, compared on matched candidates after fees.
+- VERIFIED COMPLETE (software) / INSUFFICIENT SAMPLE (evaluation) — SELL timing simulator (`scripts/research_road90_sell_timing.py`, 3 tests): fixed-time, target-then-fixed, and 5¢ deterioration exits, after fees. The dev-bundle holdout has only 6 entries in the 36–45¢ band (33 markets), so no exit rule can be compared yet; the numbers printed are not evidence. Needs the recorded 36–45¢ data.
 - CHECKED, NOT VERIFIED — Trade channel: subscription acknowledged; no trade messages observed in about 80 s total on the open market (ticker feed does show last-trade sizes, so trades occur). Executed-trade data and CVD are NOT added until a trade message is captured and its fields verified.
 - BLOCKED — MASTER coordination: needs forward-only engine outputs with receipt timestamps; none exist for the recorder data yet.
 - AWAITING DATA — Telegram SCALP CALL live shadow: needs an eligible market-trained model and matching live features; none exists. Dry-run formatter is done.

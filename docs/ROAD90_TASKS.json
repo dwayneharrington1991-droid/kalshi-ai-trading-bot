@@ -1941,13 +1941,14 @@
     {
       "id": "R90-216",
       "owner": "CLAUDE",
-      "status": "READY",
+      "status": "IN PROGRESS",
       "priority": 16,
       "depends_on": [
         "R90-213"
       ],
       "title": "Integrate qualified Telegram research delivery and latency measurement",
-      "evidence": null
+      "evidence": null,
+      "progress_90175": "Bot identity verified: @Sledgehammer23_bot (id 9077078792). Sent to the research chat: one SYSTEM CONNECTION TEST and three SYNTHETIC format demonstrations (SCALP CALL, SELL WATCH, FLIP WARNING), each labelled NOT A LIVE PREDICTION. Sends returned without a Telegram error; per-send round trip 0.62-0.68 s (send call only, not decision-to-phone latency). Live predictive delivery remains DISABLED: delivery.Pipeline predictive gate closed by default. Not yet done: decision-to-phone latency on real records, live gate opening, duplicate and stale checks on real flow."
     },
     {
       "id": "R90-217",

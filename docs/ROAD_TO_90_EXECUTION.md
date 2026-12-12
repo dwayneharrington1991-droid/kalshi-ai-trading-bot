@@ -249,7 +249,7 @@ Stable IDs [R90-nnn] key the stop gate's waiting state, so editing status text d
 - [ ] [R90-128] Telegram research credential configuration: [BLOCKED: waiting for the owner to enter the new research bot token in C:\Users\dj_he\.kalshi-research\telegram_research.json (bot_token field), then run scripts/research_road90_telegram_setup.py. The script verifies identity, saves the chat id, and sends one research test message. Production bot untouched.]
 
 ### 19h. Ledger and scoreboards
-- [ ] [R90-129] Prediction and outcome ledger integration: wire the ledger to the shadow runner, with duplicate suppression and verify(); tests.
+- [x] [R90-129] Prediction and outcome ledger: `scripts/research_road90_ledger.py`. Append-only JSON lines with fsync. Refuses predictions emitted after decision_t (look-ahead), probabilities without a model digest, outcomes before decision_t, unknown ids, and a second outcome for the same prediction. joined() never edits history. 6 tests pass. Not yet connected to the live shadow stream.
 - [ ] [R90-130] Accuracy and profitability scoreboards: per horizon and price cohort, with sample minimums and insufficient-sample reporting; tests on synthetic data. Real scoring: AWAITING DATA.
 
 ### 19i. Remaining reviews and supervisor

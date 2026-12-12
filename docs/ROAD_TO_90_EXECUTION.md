@@ -226,7 +226,8 @@ Stable IDs [R90-nnn] key the stop gate's waiting state, so editing status text d
 - [x] [R90-115] CVD integration (causal cumulative delta): `cvd_series` in the same module; later trades do not change earlier points (tested). Mapping taker_side yes = aggressive buy is UNVERIFIED and labelled so in every output. Divergence features and integration into the engine inputs are NOT yet done.
 
 ### 19f. Engines and MASTER
-- [ ] [R90-116] Engine F predictive pipeline: feature build, model definition and tests (software). Fitting: AWAITING DATA.
+- [x] [R90-116] Engine F predictive pipeline, SOFTWARE: `scripts/research_road90_engine_f_pipeline.py`. Causal features (range position, momentum 60/300 s, realized vol, momentum x vol) and the logistic model, emitted through the engine interface. Abstains with 'model_not_fitted' or 'incomplete_features'; never emits without a fitted model. 5 tests pass on synthetic series. No predictive claim.
+- [ ] [R90-116F] Engine F fitting on real data: [AWAITING DATA: eligible held-out recordings outside protected windows; none exist (0 of 13 eligible; all recordings inside the BIDSHADOW-2 period)]
 - [ ] [R90-117] Engine I predictive pipeline (cross-exchange lead-lag features and model) and tests. Fitting: AWAITING DATA.
 - [ ] [R90-118] Engine J predictive pipeline (anticipation features and model) and tests; the study definition must be frozen first. Fitting: AWAITING DATA.
 - [ ] [R90-119] Training orchestration: automatic experiment selection, dataset eligibility check, checkpointing and reproducible seeds, tested on synthetic fixtures. Real fitting: AWAITING DATA.

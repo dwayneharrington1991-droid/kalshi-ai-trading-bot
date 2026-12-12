@@ -40,7 +40,7 @@ WS_URL = "wss://external-api-ws.kalshi.com/trade-api/ws/v2"
 PUBLIC_MARKETS_URL = "https://api.elections.kalshi.com/trade-api/v2/markets"
 KEY_DIR = Path(os.path.expanduser("~")) / ".kalshi-research"
 KEY_FILE = KEY_DIR / "kalshi_research_private_key.pem"
-CHANNELS = ["orderbook_delta", "ticker"]  # market-data only
+CHANNELS = ["orderbook_delta", "ticker", "trade"]  # market-data only; "trade" = public executed trades (raw, unverified taker-side mapping)
 STALL_SECONDS = 60          # no message for this long -> reconnect
 ACK_TIMEOUT = 30            # subscribe not acknowledged within this -> reconnect
 MAX_BACKOFF = 300

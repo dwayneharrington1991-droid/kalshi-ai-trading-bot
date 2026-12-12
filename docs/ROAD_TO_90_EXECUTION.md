@@ -228,7 +228,8 @@ Stable IDs [R90-nnn] key the stop gate's waiting state, so editing status text d
 ### 19f. Engines and MASTER
 - [x] [R90-116] Engine F predictive pipeline, SOFTWARE: `scripts/research_road90_engine_f_pipeline.py`. Causal features (range position, momentum 60/300 s, realized vol, momentum x vol) and the logistic model, emitted through the engine interface. Abstains with 'model_not_fitted' or 'incomplete_features'; never emits without a fitted model. 5 tests pass on synthetic series. No predictive claim.
 - [ ] [R90-116F] Engine F fitting on real data: [AWAITING DATA: eligible held-out recordings outside protected windows; none exist (0 of 13 eligible; all recordings inside the BIDSHADOW-2 period)]
-- [ ] [R90-117] Engine I predictive pipeline (cross-exchange lead-lag features and model) and tests. Fitting: AWAITING DATA.
+- [x] [R90-117] Engine I predictive pipeline, SOFTWARE: `scripts/research_road90_engine_i_pipeline.py`. Causal lead-lag features (external return 1 s and 5 s, Kalshi mid change, lead gap) and the logistic model, emitted through the engine interface with abstention. 4 tests pass on synthetic series. No predictive claim.
+- [ ] [R90-117F] Engine I fitting on real data: [AWAITING DATA: eligible held-out cross-exchange and Kalshi recordings outside protected windows; none exist]
 - [ ] [R90-118] Engine J predictive pipeline (anticipation features and model) and tests; the study definition must be frozen first. Fitting: AWAITING DATA.
 - [ ] [R90-119] Training orchestration: automatic experiment selection, dataset eligibility check, checkpointing and reproducible seeds, tested on synthetic fixtures. Real fitting: AWAITING DATA.
 - [ ] [R90-120] Engine K anticipatory prediction adapter wired to the 10–15 s onset model; tests only.

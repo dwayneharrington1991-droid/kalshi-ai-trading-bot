@@ -54,7 +54,7 @@ def per_row_scores():
             d = D.prob_up(pipe, mids)
         f = EV.e_features(r, st, tm)
         e = E.predict(model, "120", f) if any(v is not None for v in f.values()) else None
-        out.append({"y": y_hit, "D": d, "E": e, "mom": r.get("mom_60s")})
+        out.append({"y": y_hit, "D": d, "E": e, "mom": r.get("mom_60s"), "ask": r["entry_ask"]})
     return out
 
 

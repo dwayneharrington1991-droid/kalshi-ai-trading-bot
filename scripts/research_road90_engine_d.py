@@ -22,7 +22,7 @@ os.environ.setdefault("HF_HUB_OFFLINE", "1")
 MODEL_ID = "amazon/chronos-bolt-tiny"
 CACHE = Path.home() / ".cache" / "huggingface" / "hub" / "models--amazon--chronos-bolt-tiny"
 CONTEXT_S = 300
-HORIZON_S = 180
+HORIZON_S = 64  # Chronos-Bolt native trained horizon (config prediction_length 64). 180 s was an unvalidated extrapolation; longer horizons go to Chronos-2 (approved 90155).
 LEVELS = [round(0.05 * k, 2) for k in range(1, 20)]  # 0.05 .. 0.95
 VERSION = "chronos-bolt-tiny-zeroshot/quantile-derived-uncalibrated"
 

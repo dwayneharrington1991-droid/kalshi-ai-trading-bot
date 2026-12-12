@@ -206,11 +206,11 @@ Stable IDs [R90-nnn] key the stop gate's waiting state, so editing status text d
 - [x] [R90-103] Local verification: the four modules run here with the resources present: 20 passed, 4 warnings, 0 skipped. Hosted behaviour (skips with reasons where resources are absent) is verified on the next hosted run under R90-101.
 
 ### 19b. Forecasting models and adapters
-- [ ] [R90-104] TiRex installation: create an isolated research environment with a pinned lock (official package), record its hash and rollback path, run its smoke test on synthetic input.
-- [ ] [R90-105] TimesFM 2.5 installation: same procedure as R90-104 for the official timesfm package; smoke test on synthetic input.
+- [x] [R90-104] TiRex installation: official `tirex-ts==1.4.2` in an isolated environment (~/.kalshi-research/venv-forecast), lock at ~/.kalshi-research/venv-forecast.lock.txt, rollback by deleting the folder. Smoke test on the cached NX-AI/TiRex offline: loads in 1.1 s; 16 and 64 steps verified. See docs/ROAD90_FORECAST_ENV.md. Shape and mechanics only.
+- [x] [R90-105] TimesFM 2.5 installation: official `timesfm==3.0.2` in the same isolated environment (same lock). Smoke test on the cached google/timesfm-2.5-200m-pytorch: 16, 64 and 128 steps verified; native 128. See docs/ROAD90_FORECAST_ENV.md. Shape and mechanics only.
 - [ ] [R90-106] Chronos-2 adapter: wrap chronos-2 for experimental horizons (approved as the longer-horizon model); tests for input shape, horizon limit 1024 and abstention on missing history.
-- [ ] [R90-107] Chronos-Bolt adapter pinned to its native 64-step horizon (approved); tests reject horizons above 64 unless a validated flag is set.
-- [ ] [R90-108] TiRex and TimesFM adapters with operational tests (mock input, abstention, horizon limits, EngineOutput validity).
+- [x] [R90-107] Chronos-Bolt pinned to its native 64-step horizon (approved 90155): research_road90_engine_d.HORIZON_S changed from 180 to 64; Engine D tests pass (4 passed). The 180 s extrapolation is removed; longer horizons go to Chronos-2 (R90-106).
+- [x] [R90-108] TiRex and TimesFM adapters with operational tests: `scripts/research_road90_tirex_timesfm_adapter.py` (injected loaded models; verified horizon limits 64 and 128; abstention on short or non-finite context; outputs are contract-price forecasts, not probabilities). 8 portable tests pass in the dev venv with fakes. Real-model run: both adapters produce correct shapes in the isolated environment (~/.kalshi-research/forecast_smoke.json).
 - [ ] [R90-109] Remaining forecasting adapters: DeepLOB, TLOB, LiT, LOBERT, causal TCN, gated GRU, causal attention wired through the engine interface, with shape and causality tests. Training is separate (R90-119).
 
 ### 19c. Experiment wrappers and registry

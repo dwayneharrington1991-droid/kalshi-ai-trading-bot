@@ -71,14 +71,15 @@ def test_check_only_does_not_mark_files_seen(tmp_path):
     assert not st.exists()
 
 
-def test_production_registry_is_empty_so_nothing_runs(tmp_path):
+def test_monitor_path_runs_no_evaluations_even_with_registry(tmp_path):
     rec = tmp_path / "rec"
     rec.mkdir()
     _write(rec / "ws_7.jsonl", _rows([100.0, 110.0]))
     prot = tmp_path / "p.json"
     prot.write_text("[]", encoding="utf-8")
-    res = E.run(recordings=rec, state_path=tmp_path / "s.json", protected_path=prot, run_evaluations=True)
-    assert res["approved_evaluations_registered"] == [] and res["evaluations_run"] == []
+    res = E.run(recordings=rec, state_path=tmp_path / "s.json", protected_path=prot, run_evaluations=False)
+    # R90-111: the registry holds the integrity wrapper. The monitor passes run_evaluations=False, so nothing runs.
+    assert res["approved_evaluations_registered"] == ["integrity"] and res["evaluations_run"] == []
 
 
 def test_registered_evaluation_runs_only_on_eligible(tmp_path, monkeypatch):
@@ -88,7 +89,7 @@ def test_registered_evaluation_runs_only_on_eligible(tmp_path, monkeypatch):
     _write(rec / "ws_gap.jsonl", _rows([100.0, 1000.0]))
     prot = tmp_path / "p.json"
     prot.write_text("[]", encoding="utf-8")
-    monkeypatch.setitem(E.APPROVED_EVALUATIONS, "probe", lambda p: {"seen": p.name})
+    monkeypatch.setattr(E, "APPROVED_EVALUATIONS", {"probe": lambda p: {"seen": p.name}})  # isolate from the registry
     res = E.run(recordings=rec, state_path=tmp_path / "s.json", protected_path=prot, run_evaluations=True)
     assert [e["file"] for e in res["evaluations_run"]] == ["ws_ok.jsonl"]
 
@@ -137,3 +138,23 @@ def test_lock_held_by_a_live_pid_is_refused(tmp_path):
     with pytest.raises(E.Stopped):
         E.acquire_lock(lock)
     assert lock.exists()
+
+
+def test_registry_holds_only_the_path_signature_wrapper():
+    import research_road90_eligibility as E
+    assert set(E.APPROVED_EVALUATIONS) == {"integrity"}
+
+
+def test_registered_evaluation_runs_only_on_eligible_files(tmp_path):
+    import research_road90_eligibility as E
+    rec = tmp_path / "recordings"
+    rec.mkdir()
+    (rec / "ws_9.jsonl").write_text("", encoding="utf-8")
+    import os, time
+    old = time.time() - 3600
+    os.utime(rec / "ws_9.jsonl", (old, old))
+    protected = tmp_path / "protected.json"
+    protected.write_text("[]", encoding="utf-8")
+    out = E.run(recordings=rec, state_path=tmp_path / "state.json", protected_path=protected, run_evaluations=True)
+    assert out["evaluations_run"] == []  # empty file is not eligible, so nothing runs
+    assert out["approved_evaluations_registered"] == ["integrity"]

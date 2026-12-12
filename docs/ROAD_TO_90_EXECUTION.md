@@ -215,7 +215,7 @@ Stable IDs [R90-nnn] key the stop gate's waiting state, so editing status text d
 
 ### 19c. Experiment wrappers and registry
 - [x] [R90-110] Recording-path experiment wrappers: `scripts/research_road90_recording_wrappers.py` with REGISTRY of three callables (integrity, book_top_series, reversal_baseline_120). Each takes a recording path and returns {experiment, status ok|insufficient|abstain|error, records, result, reason}. Sample rule: fewer than 100 decisions reports insufficient with no rate. Tests: 8 pass on synthetic gzip recordings, including a truncated copy and a check that the source is unchanged. Not yet run on the real recordings; that is a separate read-only step.
-- [ ] [R90-111] Executable experiment registry: populate APPROVED_EVALUATIONS from the wrappers whose implementations are ready (see docs/ROAD90_EXPERIMENT_REGISTER.md); tests that the registry matches the register.
+- [x] [R90-111] Executable experiment registry: APPROVED_EVALUATIONS holds one path-signature entry, `integrity` (wrapper in research_road90_recording_wrappers). It runs only on eligible files and only with run_evaluations=True; the monitor passes False. Tests (27 pass with the eligibility, supervisor and wrapper tests) check the registry contents and that nothing runs for an ineligible file. The ticker-based wrappers are not registered (they need a per-market schedule). Documented in docs/ROAD90_EXPERIMENT_REGISTER.md.
 
 ### 19d. Recorder and data
 - [ ] [R90-112] Recorder rotation and atomic finalization: write to a temporary file, fsync, rename on close; on restart, finalise or salvage any unfinished stream with a checksum. Tested with fault injection on synthetic files.

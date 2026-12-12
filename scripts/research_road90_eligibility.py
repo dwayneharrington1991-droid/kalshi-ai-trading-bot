@@ -27,7 +27,15 @@ LOCK = Path.home() / ".kalshi-research" / "eligibility.lock"
 PROTECTED = Path.home() / ".kalshi-research" / "protected_windows.json"
 MAX_GAP_S = 60.0
 
-APPROVED_EVALUATIONS: dict = {}   # name -> callable(path) -> dict. Empty: nothing runs in production.
+def _integrity_evaluation(path) -> dict:
+    """Registered evaluation (R90-111): recording integrity facts. Signature fn(path) matches the runner. Runs only on
+    files that pass eligibility. The ticker-based wrappers (book_top_series, reversal_baseline_120) need parameters the
+    runner does not supply, so they are NOT registered here."""
+    import research_road90_recording_wrappers as W
+    return W.integrity(Path(path))
+
+
+APPROVED_EVALUATIONS: dict = {"integrity": _integrity_evaluation}   # name -> callable(path) -> dict. Runs only on eligible files; the monitor passes run_evaluations=False.
 
 
 class Stopped(Exception):

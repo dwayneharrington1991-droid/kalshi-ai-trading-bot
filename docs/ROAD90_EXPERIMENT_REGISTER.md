@@ -30,3 +30,10 @@ recording-path wrapper yet, so registering would not run anything. Every evaluat
 | Chronos-2, TiRex, TimesFM 2.5 | research_road90_engine_d (Chronos-Bolt only) | NOT REGISTERED: TiRex and TimesFM packages missing | owner approval to install |
 | Independent AI reversal and target-hit probabilities (command 90152 section 3) | none | NOT IMPLEMENTED | eligible data; a separate predictive model |
 | 10-15 s reversal-onset predictive model (command 90153) | none | NOT IMPLEMENTED | eligible data |
+
+## Executable registry (R90-111)
+APPROVED_EVALUATIONS in scripts/research_road90_eligibility.py holds exactly one entry: `integrity` (path signature,
+runs only on files that pass eligibility, and only when the runner is asked to run evaluations; the monitor never asks).
+Not registered, because they need parameters the runner does not supply: book_top_series and reversal_baseline_120
+(both need a ticker, and the baseline also needs the market close time). They can be registered once the runner
+supplies a per-market schedule. The test tests/test_research_road90_eligibility.py checks the registry contents.

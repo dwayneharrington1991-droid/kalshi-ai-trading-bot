@@ -112,6 +112,12 @@ def build(paths, audit=None) -> list:
         idx = index.get(row["ticker"])
         for w in CVD_WINDOWS:
             row[f"cvd_{w}"] = _cvd_at(idx, row["t"], w, coverage_start)
+    vindex = {tk: _side_volume_index(v) for tk, v in trades.items()}
+    for row in rows:
+        vidx = vindex.get(row["ticker"])
+        covered = coverage_start is not None and row["t"] - 60.0 >= coverage_start
+        vol = _buyer_volume_at(vidx, row["t"], 60.0, row["side"]) if covered else None
+        row["absorption_flag_60s"] = _absorption_flag(vol, row.get("depth_same_wall_depletion_60s")) if covered else None
     return rows
 
 
@@ -163,6 +169,56 @@ def _wall_depletion_at(pts: list, times: list, i: int, side: str, window_s: floa
     if abs(prev_p - cur_p) > 1e-9:
         return None
     return wall_depletion(prev_s, cur_s)
+
+
+def _opposing_levels(d, side: str):
+    """YES-price levels the buyer of `side` consumes: YES asks for yes; YES bids for no (NO asks sit at 1 - YES bid)."""
+    if d is None:
+        return None
+    return set(d["ask_levels"]) if side == "yes" else set(d["bid_levels"])
+
+
+def _sweep_at(pts: list, times: list, i: int, side: str, window_s: float):
+    """Heuristic (research only): opposing price levels present `window_s` seconds ago that are gone now.
+    Removal can be a fill or a cancellation; the book cannot tell them apart. None when depth is missing."""
+    j = bisect.bisect_right(times, times[i] - window_s) - 1
+    if j < 0:
+        return None
+    prev, cur = _opposing_levels(pts[j][5], side), _opposing_levels(pts[i][5], side)
+    if prev is None or cur is None:
+        return None
+    return len(prev - cur)
+
+
+def _side_volume_index(items: list):
+    """Prefix sums of buyer-initiated volume for YES buys and NO buys, from signed trade sizes."""
+    items = sorted(items)
+    times = [t for t, _ in items]
+    yes_cum, no_cum = [0.0], [0.0]
+    for _, v in items:
+        yes_cum.append(yes_cum[-1] + max(v, 0.0))
+        no_cum.append(no_cum[-1] + max(-v, 0.0))
+    return times, yes_cum, no_cum
+
+
+def _buyer_volume_at(vidx, t: float, window_s: float, side: str):
+    if vidx is None:
+        return 0.0
+    times, yes_cum, no_cum = vidx
+    cum = yes_cum if side == "yes" else no_cum
+    return cum[bisect.bisect_right(times, t)] - cum[bisect.bisect_right(times, t - window_s)]
+
+
+ABSORPTION_MIN_VOLUME = 10.0      # contracts of same-side buying in the window (research heuristic)
+ABSORPTION_MAX_DEPLETION = 0.10   # same-side wall lost less than this fraction over the window
+
+
+def _absorption_flag(volume, depletion):
+    """1 when buyers hit the book in the window yet the same-side wall barely depleted (heuristic, research only).
+    None when the wall or the trade coverage is missing."""
+    if depletion is None or volume is None:
+        return None
+    return int(volume >= ABSORPTION_MIN_VOLUME and depletion < ABSORPTION_MAX_DEPLETION)
 
 
 def _side_depth(d, side: str) -> dict:
@@ -222,6 +278,7 @@ def _candidate(ticker, side, t, i, pts, times, entry, bid, ask_size, bid_size, a
     }
     row.update(_side_depth(pts[i][5], side))
     row["depth_same_wall_depletion_60s"] = _wall_depletion_at(pts, times, i, side, window_s=60.0)
+    row["sweep_levels_consumed_5s"] = _sweep_at(pts, times, i, side, window_s=5.0)
     for w in MOMENTUM_WINDOWS:
         j = bisect.bisect_right(times, t - w) - 1
         row[f"mom_{w}s"] = round(pts[i][2] - pts[j][2], 4) if j >= 0 else None

@@ -43,6 +43,8 @@ def depth_features(book: Book, k: int = 10):
         "bid_wall_size": float(bid_wall_s),
         "ask_wall_price": round(1.0 - float(ask_wall_q), 4),
         "ask_wall_size": float(ask_wall_s),
+        "bid_levels": [float(p) for p, _ in bids],
+        "ask_levels": [round(1.0 - float(q), 4) for q, _ in asks],
     }
 
 

@@ -1828,13 +1828,11 @@
     {
       "id": "R90-204",
       "owner": "CLAUDE",
-      "status": "IN PROGRESS",
+      "status": "COMPLETED",
       "priority": 4,
       "depends_on": [],
       "title": "Integrate full-depth book and wall features",
-      "evidence": null,
-      "progress_90170": "Software wired: depth_features (top-10 imbalance, bid/ask walls, exact-decimal Book) carried with each top-of-book point; dataset rows gain depth_imbalance_k, depth_same/opp_wall_size, depth_same/opp_k from the buying side (NO side flipped, None when missing); 48 tests pass across depth, dataset and book modules. NOT done: time-series wall depletion over decision history, sweep and absorption detection, rebuild on real recordings.",
-      "progress_90171": "Wired: depth_features carried per point; dataset rows gain depth_imbalance_k, depth_same/opp_wall_size, depth_same/opp_k (side-perspective) and depth_same_wall_depletion_60s (causal; None when the wall moved or depth is missing); 18+ tests pass (wall_depletion, depth, depth_dataset, dataset). NOT done: sweep and absorption detection, and a rebuild of the dataset on real recordings."
+      "evidence": "90171 integration: depth_features (top-10 imbalance, walls, level prices) on exact-decimal Book; dataset rows gain depth_imbalance_k, depth_same/opp_wall_size, depth_same/opp_k, depth_same_wall_depletion_60s (causal 60 s), sweep_levels_consumed_5s (heuristic: opposing levels gone in 5 s; fill vs cancel indistinguishable), absorption_flag_60s (heuristic: >=10 contracts same-side buying and <10% wall depletion over 60 s). Tests: depth, depth_dataset, wall_depletion, sweep_absorption, dataset, book, cvd_dataset (32 pass). Real-data rebuild on one partial recording: 127 rows; depth/sweep/CVD columns 100% populated; depletion and absorption 4.7% (need 60 s of wall history and trade coverage). Heuristics are research features, not validated predictors."
     },
     {
       "id": "R90-205",

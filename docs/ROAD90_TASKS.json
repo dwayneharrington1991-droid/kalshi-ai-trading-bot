@@ -1828,11 +1828,12 @@
     {
       "id": "R90-204",
       "owner": "CLAUDE",
-      "status": "READY",
+      "status": "IN PROGRESS",
       "priority": 4,
       "depends_on": [],
       "title": "Integrate full-depth book and wall features",
-      "evidence": null
+      "evidence": null,
+      "progress_90170": "Software done: scripts/research_road90_depth.py depth_features() (top-k depth, imbalance, bid/ask walls from exact-decimal Book) and wall_depletion(); 5 tests pass (tests/test_research_road90_depth.py). NOT done: wiring depth/wall features into dataset candidate rows, time-series wall depletion over decision history, sweep/absorption detection, and a rebuild on real recordings."
     },
     {
       "id": "R90-205",

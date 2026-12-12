@@ -45,3 +45,12 @@ def test_independent_series_report_no_clear_lead():
 def test_stale_values_are_not_forward_filled_beyond_limit():
     g = VL.grid({0: 1.0, 1: 1.1}, 0, 10)
     assert g[1] == 1.1 and g[6] == 1.1 and g[7] is None
+
+
+def test_short_capture_gives_no_verdict():
+    rng = random.Random(3)
+    a = [100.0]; b = [100.0]
+    for _ in range(300):
+        a.append(a[-1] * math.exp(0.001 * rng.gauss(0, 1)))
+        b.append(b[-1] * math.exp(0.001 * rng.gauss(0, 1)))
+    assert VL.pair_profile(VL.returns(a), VL.returns(b))["verdict"] == "insufficient_data"

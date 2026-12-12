@@ -67,7 +67,9 @@ def corr_at(x: list, y: list, lag: int):
 
 
 def pair_profile(ra: list, rb: list) -> dict:
-    shifted = rb[SHIFT_S:] + rb[:SHIFT_S] if len(rb) > SHIFT_S else rb
+    if len(rb) < 2 * SHIFT_S:   # a shuffle control needs room to shift; without it no verdict is allowed
+        return {"profile": {}, "peak_lag_s": None, "verdict": "insufficient_data"}
+    shifted = rb[SHIFT_S:] + rb[:SHIFT_S]
     prof = {}
     for L in LAGS:
         c, n = corr_at(ra, rb, L)

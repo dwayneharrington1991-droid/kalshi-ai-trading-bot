@@ -46,7 +46,18 @@ def fetch_one(ticker: str) -> dict:
     if not m.get("close_time") or not m.get("open_time"):
         raise ValueError("market has no official open/close time")
     return {"open_t": _parse(m["open_time"]), "close_t": _parse(m["close_time"]),
-            "status": m.get("status"), "fetched_at": time.time()}
+            "status": m.get("status"), "result": m.get("result") or None,
+            "settlement_ts": m.get("settlement_ts"), "fetched_at": time.time()}
+
+
+def settlement_for(ticker: str, cache_path: Path = CACHE):
+    """Official settlement from the cache only: {'status', 'result'} or None when not cached. Result is 'yes'/'no'
+    only once the market is finalized; anything else is reported as None (never guessed)."""
+    rec = _load(cache_path).get(ticker)
+    if not rec:
+        return None
+    result = rec.get("result") if rec.get("status") == "finalized" else None
+    return {"status": rec.get("status"), "result": result if result in ("yes", "no") else None}
 
 
 def fetch_missing(tickers, cache_path: Path = CACHE, fetch=fetch_one, max_fetch: int = 50) -> dict:

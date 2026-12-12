@@ -53,7 +53,7 @@ def _epoch(iso: str | None):
     return datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
 
 
-def build(paths, audit=None) -> list:
+def build(paths, audit=None, settlements=None) -> list:
     """Return labeled candidate rows for both sides. If `audit` (a Counter) is given, every
     non-labeled candidate is counted under a reason code instead of disappearing."""
     audit = Counter() if audit is None else audit
@@ -118,7 +118,17 @@ def build(paths, audit=None) -> list:
         covered = coverage_start is not None and row["t"] - 60.0 >= coverage_start
         vol = _buyer_volume_at(vidx, row["t"], 60.0, row["side"]) if covered else None
         row["absorption_flag_60s"] = _absorption_flag(vol, row.get("depth_same_wall_depletion_60s")) if covered else None
+    apply_settlement_labels(rows, settlements)
     return rows
+
+
+def apply_settlement_labels(rows: list, settlements: dict | None) -> None:
+    """Label only (R90-206): did the bought side settle in its favour? The official settlement is known after close
+    and is never a feature. None unless the market is finalized with a yes/no result."""
+    for row in rows:
+        st = (settlements or {}).get(row["ticker"])
+        result = st.get("result") if st else None
+        row["settled_side_win"] = int((row["side"] == "yes") == (result == "yes")) if result in ("yes", "no") else None
 
 
 def _cvd_index(items: list):

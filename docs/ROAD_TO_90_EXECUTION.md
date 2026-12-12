@@ -10,7 +10,7 @@ Status legend: VERIFIED COMPLETE | IN PROGRESS | READY TO EXECUTE | BLOCKED (rea
 - VERIFIED COMPLETE — Market-message heartbeat watchdog (periodic log records no longer count as progress). Tested only by restart; a dedicated silent-feed test is still needed.
 - IN PROGRESS — Snapshot recovery verified on reconnect (new connection resubscribes all markets); a gap-triggered resubscribe is not yet exercised live.
 - READY TO EXECUTE — Disk-floor stop: implemented, not yet exercised.
-- READY TO EXECUTE — Dataset accounting that records rejected/unresolved candidates with reason codes (currently silent drops).
+- VERIFIED COMPLETE — Reason-coded accounting: every excluded candidate is counted by reason and side (13 dataset tests, commit 8ec0928).
 
 ## Dataset and reconstruction
 - VERIFIED COMPLETE — Order-book reconstruction, 6 tests (`scripts/research_road90_book.py`, `tests/test_research_road90_book.py`).
@@ -20,11 +20,15 @@ Status legend: VERIFIED COMPLETE | IN PROGRESS | READY TO EXECUTE | BLOCKED (rea
 
 ## Predictive components (none trained or live)
 - AWAITING DATA — Baseline model on recorded 35–45¢ candidates (needs days of data).
-- READY TO EXECUTE — Outcome ledger, SCALP CALL / SELL WATCH dry-run formatter.
+- READY TO EXECUTE — Outcome ledger.
+- READY TO EXECUTE — SCALP CALL / SELL WATCH dry-run formatter (no delivery).
 - READY TO EXECUTE — Setup detectors with matched price-only and momentum baselines.
 - BLOCKED — Existing neural architectures (DeepLOB, TLOB, LiT, LOBERT, TCN, GRU, attention): need an eligible high-resolution training set; a compatibility check against Codex's training utilities is not yet done.
 - BLOCKED — MASTER coordination: needs forward-only engine outputs.
 - BLOCKED — Codex `research_road90_sell_timing.py`: not found on any reachable branch; reimplementation not started.
+
+## Session control
+- VERIFIED COMPLETE (direct tests) — Stop gate `.claude/hooks/road90_stop_gate.py` with retry bound and emergency stop (commit 5632c59). Live effect inside a Claude Code session is NOT yet verified.
 
 ## Protected studies
 - BIDSHADOW-2 and MASTER v1 untouched.

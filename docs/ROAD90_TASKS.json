@@ -1855,11 +1855,11 @@
     {
       "id": "R90-207",
       "owner": "CLAUDE",
-      "status": "READY",
+      "status": "COMPLETED",
       "priority": 7,
       "depends_on": [],
       "title": "Integrate independent MASTER matched-target forecast interface",
-      "evidence": null
+      "evidence": "90175: scripts/research_road90_master_interface.py. forecast() gives one MASTER output per outcome and horizon, with causal, matched and staleness checks inherited from the combiner. No registered weights exist (experiment register: fixed-weight combiner only), so it returns abstain reason no_fitted_weights; no weights are invented. Registration refuses weights fitted on the scored period. Tests: tests/test_research_road90_master_interface.py (6) plus master, combiner, adapter, online (35 pass). No predictive claim: MASTER abstains until weights are fitted on prior data."
     },
     {
       "id": "R90-208",

@@ -115,3 +115,11 @@ def test_flip_duplicates_within_cooldown_are_suppressed(tmp_path):
     assert w.counts["flip:candidate_recorded"] == 1
     assert w.counts["flip:duplicate_suppressed"] >= 1
     assert FR.COOLDOWN_S == 10.0
+
+
+def test_backlog_seeds_mid_history_without_emitting():
+    w = LL.Worker({})
+    for i in range(80):
+        w.seed("KX-11", float(i), 0.40, 0.42)
+    assert len(w.mids["KX-11"]) == 80
+    assert w.counts == {}                                      # nothing emitted

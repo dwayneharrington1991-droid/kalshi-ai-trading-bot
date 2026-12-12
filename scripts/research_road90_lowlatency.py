@@ -178,6 +178,13 @@ class Worker:
             with open(self.log_path, "a", encoding="utf-8") as fh:
                 fh.write(json.dumps(rec, sort_keys=True) + "\n")
 
+    def seed(self, ticker: str, t: float, yes_bid: float, yes_ask: float) -> None:
+        """Backlog only: extend the causal 1-second mid history without emitting features, flips or predictions."""
+        mid = round((yes_bid + yes_ask) / 2.0, 4)
+        if self._last_grid.get(ticker) != int(t):
+            self._last_grid[ticker] = int(t)
+            self.mids[ticker].append(mid)
+
     def on_tick(self, ticker: str, t: float, yes_bid: float, yes_ask: float) -> dict:
         """Fast path. Returns the fast features immediately; slow work is only submitted, never awaited."""
         start = time.perf_counter()

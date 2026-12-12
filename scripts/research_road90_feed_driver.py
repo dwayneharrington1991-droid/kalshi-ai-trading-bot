@@ -80,6 +80,8 @@ def drive_records(records, worker: LL.Worker, books: dict | None = None, emit_fr
         if top is not None and received >= emit_from:       # older records only update the books (backlog catch-up)
             worker.on_tick(tk, received, float(top["bid"]), float(top["ask"]))
             delivered += 1
+        elif top is not None and hasattr(worker, "seed"):
+            worker.seed(tk, received, float(top["bid"]), float(top["ask"]))   # backlog feeds the mid history only
     return delivered
 
 

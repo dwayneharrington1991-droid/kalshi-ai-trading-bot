@@ -51,3 +51,17 @@ def test_v1_api_unchanged_and_mixed_file_verifies(tmp_path):
 def test_missing_file_verifies_empty(tmp_path):
     assert L.verify(tmp_path / "none.jsonl") == (True, [])
     assert L.read(tmp_path / "none.jsonl") == []
+
+
+def test_v1_outcome_and_join_ignore_v2_rows_in_the_same_file(tmp_path):
+    import research_road90_ledger as ledger
+
+    path = tmp_path / "mixed.jsonl"
+    pid = ledger.record_prediction(path, engine="C", market_ticker="M", side="yes",
+                                   decision_t=100, emitted_at=100, probability=.4,
+                                   model_digest="a" * 64, horizon_s=180)
+    ledger.record_prediction(path, dict(market="M", side="yes", decision_t=110, horizon_s=180,
+                                        target=.60, model_id="other"))
+    ledger.record_outcome(path, prediction_id=pid, outcome_t=300, outcome="hit")
+    assert ledger.joined(path)[0]["outcome"] == "hit"
+    assert ledger.verify(path) == (True, [])

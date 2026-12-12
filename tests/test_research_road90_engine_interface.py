@@ -51,3 +51,28 @@ def test_non_abstaining_output_requires_probability():
 
 def test_master_is_a_valid_engine_id():
     assert I.make(**{**BASE, "engine_id": "MASTER"}).engine_id == "MASTER"
+
+
+@pytest.mark.parametrize("patch, error", [
+    ({"decision_t": float("nan")}, "clocks"),
+    ({"emitted_at": float("inf")}, "clocks"),
+    ({"input_receipts": {"book": float("nan")}}, "input receipt"),
+    ({"input_receipts": {"book": True}}, "input receipt"),
+    ({"input_receipts": None}, "mapping"),
+    ({"model_digest": D + "\n"}, "model_digest"),
+    ({"horizon_s": True}, "horizon"),
+    ({"probability": True}, "probability"),
+])
+def test_rejects_noncanonical_evidence(patch, error):
+    with pytest.raises(I.InterfaceError, match=error):
+        I.make(**{**BASE, **patch})
+
+
+def test_engine_output_detaches_and_freezes_receipts():
+    original = {"book": 999.8}
+    out = I.make(**{**BASE, "input_receipts": original})
+    digest = out.digest()
+    original["book"] = 2000
+    assert out.digest() == digest and out.input_receipts["book"] == 999.8
+    with pytest.raises(TypeError):
+        out.input_receipts["book"] = 2000

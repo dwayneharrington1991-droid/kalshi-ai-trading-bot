@@ -67,3 +67,25 @@ Method and limits:
 - origin/copilot/cross-exchange-source-export-audit (tip 361fa9c)
 - origin/copilot/sledgehammer-history-benchmark-optimization (tip 7856bf4)
 - origin/copilot/sledgehammer-recovery-20261206 (tip 08a0324)
+
+## PR state for the 17 not-absorbed branches (GitHub CLI, 2026-12-12; 26 PRs in the repository in total)
+
+| Branch | PR | PR state | PR title |
+|---|---|---|---|
+| codex/accuracy-stability-assist | #5 | MERGED (merged) draft | Verify spot order flow and repair signal validation |
+| codex/phase3-independent-ai-research | none | no PR | - |
+| codex/phase5-accuracy-validation | none | no PR | - |
+| codex/sledgehammer-six-day-readiness | #18 | OPEN draft | Isolate shadow recording and finish the six-day research backlog |
+| copilot/sledgehammer1-parallel-intelligence | none | no PR | - |
+| copilot/sledgehammer-integration-20261205 | none | no PR | - |
+| codex/8768-journal-memo-parity | none | no PR | - |
+| codex/claude-combined-preview | none | no PR | - |
+| codex/first6-price-research | none | no PR | - |
+| codex/opening-sequence-research | none | no PR | - |
+| codex/r3-desktop-resource-recovery | #20 | OPEN draft | Prepare r3 Windows disk recovery and safe task resumption |
+| codex/r3-export-feed-isolation | #19 | OPEN draft | Prioritize live services over r3 exports and verify feed recovery |
+| copilot/pr21-independent-verification | none | no PR | - |
+| codex/kxbtc15m-signals-display | #2 | OPEN | Repair BTC signal feed and shadow validation |
+| codex/phase5-final-verification | none | no PR | - |
+| codex/opening-evidence-validation | none | no PR | - |
+| codex/scalp-2to5m-research-20261130 | #6 | OPEN draft | Draft: live 2â€“5 minute contract direction view (unvalidated baseline, no order |

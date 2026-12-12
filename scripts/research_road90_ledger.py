@@ -63,10 +63,10 @@ def _record_prediction_v1(path: Path, *, engine: str, market_ticker: str, side: 
 
 def _record_outcome_v1(path: Path, *, prediction_id: str, outcome_t: float, outcome) -> None:
     rows = _read(Path(path))
-    preds = {r["id"]: r for r in rows if r["type"] == "prediction"}
+    preds = {r["id"]: r for r in rows if r.get("type") == "prediction"}
     if prediction_id not in preds:
         raise LedgerRefused("no such prediction id")
-    if any(r["type"] == "outcome" and r["prediction_id"] == prediction_id for r in rows):
+    if any(r.get("type") == "outcome" and r["prediction_id"] == prediction_id for r in rows):
         raise LedgerRefused("outcome already recorded for this prediction")
     if outcome_t <= preds[prediction_id]["decision_t"]:
         raise LedgerRefused("outcome time must be after decision_t")
@@ -76,9 +76,9 @@ def _record_outcome_v1(path: Path, *, prediction_id: str, outcome_t: float, outc
 
 def joined(path: Path) -> list:
     rows = _read(Path(path))
-    outs = {r["prediction_id"]: r for r in rows if r["type"] == "outcome"}
+    outs = {r["prediction_id"]: r for r in rows if r.get("type") == "outcome"}
     return [{**r, "outcome": (outs.get(r["id"]) or {}).get("outcome")}
-            for r in rows if r["type"] == "prediction"]
+            for r in rows if r.get("type") == "prediction"]
 
 
 # ---------------------------------------------------------------------------------------------------------------

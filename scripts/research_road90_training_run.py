@@ -31,13 +31,15 @@ def default_ask_series(files) -> dict:
     return {tk: {"yes": AS.side_ask_series(v, "yes"), "no": AS.side_ask_series(v, "no")} for tk, v in top.items()}
 
 
-CONTEXT_S = 130.0    # longest feature context used by any engine (causal history before the decision)
 OUTCOME_S = 120.0    # longest label window (approved horizons up to 120 s)
 
 
-# Registered feature lookbacks per engine (seconds of history the engine reads before its decision). NONE are registered
-# yet: an engine without a registered lookback FAILS CLOSED (its rows are excluded), never assumed to be 130 s (90195).
-CONTEXT_BY_ENGINE: dict = {}
+# Registered feature lookbacks per engine: seconds of history read before the decision, taken from the code.
+#   D: engine_d.py CONTEXT_S = 300 (reads mids[-300:]).
+#   J: engine_j_pipeline.py build_features reads back 60 s from t-15 s, so the deepest read is 75 s.
+# Any engine NOT listed here FAILS CLOSED (its rows are excluded). Engine C (neural) is not registered: its checkpoint
+# input length has not been verified from the manifest.
+CONTEXT_BY_ENGINE: dict = {"D": 300.0, "J": 75.0}
 
 
 def row_windows_clear(t: float, windows, *, engine_id=None, horizon_s=None) -> bool:

@@ -50,3 +50,15 @@ def test_window_uses_row_horizon_and_engine_lookback(monkeypatch):
 def test_unregistered_engine_or_missing_horizon_fails_closed():
     assert TR.row_windows_clear(100.0, [], engine_id="NOT_REGISTERED", horizon_s=15.0) is False
     assert TR.row_windows_clear(100.0, [], engine_id="J", horizon_s=None) is False
+
+
+def test_registered_lookbacks_match_the_code():
+    # engine D reads 300 s of history: a protected window at (-150, -100) lies inside its context for t=100
+    assert TR.CONTEXT_BY_ENGINE["D"] == 300.0
+    assert TR.row_windows_clear(100.0, [(-150.0, -100.0)], engine_id="D", horizon_s=15.0) is False
+    # engine J reads 75 s: the same window at (-150, -100) is outside its context for t=100
+    assert TR.CONTEXT_BY_ENGINE["J"] == 75.0
+    assert TR.row_windows_clear(100.0, [(-150.0, -100.0)], engine_id="J", horizon_s=15.0) is True
+    # engine C is not registered and must fail closed
+    assert "C" not in TR.CONTEXT_BY_ENGINE
+    assert TR.row_windows_clear(100.0, [], engine_id="C", horizon_s=15.0) is False

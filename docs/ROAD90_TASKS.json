@@ -2174,6 +2174,15 @@
       "depends_on": [],
       "title": "P0 Simple three-line Telegram presentation behind validation gates",
       "evidence": "90194"
+    },
+    {
+      "id": "R90-235",
+      "owner": "CLAUDE",
+      "status": "READY",
+      "priority": 1,
+      "depends_on": [],
+      "title": "P0 Persistent low-latency inference worker (fast features every second; async slow models; stale rejection; latency measurement). Replaces R90-230 ID collision (90194).",
+      "evidence": "90194"
     }
   ]
 }

@@ -8,7 +8,7 @@ Status legend: VERIFIED COMPLETE | IN PROGRESS | READY TO EXECUTE | BLOCKED (rea
 - VERIFIED COMPLETE — Venue open/close metadata recorded per market.
 - VERIFIED COMPLETE — Single-instance supervisor with lock file and logon task `KalshiResearchRecorderSupervisor` (Limited, current user).
 - VERIFIED COMPLETE — Market-message heartbeat watchdog (periodic log records no longer count as progress). Tested only by restart; a dedicated silent-feed test is still needed.
-- IN PROGRESS — Snapshot recovery verified on reconnect (new connection resubscribes all markets); a gap-triggered resubscribe is not yet exercised live.
+- VERIFIED COMPLETE (offline; no live gap has occurred yet) — Gap path forces reconnect with an invalidation record, and reconnect resubscribes all markets from fresh snapshots (`tests/test_research_road90_recorder_gap.py`, 2 tests).
 - READY TO EXECUTE — Disk-floor stop: implemented, not yet exercised.
 - VERIFIED COMPLETE — Reason-coded accounting: every excluded candidate is counted by reason and side (13 dataset tests, commit 8ec0928).
 

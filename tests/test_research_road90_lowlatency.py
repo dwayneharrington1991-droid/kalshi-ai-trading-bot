@@ -134,3 +134,18 @@ def test_v1_candidates_are_recorded_from_live_ticks(tmp_path):
     assert w.counts["flip_v1:candidate_recorded"] == 1
     import research_road90_ledger as LG
     assert len([r for r in LG.read(tmp_path / "v1.jsonl") if r.get("kind") == "prediction"]) == 3
+
+
+def test_live_candidate_is_routed_and_suppressed_by_the_closed_gate(tmp_path):
+    import research_road90_delivery as D
+    import research_road90_v1_gate as G
+    base = time.time()
+    tr = D.MockTransport()
+    pipeline = D.Pipeline(tr, clock=time.time)
+    w = LL.Worker({}, v1_ledger=tmp_path / "v1.jsonl",
+                  route=lambda tk, t, c: G.route(pipeline, tk, t, c))
+    w.on_tick("KX-30", base - 5.0, 0.040, 0.050)
+    w.on_tick("KX-30", base, 0.044, 0.056)
+    w.close()
+    assert w.counts["route:suppressed"] == 1
+    assert tr.sent == []

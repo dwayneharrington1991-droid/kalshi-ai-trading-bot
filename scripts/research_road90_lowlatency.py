@@ -151,9 +151,11 @@ class ProcessSlowWorker:
 
 class Worker:
     def __init__(self, forecasters: dict, log_path: Path | None = None, slow: dict | None = None,
-                 flip_ledger: Path | None = None, v1_ledger: Path | None = None):
+                 flip_ledger: Path | None = None, v1_ledger: Path | None = None, route=None):
         self.fast = FastFeatures()
         self.v1 = None
+        self.route = route              # optional gated delivery route: fn(ticker, t, cand) -> result dict (90209)
+        self.route_latency = collections.deque(maxlen=RESERVOIR)
         self.v1_ledger = v1_ledger
         self._v1_last: dict = {}
         if v1_ledger is not None:
@@ -227,6 +229,12 @@ class Worker:
                         self._V1.record_v1(self.v1_ledger, ticker, t, cand)
                         self._emit({"kind": "flip_v1", "status": "candidate_recorded", "ticker": ticker, "t": t,
                                     "side": cand["side"], "entry_ask_c": cand["entry_ask_c"]})
+                        if self.route is not None:
+                            t_route = time.perf_counter()
+                            res = self.route(ticker, t, cand)
+                            self.route_latency.append(time.perf_counter() - t_route)
+                            self._emit({"kind": "route", "status": res.get("status"), "reason": res.get("reason"),
+                                        "ticker": ticker, "t": t})
                     except Exception as exc:  # noqa: BLE001 - refused records are logged, never fatal
                         self._emit({"kind": "flip_v1", "status": "record_refused", "ticker": ticker, "t": t,
                                     "error": str(exc)[:160]})

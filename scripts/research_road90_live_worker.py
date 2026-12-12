@@ -96,7 +96,11 @@ if __name__ == "__main__":
     ledger = Path.home() / ".kalshi-research" / "prospective" / "flip_v0.jsonl"
     ledger.parent.mkdir(parents=True, exist_ok=True)
     v1_ledger = Path.home() / ".kalshi-research" / "prospective" / "flip_v1.jsonl"
-    w = LL.Worker({}, slow=slow, flip_ledger=ledger, v1_ledger=v1_ledger)
+    import research_road90_delivery as D
+    import research_road90_v1_gate as G
+    pipeline = D.Pipeline(D.MockTransport(), clock=time.time)   # mock transport: no network, nothing sent live
+    w = LL.Worker({}, slow=slow, flip_ledger=ledger, v1_ledger=v1_ledger,
+                  route=lambda tk, t, c: G.route(pipeline, tk, t, c))
     loaded, failed, load_s = ({n: True for n in slow}, {}, {})
     summary = run(secs, log, w)
     summary["models_loaded"] = sorted(loaded)
@@ -104,5 +108,8 @@ if __name__ == "__main__":
     summary["model_load_s"] = load_s
     summary["slow_data_to_prediction_p50_s"] = {n: sorted(d)[len(d) // 2] for n, d in w.slow_latencies.items() if d}
     summary["slow_counts"] = {k: v for k, v in w.counts.items() if k.startswith("slow:")}
+    summary["route_counts"] = {k: v for k, v in w.counts.items() if k.startswith("route:")}
+    summary["route_latency_p50_s"] = (sorted(w.route_latency)[len(w.route_latency) // 2] if w.route_latency else None)
+    summary["mock_transport_sent"] = len(pipeline.transport.sent)
     print(json.dumps(summary, indent=1, default=str))
     w.close()

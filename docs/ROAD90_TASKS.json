@@ -1888,7 +1888,9 @@
       "owner": "CLAUDE",
       "status": "READY",
       "priority": 12,
-      "depends_on": [],
+      "depends_on": [
+        "R90-211"
+      ],
       "title": "Connect automatic training orchestration to persistent supervisor",
       "evidence": null
     },
@@ -1897,7 +1899,10 @@
       "owner": "CLAUDE",
       "status": "READY",
       "priority": 13,
-      "depends_on": [],
+      "depends_on": [
+        "R90-207",
+        "R90-208"
+      ],
       "title": "Run continuous local shadow inference with no orders or live alerts",
       "evidence": null
     },
@@ -1924,7 +1929,9 @@
       "owner": "CLAUDE",
       "status": "READY",
       "priority": 16,
-      "depends_on": [],
+      "depends_on": [
+        "R90-213"
+      ],
       "title": "Integrate qualified Telegram research delivery and latency measurement",
       "evidence": null
     },
@@ -1942,7 +1949,9 @@
       "owner": "CLAUDE",
       "status": "READY",
       "priority": 18,
-      "depends_on": [],
+      "depends_on": [
+        "R90-217"
+      ],
       "title": "Connect accuracy and hypothetical net expectancy scoreboards",
       "evidence": null
     },
@@ -1960,8 +1969,106 @@
       "owner": "CLAUDE",
       "status": "READY",
       "priority": 20,
-      "depends_on": [],
+      "depends_on": [
+        "R90-201"
+      ],
       "title": "Run final regression tests and reconcile Codex handoff",
+      "evidence": null
+    },
+    {
+      "id": "R90-221",
+      "title": "Verify signed CVD against real synchronized executed trades",
+      "depends_on": [
+        "R90-202",
+        "R90-203"
+      ],
+      "status": "WAITING FOR DATA",
+      "owner": "CLAUDE",
+      "priority": 40,
+      "evidence": null
+    },
+    {
+      "id": "R90-222",
+      "title": "Fit and calibrate eligible neural and forecasting models using independent chronological data",
+      "depends_on": [
+        "R90-209",
+        "R90-210",
+        "R90-212"
+      ],
+      "status": "WAITING FOR DATA",
+      "owner": "CLAUDE",
+      "priority": 41,
+      "evidence": null
+    },
+    {
+      "id": "R90-223",
+      "title": "Fit and validate independent MASTER ensemble against market and momentum baselines",
+      "depends_on": [
+        "R90-207",
+        "R90-222"
+      ],
+      "status": "WAITING FOR DATA",
+      "owner": "CLAUDE",
+      "priority": 42,
+      "evidence": null
+    },
+    {
+      "id": "R90-224",
+      "title": "Validate executable scalp price targets and intelligent SELL after fees and reaction delays",
+      "depends_on": [
+        "R90-214",
+        "R90-223"
+      ],
+      "status": "WAITING FOR DATA",
+      "owner": "CLAUDE",
+      "priority": 43,
+      "evidence": null
+    },
+    {
+      "id": "R90-225",
+      "title": "Validate genuine anticipatory FLIP warnings, usable lead time, false and missed alarms",
+      "depends_on": [
+        "R90-215",
+        "R90-223"
+      ],
+      "status": "WAITING FOR DATA",
+      "owner": "CLAUDE",
+      "priority": 44,
+      "evidence": null
+    },
+    {
+      "id": "R90-226",
+      "title": "Validate live research notification eligibility separately per prediction type; keep unvalidated messages disabled",
+      "depends_on": [
+        "R90-216",
+        "R90-224",
+        "R90-225"
+      ],
+      "status": "WAITING FOR DATA",
+      "owner": "CLAUDE",
+      "priority": 45,
+      "evidence": null
+    },
+    {
+      "id": "R90-227",
+      "title": "Verify supervisor and recorder persistence with the interactive session closed",
+      "depends_on": [
+        "R90-219"
+      ],
+      "status": "WAITING FOR OWNER",
+      "owner": "CLAUDE",
+      "priority": 46,
+      "evidence": null
+    },
+    {
+      "id": "R90-228",
+      "title": "Verify exact integrated commit hosted Linux CI after final regression run",
+      "depends_on": [
+        "R90-220"
+      ],
+      "status": "WAITING FOR CI",
+      "owner": "CLAUDE",
+      "priority": 47,
       "evidence": null
     }
   ]

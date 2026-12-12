@@ -207,8 +207,8 @@ def disk_ok(path: Path) -> bool:
     return shutil.disk_usage(path).free >= MIN_FREE_BYTES
 
 
-async def discover(current_refresh: float, writer: Writer) -> tuple:
-    """Run discovery in a worker thread. Returns (tickers or None, next_check_time)."""
+async def discover(writer: Writer) -> tuple:
+    """Runs as its own task (see session). Returns (tickers or None, next_check_time)."""
     try:
         tickers = await asyncio.to_thread(open_market_tickers)
         return set(tickers), time.time() + ROTATE_SECONDS
@@ -224,71 +224,80 @@ class ReconnectRequired(Exception):
 
 async def session(ws, writer: Writer, subscribed: set, tracker: SequenceTracker,
                   deadline: float, stop_path: Path) -> None:
-    """One connection: rotate markets, record, check freshness, and reconnect on a gap or stall."""
+    """One connection. Discovery runs as its own task and is collected only when finished, so the
+    receive loop never waits on the market listing. Reconnects on a gap, stall or unacknowledged
+    subscription."""
     cmd_id = 0
     next_discovery = 0.0
+    discovery = None
     next_freshness = time.time() + 60
     next_disk = time.time() + 60
     last_message = time.time()
     last_by_market: dict = {}
     pending_subscribe_at = None
     acked = set()
-    while time.time() < deadline:
-        now = time.time()
-        if now >= next_discovery:
-            current, next_discovery = await discover(0, writer)
-            if current is not None:
-                new = sorted(current - subscribed)
-                if new:
-                    cmd_id += 1
-                    await ws.send(json.dumps({"id": cmd_id, "cmd": "subscribe",
-                                              "params": {"channels": CHANNELS, "market_tickers": new}}))
-                    subscribed |= set(new)
-                    pending_subscribe_at = now
-                    writer.write({"received_at": now, "type": "rotation_subscribe", "tickers": new})
-        if now >= next_disk:
-            next_disk = now + 60
-            if not disk_ok(writer.dir):
-                writer.write({"received_at": now, "type": "stopped", "reason": "low_disk"})
-                raise SystemExit("stopped: below free-disk floor; no data deleted")
-        if now >= next_freshness:
-            next_freshness = now + 60
-            stale = [m for m, t in last_by_market.items() if now - t > FRESH_SECONDS]
-            writer.write({"received_at": now, "type": "freshness", "subscribed": len(subscribed),
-                          "stale_markets": len(stale), "acked_channels": sorted(acked)})
-        if pending_subscribe_at and not acked and now - pending_subscribe_at > ACK_TIMEOUT:
-            raise ReconnectRequired("subscribe not acknowledged")
-        if os.path.exists(stop_path):
-            writer.write({"received_at": now, "type": "stopped", "reason": "stop_file"})
-            return
-        writer.maybe_flush(now)
-        try:
-            raw = await asyncio.wait_for(ws.recv(), timeout=2)
-        except asyncio.TimeoutError:
-            if time.time() - last_message > STALL_SECONDS:
-                raise ReconnectRequired("stalled: no market messages")
-            continue
-        received = time.time()
-        last_message = received
-        msg = json.loads(raw)
-        mtype = msg.get("type")
-        if mtype == "subscribed":
-            acked.add(msg.get("msg", {}).get("channel"))
-            writer.write({"received_at": received, "type": "subscribed", "msg": msg.get("msg", {})})
-            continue
-        sid = msg.get("sid")
-        seq = msg.get("seq")
-        status = tracker.check(sid, seq)
-        body = msg.get("msg", {})
-        ticker = body.get("market_ticker")
-        if ticker:
-            last_by_market[ticker] = received
-        writer.write({"received_at": received, "type": mtype, "sid": sid, "seq": seq,
-                      "seq_status": status, "msg": body})
-        if status.startswith("gap"):
-            # Fresh snapshots are required for every market on this subscription; reconnect to get them.
-            writer.write({"received_at": received, "type": "gap_invalidated", "status": status})
-            raise ReconnectRequired(f"sequence {status}")
+    try:
+        while time.time() < deadline:
+            now = time.time()
+            if discovery is None and now >= next_discovery:
+                discovery = asyncio.create_task(discover(writer))
+            if discovery is not None and discovery.done():
+                current, next_discovery = discovery.result()
+                discovery = None
+                if current is not None:
+                    new = sorted(current - subscribed)
+                    if new:
+                        cmd_id += 1
+                        await ws.send(json.dumps({"id": cmd_id, "cmd": "subscribe",
+                                                  "params": {"channels": CHANNELS, "market_tickers": new}}))
+                        subscribed |= set(new)
+                        pending_subscribe_at = now
+                        writer.write({"received_at": now, "type": "rotation_subscribe", "tickers": new})
+            if now >= next_disk:
+                next_disk = now + 60
+                if not disk_ok(writer.dir):
+                    writer.write({"received_at": now, "type": "stopped", "reason": "low_disk"})
+                    raise SystemExit("stopped: below free-disk floor; no data deleted")
+            if now >= next_freshness:
+                next_freshness = now + 60
+                stale = [m for m, t in last_by_market.items() if now - t > FRESH_SECONDS]
+                writer.write({"received_at": now, "type": "freshness", "subscribed": len(subscribed),
+                              "stale_markets": len(stale), "acked_channels": sorted(acked)})
+            if pending_subscribe_at and not acked and now - pending_subscribe_at > ACK_TIMEOUT:
+                raise ReconnectRequired("subscribe not acknowledged")
+            if os.path.exists(stop_path):
+                writer.write({"received_at": now, "type": "stopped", "reason": "stop_file"})
+                return
+            writer.maybe_flush(now)
+            try:
+                raw = await asyncio.wait_for(ws.recv(), timeout=2)
+            except asyncio.TimeoutError:
+                if time.time() - last_message > STALL_SECONDS:
+                    raise ReconnectRequired("stalled: no market messages")
+                continue
+            received = time.time()
+            last_message = received
+            msg = json.loads(raw)
+            mtype = msg.get("type")
+            if mtype == "subscribed":
+                acked.add(msg.get("msg", {}).get("channel"))
+                writer.write({"received_at": received, "type": "subscribed", "msg": msg.get("msg", {})})
+                continue
+            sid = msg.get("sid")
+            seq = msg.get("seq")
+            status = tracker.check(sid, seq)
+            body = msg.get("msg", {})
+            ticker = body.get("market_ticker")
+            if ticker:
+                last_by_market[ticker] = received
+            writer.write({"received_at": received, "type": mtype, "sid": sid, "seq": seq,
+                          "seq_status": status, "msg": body})
+            if status.startswith("gap"):
+                writer.write({"received_at": received, "type": "gap_invalidated", "status": status})
+                raise ReconnectRequired(f"sequence {status}")
+    finally:
+        if discovery is not None:
+            discovery.cancel()
 
 
 async def record(out_dir: Path, seconds: int, stop_path: Path) -> None:
@@ -307,7 +316,8 @@ async def record(out_dir: Path, seconds: int, stop_path: Path) -> None:
             tracker = SequenceTracker()
             try:
                 headers = auth_headers(key, kind, key_id)
-                async with websockets.connect(WS_URL, additional_headers=headers) as ws:
+                writer.write({"received_at": time.time(), "type": "connecting"})
+                async with websockets.connect(WS_URL, additional_headers=headers, open_timeout=20) as ws:
                     attempt = 0
                     writer.write({"received_at": time.time(), "type": "connected", "key_type": kind})
                     await session(ws, writer, subscribed, tracker, deadline, stop_path)

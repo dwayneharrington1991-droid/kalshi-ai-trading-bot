@@ -84,3 +84,13 @@ verification all exist. "Software complete" and "validated" are separate columns
 - Cumulative V1 (13 unique candidates, 39 records; ledger verified before and after):
   - 10 s: 2 attained, 11 incorrect. 15 s: 2 attained, 11 incorrect. 20 s: 2 attained, 10 incorrect, 1 unresolvable.
 - Not an accuracy claim: 13 candidates, no matched baseline. Scored with the predetermined V1 definitions.
+
+## Zero-shot forecaster evaluation on protected recordings (90212) — REPORTING ONLY, no selection
+- Pre-registered in docs/ROAD90_ZEROSHOT_PREREG.md (b47b2bf; grid clarification fa8f8fb). Seed 212; 400 decisions over 77 markets.
+  Raw results local: ~/.kalshi-research/zeroshot/zeroshot_eval_1797112748.json.
+- Directional accuracy (YES side, non-zero moves; Wilson 95%) is 0.48 to 0.56 across all models and horizons. Most intervals include 0.5.
+  Exceptions that exclude 0.5: Chronos-2 at 10 s (0.557, 0.506 to 0.607) and 120 s (0.565, 0.516 to 0.613). These are 30 cells
+  without multiplicity correction and are reported, not claimed.
+- Every model's MAE is higher than the persistence baseline (mid held flat) at every horizon, e.g. 120 s: TimesFM 13.5c,
+  Chronos-2 13.0c, persistence 12.3c.
+- No model is promoted, selected, calibrated or used for Telegram. The protected results are not used to tune anything.

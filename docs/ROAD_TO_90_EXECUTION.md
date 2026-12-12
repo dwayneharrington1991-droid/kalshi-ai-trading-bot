@@ -14,7 +14,8 @@ Labels on assignment headers are informational only. Previous completion notes a
 - [x] Gap path forces reconnect with an invalidation record; reconnect resubscribes from fresh snapshots (2 offline tests).
 - [x] Disk-floor stop, checked at session start (offline test).
 - [x] Silent-feed test: a stub child that never reports market messages is killed and restarted by the watchdog; a healthy stub is not restarted; a transient unreadable heartbeat keeps the last good value; STOP ends a healthy running child promptly (5 tests, `tests/test_research_road90_supervisor_watchdog.py`). Defects found and fixed: (a) a transient read error fell back to the start time and killed a healthy recorder (measured: 1 fallback in 224 reads under concurrent rewrites); (b) STOP was checked only after the child exited, so a healthy recorder could run up to 12 h after STOP. The desktop supervisor runs the old code until its next restart; restart is not yet performed.
-- [ ] Live gap exercise: confirm on the live recording that a gap, when it occurs, produces an invalidation record and a reconnect.
+- [ ] Live gap exercise: confirm on the live recording that a gap, when it occurs, produces an invalidation record and a reconnect. [AWAITING DATA: a live Kalshi sequence gap event; none has occurred in the 11 recording files scanned]
+  - Scan result: 0 `gap_invalidated` records. 3 `reconnect` records, all `stalled: no market messages` (watchdog path, not sequence gap), each followed by `connecting` and resubscription (`connected` 9, `rotation_subscribe` 18). Offline gap path remains covered by the 2 gap tests. Eight recording files end without a gzip trailer (EOFError after the last complete record); the scanner keeps all records before the error. Not forced: a gap cannot be induced on the live feed without disrupting it.
 
 ## 2. Dataset and reconstruction (verified)
 - [x] Order-book reconstruction (6 tests).

@@ -1,6 +1,6 @@
 """Stop hook for ROAD TO 90 continuous execution.
 
-Blocks a normal turn end only while docs/ROAD_TO_90_EXECUTION.md lists READY TO EXECUTE items.
+Blocks a normal turn end only while docs/ROAD_TO_90_EXECUTION.md lists READY TO EXECUTE or IN PROGRESS items.
 It does NOT grant or bypass any permission; it only decides whether the turn may end.
 
 Protections:
@@ -35,7 +35,7 @@ def ready_items() -> list:
         return []
     items = []
     for line in QUEUE.read_text(encoding="utf-8").splitlines():
-        if line.startswith("- READY TO EXECUTE"):
+        if line.startswith("- READY TO EXECUTE") or line.startswith("- IN PROGRESS"):
             items.append(line[2:].strip())
     return items
 

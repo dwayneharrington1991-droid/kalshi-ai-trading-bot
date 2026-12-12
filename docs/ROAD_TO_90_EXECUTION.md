@@ -20,7 +20,7 @@ Status legend: VERIFIED COMPLETE | IN PROGRESS | READY TO EXECUTE | BLOCKED (rea
 
 ## Predictive components (none trained or live)
 - AWAITING DATA — Baseline model on recorded 35–45¢ candidates (needs days of data).
-- READY TO EXECUTE — Outcome ledger.
+- VERIFIED COMPLETE — Outcome ledger: append-only, digest-checked, outcomes refused before horizon, unresolved kept in denominator (`scripts/research_road90_ledger.py`, 6 tests).
 - READY TO EXECUTE — SCALP CALL / SELL WATCH dry-run formatter (no delivery).
 - READY TO EXECUTE — Setup detectors with matched price-only and momentum baselines.
 - BLOCKED — Existing neural architectures (DeepLOB, TLOB, LiT, LOBERT, TCN, GRU, attention): need an eligible high-resolution training set; a compatibility check against Codex's training utilities is not yet done.
@@ -28,7 +28,7 @@ Status legend: VERIFIED COMPLETE | IN PROGRESS | READY TO EXECUTE | BLOCKED (rea
 - BLOCKED — Codex `research_road90_sell_timing.py`: not found on any reachable branch; reimplementation not started.
 
 ## Session control
-- VERIFIED COMPLETE (direct tests) — Stop gate `.claude/hooks/road90_stop_gate.py` with retry bound and emergency stop (commit 5632c59). Live effect inside a Claude Code session is NOT yet verified.
+- IN PROGRESS — Stop gate `.claude/hooks/road90_stop_gate.py`. Root cause of the earlier failure: the active session's project directory is `repo`, which had no hook. Hook is now registered in `repo/.claude/settings.local.json` (local, excluded from git) and its exact command returns a valid block response. Live firing still to be confirmed from `wt-pr21/.claude/state/road90_gate.log` after a turn ends.
 
 ## Protected studies
 - BIDSHADOW-2 and MASTER v1 untouched.

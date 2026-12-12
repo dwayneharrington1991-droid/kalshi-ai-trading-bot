@@ -17,6 +17,7 @@ import research_road90_book as BK  # noqa: E402
 import research_road90_feed_driver as FD  # noqa: E402
 import research_road90_lowlatency as LL  # noqa: E402
 
+LIVE_WINDOW_S = 5.0
 RECORD_DIR = Path.home() / ".kalshi-research" / "recordings"
 
 
@@ -43,7 +44,9 @@ def run(seconds: float, log: Path, worker: LL.Worker, poll_s: float = 0.25) -> d
         if not batch:
             time.sleep(poll_s)
             continue
-        n = FD.drive_records(batch, worker)
+        # Only messages received in the last LIVE_WINDOW_S are emitted; older backlog just rebuilds the books, so the
+        # latency and lag reported are for live data, not replay (90198).
+        n = FD.drive_records(batch, worker, books, emit_from=time.time() - LIVE_WINDOW_S)
         ticks += n
         with open(log, "a", encoding="utf-8") as fh:
             fh.write(json.dumps({"utc": time.time(), "file": current.name, "records": len(batch),
@@ -80,8 +83,12 @@ if __name__ == "__main__":
     secs = float(sys.argv[1]) if len(sys.argv) > 1 else 60.0
     log = Path(sys.argv[2]) if len(sys.argv) > 2 else Path.home() / ".kalshi-research" / "live_worker_log.jsonl"
     with_models = len(sys.argv) > 3 and sys.argv[3] == "models"
-    loaded, failed, load_s = load_resident() if with_models else ({}, {}, {})
-    w = LL.Worker(loaded)
+    slow = {}
+    if with_models:
+        scripts_dir = HERE
+        slow = {n: LL.ProcessSlowWorker(n, scripts_dir) for n in MODELS}   # each model loads once in its own process
+    w = LL.Worker({}, slow=slow)
+    loaded, failed, load_s = ({n: True for n in slow}, {}, {})
     summary = run(secs, log, w)
     summary["models_loaded"] = sorted(loaded)
     summary["models_failed"] = failed

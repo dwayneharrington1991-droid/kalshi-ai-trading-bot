@@ -84,10 +84,75 @@ RECORD_CAP = 5000          # bounded memory: only the newest records are kept in
 RESERVOIR = 100000
 
 
+def _child_main(name: str, conn, scripts_dir: str) -> None:
+    """Child process: loads ONE forecaster once, then serves requests over its pipe. Load failures are reported."""
+    import os
+    import sys
+    os.environ.setdefault("HF_HUB_OFFLINE", "1")
+    sys.path.insert(0, scripts_dir)
+    try:
+        import research_road90_price_dev_run as DR
+        fn, _ = DR.load_forecaster(name)
+    except BaseException as exc:  # noqa: BLE001
+        conn.send(("load_error", f"{type(exc).__name__}: {str(exc)[:160]}"))
+        return
+    while True:
+        msg = conn.recv()
+        if msg is None:
+            break
+        values, steps = msg
+        try:
+            conn.send(("ok", fn(values, steps)))
+        except Exception as exc:  # noqa: BLE001 - reported per request, never fatal to the child
+            conn.send(("error", f"{type(exc).__name__}: {str(exc)[:160]}"))
+
+
+class ProcessSlowWorker:
+    """One forecaster in its OWN process (90198): model work cannot starve the fast path's GIL. The parent only
+    sends a request and polls a pipe without blocking."""
+
+    def __init__(self, name: str, scripts_dir: Path):
+        import multiprocessing as mp
+        self.name = name
+        ctx = mp.get_context("spawn")
+        self.parent, child = ctx.Pipe()
+        self.proc = ctx.Process(target=_child_main, args=(name, child, str(scripts_dir)), daemon=True)
+        self.proc.start()
+        self.busy = None          # t_data of the in-flight request
+
+    def submit(self, context, t_data: float) -> str:
+        if self.busy is not None:
+            return "skipped_busy"
+        self.parent.send((context["values"], context["steps"]))
+        self.busy = t_data
+        return "submitted"
+
+    def collect(self, now: float):
+        if self.busy is None or not self.parent.poll(0):
+            return None
+        kind, payload = self.parent.recv()
+        t_data, self.busy = self.busy, None
+        if kind in ("error", "load_error"):
+            return ("engine_error", {"error": payload}, None)
+        timing = {"data_to_prediction_s": round(now - t_data, 4)}
+        if now - t_data > MAX_AGE_S:
+            return ("stale_rejected", None, timing)
+        return ("ok", payload, timing)
+
+    def close(self):
+        try:
+            self.parent.send(None)
+        except OSError:
+            pass
+        self.proc.join(5)
+        if self.proc.is_alive():
+            self.proc.terminate()
+
+
 class Worker:
-    def __init__(self, forecasters: dict, log_path: Path | None = None):
+    def __init__(self, forecasters: dict, log_path: Path | None = None, slow: dict | None = None):
         self.fast = FastFeatures()
-        self.slow = {n: SlowWorker(n, f) for n, f in forecasters.items()}
+        self.slow = slow if slow is not None else {n: SlowWorker(n, f) for n, f in forecasters.items()}
         self.log_path = log_path
         self.records = collections.deque(maxlen=RECORD_CAP)
         self.counts = collections.Counter()

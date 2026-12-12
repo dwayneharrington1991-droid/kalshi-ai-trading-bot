@@ -40,3 +40,26 @@ def test_live_tail_reads_only_new_data_from_a_growing_gzip(tmp_path):
     got2 = tail.poll()
     assert [r["received_at"] for r in got2] == [2.0]         # the first record is not re-delivered
     assert tail.poll() == []
+
+
+def test_book_state_persists_across_batches(tmp_path):
+    # snapshot arrives in one batch, a delta in the next: the delta must still produce a valid top
+    snap = {"market_ticker": "KX-4", "yes_dollars_fp": [["0.40", "10"]], "no_dollars_fp": [["0.50", "10"]]}
+    delta = {"market_ticker": "KX-4", "side": "yes", "price_dollars": "0.44", "delta_fp": "5"}
+    books: dict = {}
+    w = LL.Worker({})
+    FD.drive_records([{"type": "orderbook_snapshot", "received_at": 1.0, "msg": snap}], w, books)
+    n = FD.drive_records([{"type": "orderbook_delta", "received_at": 2.0, "msg": delta}], w, books)
+    assert n == 1                                            # the second batch produced a tick
+    assert [r["t"] for r in w.records if r["kind"] == "fast"][-1] == 2.0
+
+
+def test_backlog_updates_books_but_only_recent_records_are_emitted():
+    snap = {"market_ticker": "KX-5", "yes_dollars_fp": [["0.40", "10"]], "no_dollars_fp": [["0.50", "10"]]}
+    delta = {"market_ticker": "KX-5", "side": "yes", "price_dollars": "0.44", "delta_fp": "5"}
+    books: dict = {}
+    w = LL.Worker({})
+    old = FD.drive_records([{"type": "orderbook_snapshot", "received_at": 100.0, "msg": snap}], w, books, emit_from=1000.0)
+    new = FD.drive_records([{"type": "orderbook_delta", "received_at": 1001.0, "msg": delta}], w, books, emit_from=1000.0)
+    assert old == 0 and new == 1                             # the old record built the book but was not emitted
+    assert [r["t"] for r in w.records if r["kind"] == "fast"] == [1001.0]

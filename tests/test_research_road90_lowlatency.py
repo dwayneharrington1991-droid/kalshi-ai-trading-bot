@@ -60,3 +60,32 @@ def test_slow_job_abstains_until_enough_one_second_history():
     w.close()
     assert w.counts["slow:insufficient_context"] == 10     # never a made-up prediction before MIN_CONTEXT
     assert seen == []
+
+
+def _echo_child(conn):
+    """Module-level so the spawn start method can pickle it. Mirrors _child_main's request protocol."""
+    while True:
+        msg = conn.recv()
+        if msg is None:
+            break
+        conn.send(("ok", {"median": [len(msg[0])]}))
+
+
+def test_process_worker_returns_result_from_a_child_and_keeps_fast_path_free():
+    # a real child process with a tiny fake forecaster: exercised through the public submit/collect contract
+    import multiprocessing as mp
+    ctx = mp.get_context("spawn")
+    parent, child = ctx.Pipe()
+    proc = ctx.Process(target=_echo_child, args=(child,), daemon=True)
+    proc.start()
+    pw = LL.ProcessSlowWorker.__new__(LL.ProcessSlowWorker)
+    pw.name, pw.parent, pw.proc, pw.busy = "echo", parent, proc, None
+    assert pw.submit({"values": [0.4] * 70, "steps": 3}, time.time()) == "submitted"
+    assert pw.submit({"values": [0.4] * 70, "steps": 3}, time.time()) == "skipped_busy"
+    deadline = time.time() + 20
+    res = None
+    while res is None and time.time() < deadline:
+        res = pw.collect(time.time())
+        time.sleep(0.01)
+    pw.close()
+    assert res is not None and res[0] == "ok" and res[1] == {"median": [70]}

@@ -20,3 +20,14 @@ verification all exist. "Software complete" and "validated" are separate columns
 1. Connect the worker to the live recorder feed and keep it running (1).
 2. Build BUY and SELL forecasters that abstain without a validated holdout (2).
 3. Build a FLIP detector that is scored on held-out data before any alert (3).
+
+
+## Live measurement (90198), 150 s run on the live recorder file, four resident models, each in its own process
+- Live ticks processed (messages received in the last 5 s only): 46,887 (~313 per second).
+- Fast path per tick: p50 4.4 us, p99 19 us.
+- Data lag (processing time minus receipt): p50 1.5 s, p99 4.3 s, last 0.39 s.
+- Slow predictions: 53 ok; 14 stale-rejected; 56,349 skipped because the model was still busy; 131,128 abstained (insufficient context).
+- Data-to-prediction (per model, median): TiRex 5.1 s, TimesFM 5.1 s, Chronos-2 3.2 s, Chronos-Bolt 2.6 s.
+  These sit at or near the 5 s staleness limit, so many results are rejected or skipped. This is the current real-time bottleneck.
+- Rollover: NOT yet verified (no market change observed in a 150 s window). Needs a run spanning a 15-minute boundary.
+- Backlog replay speed (about 1.4 million messages per 150 s) is NOT real-time latency and is not reported as such.

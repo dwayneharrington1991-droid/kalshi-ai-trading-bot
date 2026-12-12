@@ -48,9 +48,12 @@ class GzipTail:
         return recs
 
 
-def drive_records(records, worker: LL.Worker) -> int:
-    """Apply records to their markets' books and feed every valid top to the worker. Returns ticks delivered."""
-    books: dict = {}
+def drive_records(records, worker: LL.Worker, books: dict | None = None, emit_from: float = 0.0) -> int:
+    """Apply records to their markets' books and feed every valid top to the worker. Returns ticks delivered.
+    Pass the same `books` dict across batches: book state must persist between polls (90198 bug fix: a fresh dict per
+    poll dropped every snapshot, so later deltas never formed a valid book and no ticks were produced)."""
+    if books is None:
+        books = {}
     delivered = 0
     for rec in records:
         rtype = rec.get("type")
@@ -74,7 +77,7 @@ def drive_records(records, worker: LL.Worker) -> int:
         else:
             continue
         top = books[tk].top()
-        if top is not None:
+        if top is not None and received >= emit_from:       # older records only update the books (backlog catch-up)
             worker.on_tick(tk, received, float(top["bid"]), float(top["ask"]))
             delivered += 1
     return delivered

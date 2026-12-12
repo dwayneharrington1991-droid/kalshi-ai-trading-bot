@@ -110,7 +110,7 @@ The fixed policy grid chooses thresholds using only expanding-training folds, af
 Compute `research_road90_breakthrough.protocol_sha256()` from the reviewed checkout. In the fresh registry, declare `road90_breakthrough.protocol_sha256`, `include_flow` (boolean) and `engine_versions` (exact optional A–K producer versions). Quote manifests and engine packets are identical to the earlier handoff. If flow is included, the private gzipped CSV fields are `venue,status,ts,mid,buy_1s,sell_1s,trade_cov_s`. Use the genuine closed-bucket **receipt** clock for `ts`. The paired JSON receipt requires `schema: road90-received-flow.v1`, `registry_sha256`, `phase`, `flow_sha256`, `bytes`, and `timestamp_semantics: closed_bucket_received_at`. The receiver independently verifies the payload and receipt digests. Do not relabel an older bucket-open or event clock to make it pass. If the field is unavailable, leave flow off in a versioned registry and record the missing source.
 
 ```bash
-OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTHONPATH="$PWD:$PWD/scripts" \
+SLEDGEHAMMER_OFFBOX_WORKER=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTHONPATH="$PWD:$PWD/scripts" \
   python scripts/research_road90_breakthrough.py \
   --registry "$REGISTRY" --registry-sha256 "$REGISTRY_SHA" --delay 5 \
   --fit-quotes "$FIT_BUNDLE" --fit-quotes-sha256 "$FIT_MANIFEST_SHA" \

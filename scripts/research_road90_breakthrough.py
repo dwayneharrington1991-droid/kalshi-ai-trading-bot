@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from registry_fingerprints import closure
+from research_engine_c_streamed import preflight
 from research_lower_price_scalps import DELAYS, load_verified_flow
 from research_master_coordination import entry_bands, guard_cohort
 from research_road90 import (HORIZONS, MIN_MARKETS, collect, fields, index_engines, matched_random, markets_count,
@@ -190,6 +191,7 @@ def main():
             raise ValueError("invalid registered breakthrough experiment")
         if not max(plan.frozen, plan.spans["calibration"][1]) <= utc_now() < plan.spans["prospective"][0]:
             raise ValueError("only released development data in the registered gap are allowed")
+        preflight()
         engines, flow = {}, {}
         for phase in ("fit", "calibration"):
             def pair(kind):

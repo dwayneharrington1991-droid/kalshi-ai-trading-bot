@@ -68,3 +68,21 @@ def test_flow_rejects_unattested_bucket_timestamps(tmp_path):
                                    "flow_sha256": digest, "timestamp_semantics": "bucket_open"}))
     with pytest.raises(ValueError, match="closed-bucket"):
         trial.flow_projection(path, digest, receipt, hashlib.sha256(receipt.read_bytes()).hexdigest(), plan, "fit")
+
+
+def test_cli_requires_offbox_before_opening_phase_packets(monkeypatch, capsys):
+    plan = Registry("pin", {"fit": (0, 900), "calibration": (1800, 2700), "prospective": (3600, 4500)}, 0)
+    monkeypatch.setattr(trial, "registry", lambda *args: plan)
+    monkeypatch.setattr(trial, "guard_cohort", lambda *args: None)
+    monkeypatch.setattr(trial, "pinned_json", lambda *args: {"road90_breakthrough": {
+        "protocol_sha256": "protocol", "engine_versions": {}, "include_flow": False}})
+    monkeypatch.setattr(trial, "protocol_sha256", lambda: "protocol")
+    monkeypatch.setattr(trial, "utc_now", lambda: 3000)
+    monkeypatch.delenv("SLEDGEHAMMER_OFFBOX_WORKER", raising=False)
+    monkeypatch.setattr(trial, "phase_quotes", lambda *args: pytest.fail("opened quote archive before off-box preflight"))
+    monkeypatch.setattr(sys, "argv", ["road90", "--registry", "registry", "--registry-sha256", "pin",
+                                     "--fit-quotes", "fit", "--fit-quotes-sha256", "pin",
+                                     "--calibration-quotes", "cal", "--calibration-quotes-sha256", "pin"])
+    with pytest.raises(SystemExit):
+        trial.main()
+    assert "off-box worker" in capsys.readouterr().err

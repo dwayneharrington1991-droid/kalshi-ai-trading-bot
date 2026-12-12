@@ -10,6 +10,7 @@ Ledger file is local research data. Shadow outputs can be piped in, but nothing 
 from __future__ import annotations
 
 import json
+import math
 import os
 import uuid
 from pathlib import Path
@@ -17,6 +18,11 @@ from pathlib import Path
 
 class LedgerRefused(ValueError):
     pass
+
+
+def fee_cents(price: float, contracts: int = 1) -> int:
+    """Legacy research fee assumption, rounded up per order."""
+    return math.ceil(0.07 * contracts * price * (1.0 - price) * 100 - 1e-9)
 
 
 def _append(path: Path, obj: dict) -> None:

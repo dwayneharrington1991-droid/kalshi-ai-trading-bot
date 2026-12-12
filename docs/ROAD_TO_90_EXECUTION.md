@@ -1,0 +1,35 @@
+# ROAD TO 90 — persistent execution queue (branch integrate/road90-codex-chain)
+
+Status legend: VERIFIED COMPLETE | IN PROGRESS | READY TO EXECUTE | BLOCKED (reason) | AWAITING DATA
+
+## Infrastructure
+- VERIFIED COMPLETE — Read-only Kalshi WebSocket recorder with Ed25519 auth (`scripts/research_road90_ws_recorder.py`). Live run: 156,967 messages, zero gaps, both channels acknowledged.
+- VERIFIED COMPLETE — Nonblocking discovery (task-based; tested with a 3 s blocking listing).
+- VERIFIED COMPLETE — Venue open/close metadata recorded per market.
+- VERIFIED COMPLETE — Single-instance supervisor with lock file and logon task `KalshiResearchRecorderSupervisor` (Limited, current user).
+- VERIFIED COMPLETE — Market-message heartbeat watchdog (periodic log records no longer count as progress). Tested only by restart; a dedicated silent-feed test is still needed.
+- IN PROGRESS — Snapshot recovery verified on reconnect (new connection resubscribes all markets); a gap-triggered resubscribe is not yet exercised live.
+- READY TO EXECUTE — Disk-floor stop: implemented, not yet exercised.
+- READY TO EXECUTE — Dataset accounting that records rejected/unresolved candidates with reason codes (currently silent drops).
+
+## Dataset and reconstruction
+- VERIFIED COMPLETE — Order-book reconstruction, 6 tests (`scripts/research_road90_book.py`, `tests/test_research_road90_book.py`).
+- VERIFIED COMPLETE — Causal decision converter, both sides, bands, +5..+40¢ targets, 120–300 s horizons, venue timing; 12 tests across book and converter (`scripts/research_road90_dataset.py`).
+- READY TO EXECUTE — Reason-coded candidate ledger (see above).
+- BLOCKED — Executed trade flow / CVD: the recorder subscribes to orderbook_delta and ticker only. Trade-channel subscription is not yet verified and is not added.
+
+## Predictive components (none trained or live)
+- AWAITING DATA — Baseline model on recorded 35–45¢ candidates (needs days of data).
+- READY TO EXECUTE — Outcome ledger, SCALP CALL / SELL WATCH dry-run formatter.
+- READY TO EXECUTE — Setup detectors with matched price-only and momentum baselines.
+- BLOCKED — Existing neural architectures (DeepLOB, TLOB, LiT, LOBERT, TCN, GRU, attention): need an eligible high-resolution training set; a compatibility check against Codex's training utilities is not yet done.
+- BLOCKED — MASTER coordination: needs forward-only engine outputs.
+- BLOCKED — Codex `research_road90_sell_timing.py`: not found on any reachable branch; reimplementation not started.
+
+## Protected studies
+- BIDSHADOW-2 and MASTER v1 untouched.
+
+## Reproduce
+- Recorder self-test: `venv\Scripts\python.exe scripts\research_road90_ws_recorder.py --self-test`
+- Tests: `PYTHONPATH=scripts python -m pytest tests/test_research_road90_book.py tests/test_research_road90_dataset.py`
+- Supervisor: scheduled task `KalshiResearchRecorderSupervisor`; state in `~/.kalshi-research/` (never committed).

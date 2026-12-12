@@ -23,12 +23,17 @@ PROGRESS_SECONDS = 300  # no new output for this long while the child runs -> re
 RECORDINGS = KEY_DIR / "recordings"
 
 
+HEARTBEAT = KEY_DIR / "recorder_heartbeat.json"
+
+
 def newest_output_mtime(since: float) -> float:
-    """Latest modification time of a recording file, or `since` when none exists yet."""
-    files = list(RECORDINGS.glob("ws_*.jsonl.gz")) if RECORDINGS.exists() else []
-    if not files:
+    """Time of the last MARKET message the recorder reported (not periodic log records).
+    Falls back to `since` until the first heartbeat exists."""
+    try:
+        last = float(__import__("json").loads(HEARTBEAT.read_text(encoding="utf-8"))["last_market_message"])
+    except (OSError, ValueError, KeyError):
         return since
-    return max(max(f.stat().st_mtime for f in files), since)
+    return max(last, since)
 
 
 def log(line: str) -> None:

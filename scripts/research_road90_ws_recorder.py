@@ -46,6 +46,7 @@ MAX_BACKOFF = 300
 MIN_FREE_BYTES = 3 * 1024 ** 3  # stop recording below 3 GiB free on the output drive
 FRESH_SECONDS = 30          # a market with no message this long is reported stale
 ROTATE_SECONDS = 60
+HEARTBEAT = KEY_DIR / "recorder_heartbeat.json"
 
 
 def load_key(path: Path):
@@ -244,6 +245,7 @@ async def session(ws, writer: Writer, subscribed: set, tracker: SequenceTracker,
     next_freshness = time.time() + 60
     next_disk = time.time() + 60
     last_message = time.time()
+    heartbeat_at = 0.0
     last_by_market: dict = {}
     pending_subscribe_at = None
     acked = set()
@@ -284,6 +286,12 @@ async def session(ws, writer: Writer, subscribed: set, tracker: SequenceTracker,
                 writer.write({"received_at": now, "type": "stopped", "reason": "stop_file"})
                 return
             writer.maybe_flush(now)
+            if now - heartbeat_at >= 5 and last_message > heartbeat_at:
+                # Heartbeat reflects the last MARKET message, not periodic log records, so a silent feed
+                # cannot look alive to the supervisor.
+                HEARTBEAT.write_text(json.dumps({"last_market_message": last_message, "written": now}),
+                                     encoding="utf-8")
+                heartbeat_at = now
             try:
                 raw = await asyncio.wait_for(ws.recv(), timeout=2)
             except asyncio.TimeoutError:

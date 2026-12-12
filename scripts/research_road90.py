@@ -4,6 +4,7 @@ from bisect import bisect_right
 from collections import Counter, defaultdict
 from hashlib import sha256
 import json
+import math
 from pathlib import Path
 
 import numpy as np
@@ -21,11 +22,17 @@ from research_xex import cluster_ci
 
 HORIZONS = (180, 210, 240, 270, 300)
 TARGET_CENTS = (5, 10, 15, 20)
+GROSS_CENTS = (5, 10, 15, 20, 25, 30, 35, 40)
+NAMED_PATHS = ((30, 55), (30, 65), (35, 45), (35, 55), (35, 65), (35, 75),
+               (40, 65), (40, 75), (45, 65), (45, 75), (45, 85))
 TARGET_HEADS = tuple(f"target_hit_{c}c" for c in TARGET_CENTS)
 TIME_HEADS = tuple(f"time_to_target_{c}c" for c in TARGET_CENTS)
-HEADS = ("bid", "rise", "target_hit", "time_to_target", "adverse", "max_adverse_net", "net", "profit",
-         *TARGET_HEADS, *TIME_HEADS)
-BINARY = {"rise", "target_hit", "adverse", "profit", *TARGET_HEADS}
+GROSS_HIT = tuple(f"gross_hit_{c}c" for c in GROSS_CENTS)
+GROSS_TIME = tuple(f"gross_time_{c}c" for c in GROSS_CENTS)
+GROSS_NET = tuple(f"gross_net_{c}c" for c in GROSS_CENTS)
+HEADS = ("bid", "rise", "target_hit", "time_to_target", "adverse", "max_adverse_net", "max_favorable_net",
+         "deterioration", "net", "profit", *TARGET_HEADS, *TIME_HEADS, *GROSS_HIT, *GROSS_TIME, *GROSS_NET)
+BINARY = {"rise", "target_hit", "adverse", "deterioration", "profit", *TARGET_HEADS, *GROSS_HIT}
 BOOK_FIELDS = ("book_imbalance", "spread_change", "imbalance_change", "bid_acceleration", "failed_breakout",
                "volatility_ratio")
 KEYS = ("ticker", "opens_at", "decision_at", "side")
@@ -82,6 +89,43 @@ def ladder_labels(rows, times, side, filled, paid, anchor, decision, multiplier,
     return output
 
 
+def gross_target(limit, cents):
+    bid = math.ceil(round(100 * limit + cents, 9)) / 100
+    return bid if bid <= .99 else None
+
+
+def gross_ladder_labels(rows, times, side, path, paid, limit, anchor, decision, multiplier, delay):
+    targets = {c: gross_target(limit, c) for c in GROSS_CENTS if gross_target(limit, c) is not None}
+    remaining = list(targets)
+    triggers = {}
+    terminal = anchor
+    for t, bid, exposure in path:
+        while remaining and bid >= targets[remaining[0]] - 1e-9:
+            triggers[remaining.pop(0)] = t
+        if exposure <= STOP + 1e-9:
+            terminal = t
+            break
+        if not remaining:
+            break
+
+    result, exits = {}, {}
+    for cents, target in targets.items():
+        arrival = triggers.get(cents, terminal) + delay
+        if arrival not in exits:
+            exits[arrival] = first_order_quote(rows, times, side, arrival, arrival + ARRIVAL_WINDOW)
+        quote = exits[arrival]
+        if quote is not None:
+            result[f"gross_net_{cents}c"] = round(exit_net(quote[1], paid, multiplier), 10)
+        if cents not in triggers or arrival > anchor:
+            result[f"gross_hit_{cents}c"] = 0
+        elif quote is not None and quote[0] <= anchor:
+            hit = quote[1] >= target - 1e-9
+            result[f"gross_hit_{cents}c"] = int(hit)
+            if hit:
+                result[f"gross_time_{cents}c"] = quote[0] - decision
+    return result
+
+
 def label_paths(rows, times, side, decision, horizon, delay, limit, entry, multiplier, bid):
     """Unknown and known missed entries remain distinct. Net is per opportunity."""
     anchor = decision + horizon
@@ -97,7 +141,9 @@ def label_paths(rows, times, side, decision, horizon, delay, limit, entry, multi
         return labels, "entry_unobserved", deadline, {}
     filled, paid = entry
     if paid > limit + 1e-9:
-        missed = dict(labels, profit=0, net=0., target_hit=0, **dict.fromkeys(TARGET_HEADS, 0))
+        available = [c for c in GROSS_CENTS if gross_target(limit, c) is not None]
+        gross = {f"gross_{name}_{c}c": 0 for c in available for name in ("hit", "net")}
+        missed = dict(labels, profit=0, net=0., target_hit=0, **dict.fromkeys(TARGET_HEADS, 0), **gross)
         return missed, "missed", deadline, dict.fromkeys(EXIT_RULES, 0.)
     target = fixed_bid(paid, multiplier, OBJECTIVE)
     if target is None:
@@ -105,16 +151,19 @@ def label_paths(rows, times, side, decision, horizon, delay, limit, entry, multi
     previous = filled
     complete = True
     worst = 0.
+    path = []
     for i in range(bisect_right(times, filled), bisect_right(times, anchor)):
         quote_bid = price(rows[i], side, times[i])
         if quote_bid is None:
             continue
+        exposure = exit_net(quote_bid, paid, multiplier)
+        path.append((times[i], quote_bid, exposure))
         receipt = times[i] - rows[i]["quote_age"]
         if receipt <= previous:
             continue
         complete &= receipt - previous <= MAX_AGE
         previous = receipt
-        worst = min(worst, exit_net(quote_bid, paid, multiplier))
+        worst = min(worst, exposure)
     complete &= anchor - previous <= MAX_AGE
     adverse = worst <= STOP + 1e-9
     if complete or adverse:
@@ -122,10 +171,13 @@ def label_paths(rows, times, side, decision, horizon, delay, limit, entry, multi
     if not complete:
         return labels, "path_unobserved", deadline, {}
     labels["max_adverse_net"] = worst
+    labels["max_favorable_net"] = max(0., max((exposure for _, _, exposure in path), default=0.))
     labels.update(ladder_labels(rows, times, side, filled, paid, anchor, decision, multiplier, delay))
+    labels.update(gross_ladder_labels(rows, times, side, path, paid, limit, anchor, decision, multiplier, delay))
     outcomes = {rule: execute_exit(rows, times, side, filled, paid, target, anchor, multiplier, delay,
                                    "target_table" if rule == "fixed_target" else rule) for rule in EXIT_RULES}
     comparison = {name: result["net"] for name, result in outcomes.items()}
+    labels["deterioration"] = int(outcomes["target_with_deterioration"]["reason"] == "DETERIORATION")
     trade = outcomes["target_with_stop"]
     if trade["net"] is None:
         return labels, "exit_unobserved", deadline, comparison
@@ -422,6 +474,108 @@ def compare_exits(rows):
     return out
 
 
+def target_economics(rows, selected, *, fixed_grid=False):
+    bands = entry_bands([r["ask"] for r in rows])
+    result = {}
+    for band in ("all", *BANDS):
+        eligible = [(i, r) for i, r in enumerate(rows) if band in ("all", bands[i])]
+        records = []
+        for i, r in eligible:
+            if i not in selected:
+                continue
+            cents = selected[i]
+            y = r["labels"]
+            net = y.get(f"gross_net_{cents}c")
+            records.append({"ticker": r["ticker"], "entry": r["status"], "net": net,
+                            "lower": net if net is not None else -r["risk_bound"],
+                            "hit": y.get(f"gross_hit_{cents}c"), "time_hit": y.get(f"gross_time_{cents}c")})
+        report = economics(records, len(eligible))
+        if fixed_grid and band != "all":
+            from scipy.stats import binomtest
+
+            net_by_market = defaultdict(float)
+            for record in records:
+                net_by_market[record["ticker"]] += record["lower"]
+            up = sum(value > 1e-12 for value in net_by_market.values())
+            down = sum(value < -1e-12 for value in net_by_market.values())
+            count = up + down
+            family = len(GROSS_CENTS) * len(HORIZONS) * len(DELAYS) * len(BANDS)
+            report["net_market_sign_test"] = {"positive": up, "negative": down, "planned_cells": family,
+                                              "adjusted_p": min(1., binomtest(up, count).pvalue * family) if count else None}
+        result[band] = report
+    return result
+
+
+def named_target_paths(rows):
+    result = {}
+    for entry, exit_ in NAMED_PATHS:
+        subset = [r for r in rows if abs(r["ask"] - entry / 100) <= 1e-9]
+        result[f"{entry}c_to_{exit_}c"] = target_economics(subset, dict.fromkeys(range(len(subset)), exit_ - entry))["all"]
+    return result
+
+
+def plan_targets(fit, assess, names):
+    """Fit early, calibrate later within fit, and never choose on assessment outcomes."""
+    from sklearn.linear_model import LogisticRegression
+
+    opens = sorted({r["open"] for r in fit})
+    if not opens or not assess:
+        return {"status": "INSUFFICIENT_TARGET_CALIBRATION"}
+    boundary = opens[len(opens) * 2 // 3]
+    early = purged(fit, boundary)
+    calibration = [r for r in fit if r["open"] >= boundary]
+    if min(markets_count(early), markets_count(calibration)) < MIN_MARKETS:
+        return {"status": "INSUFFICIENT_TARGET_CALIBRATION"}
+    check = calibration + assess
+    n_cal = len(calibration)
+    p_targets, net_targets, residuals = {}, {}, defaultdict(float)
+    for j, (hit_name, net_name) in enumerate(zip(GROSS_HIT, GROSS_NET)):
+        cents = GROSS_CENTS[j]
+        hits = train_forecasts(early, check, hit_name, names)
+        nets = train_forecasts(early, check, net_name, names)
+        probabilities = hits.get("master_oof" if names else "quote_logistic")
+        predicted_net = nets.get("master_oof" if names else "quote_ridge")
+        if probabilities is None or predicted_net is None:
+            continue
+        resolved = [i for i, r in enumerate(calibration) if hit_name in r["labels"]]
+        classes = [{calibration[i]["ticker"] for i in resolved if calibration[i]["labels"][hit_name] == event}
+                   for event in (0, 1)]
+        if len(set.union(*classes)) < MIN_MARKETS or min(map(len, classes)) < 5:
+            continue
+        p = np.clip(probabilities, 1e-6, 1 - 1e-6)
+        logit = np.log(p / (1 - p)).reshape(-1, 1)
+        observed = [calibration[i]["labels"][hit_name] for i in resolved]
+        model = LogisticRegression(C=1.).fit(logit[resolved], observed)
+        p_targets[cents] = model.predict_proba(logit[n_cal:])[:, 1]
+        net_targets[cents] = predicted_net[n_cal:]
+        for i, row in enumerate(calibration):
+            if gross_target(row["ask"], cents) is not None:
+                actual = row["labels"].get(net_name, -row["risk_bound"])
+                residuals[row["ticker"]] = max(residuals[row["ticker"]], float(predicted_net[i] - actual))
+    rank = math.ceil((len(residuals) + 1) * .90)
+    if rank > len(residuals) or len(residuals) < MIN_MARKETS:
+        return {"status": "INSUFFICIENT_TARGET_CALIBRATION"}
+    margin = sorted(residuals.values())[rank - 1]
+    selected = {}
+    for i, row in enumerate(assess):
+        qualified = [c for c in p_targets if gross_target(row["ask"], c) is not None
+                     and p_targets[c][i] >= .50 and net_targets[c][i] > margin]
+        if qualified:
+            selected[i] = max(qualified, key=lambda c: (net_targets[c][i], -c))
+    diagnostics = {}
+    for cents, probabilities in p_targets.items():
+        name = f"gross_hit_{cents}c"
+        observed = [i for i, row in enumerate(assess) if name in row["labels"]]
+        actual = np.asarray([assess[i]["labels"][name] for i in observed])
+        predicted = probabilities[observed]
+        diagnostics[cents] = {"observed": len(observed), "brier": float(np.mean((predicted - actual) ** 2)) if observed else None,
+                              "mean_probability": float(predicted.mean()) if observed else None,
+                              "hit_rate": float(actual.mean()) if observed else None}
+    return {"status": "DEVELOPMENT_ONLY", "calibration_markets": len(residuals), "net_margin": margin,
+            "calibrated_gross_targets_cents": list(p_targets), "selected_targets": dict(Counter(selected.values())),
+            "assessment_target_calibration": diagnostics, "performance": target_economics(assess, selected)}
+
+
 def single_engine_comparison(fit, assessment, names):
     result = {}
     for name in names:
@@ -483,6 +637,12 @@ def evaluate(fit, assessment, names):
             "quote_heads": {h: scores(assessment, h, p) for h, p in quote.items() if p},
             "matched_heads": {h: scores(known, h, p) for h, p in matched.items() if p},
             "quote_policies": policies(assessment, quote), "matched_policies": policies(known, matched),
+            "gross_target_policies": {c: target_economics(assessment, {i: c for i, r in enumerate(assessment)
+                                                                     if gross_target(r["ask"], c) is not None}, fixed_grid=True)
+                                      for c in GROSS_CENTS},
+            "named_target_paths": named_target_paths(assessment),
+            "quote_adaptive_target": plan_targets(fit, assessment, ()),
+            "master_adaptive_target": plan_targets(eligible_fit, known, names) if names else None,
             "matched_exit_rules": compare_exits(assessment)}
 
 

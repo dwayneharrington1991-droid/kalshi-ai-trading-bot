@@ -187,3 +187,72 @@ def test_anchor_head_corrects_for_all_planned_horizon_delay_cells():
                                         "anchored_quote_residual": np.full(6, .48)})
     sign = results["anchored_quote_residual"]["persistence_market_sign_test"]
     assert sign == {"better": 6, "worse": 0, "ties": 0, "p_adjusted_20_cells": .625}
+
+
+def test_large_target_keeps_70_cent_cap_off_the_sell_side_and_counts_after_fees():
+    rows = [quote(t, .34, .35) for t in range(95, 311)]
+    rows[100 - 95] = quote(100, .80, .81)
+    rows[105 - 95] = quote(105, .76, .77)
+    output, _, _, _ = study.label_paths(rows, [r["t"] for r in rows], "UP", 90, 210, 5, .35,
+                                       (95, .33), 1., .34)
+    assert study.gross_target(.35, 40) == .75
+    assert study.gross_target(.45, 40) == .85
+    assert study.gross_target(.65, 40) is None
+    assert output["gross_hit_40c"] == 1 and output["gross_time_40c"] == 15
+    assert output["gross_net_40c"] == pytest.approx(.39)
+    assert output["max_favorable_net"] == pytest.approx(.43)
+    assert output["bid"] == .34
+
+
+def test_large_target_after_competing_stop_is_not_credited():
+    rows = [quote(t, .31, .32) for t in range(95, 311)]
+    rows[110 - 95] = quote(110, .18, .19)
+    rows[115 - 95] = quote(115, .16, .17)
+    rows[160 - 95] = quote(160, .78, .79)
+    result, _, _, _ = labels(rows, (95, .32))
+    assert result["gross_hit_40c"] == 0
+    assert result["gross_net_40c"] == pytest.approx(-.19)
+    assert result["max_favorable_net"] > .40
+
+
+def test_target_choice_uses_prior_only_and_missing_calibration_penalty(monkeypatch):
+    monkeypatch.setattr(study, "MIN_MARKETS", 5)
+    fit = [sample(i, "fit") for i in range(60)]
+    assess = [sample(i, "assess") for i in range(61, 67)]
+    for r in fit + assess:
+        r["labels"]["gross_net_40c"] = .15
+        r["labels"]["gross_hit_40c"] = int((r["open"] // 900) % 2 == 0)
+
+    def model(train, rows, head, names):
+        assert max(r["open"] + 900 for r in train) < min(r["open"] for r in rows)
+        if head == "gross_hit_40c":
+            return {"quote_logistic": np.asarray([.80 if (r["open"] // 900) % 2 == 0 else .2 for r in rows])}
+        if head == "gross_net_40c":
+            return {"quote_ridge": np.full(len(rows), .12)}
+        return {}
+
+    monkeypatch.setattr(study, "train_forecasts", model)
+    clean = study.plan_targets(fit, assess, ())
+    assert clean["selected_targets"] == {40: 3}
+    for row in assess:
+        row["labels"]["gross_hit_40c"] = 0
+        row["labels"]["gross_net_40c"] = -.25
+    changed = study.plan_targets(fit, assess, ())
+    assert changed["selected_targets"] == clean["selected_targets"]
+    assert changed["performance"]["all"]["average_loss"] == pytest.approx(-.25)
+    for row in fit[-5:]:
+        row["labels"].pop("gross_net_40c")
+    penalized = study.plan_targets(fit, assess, ())
+    assert penalized["net_margin"] > .40 and not penalized["selected_targets"]
+
+
+def test_named_paths_keep_exact_decision_ask_and_apply_market_grid_correction():
+    rows = [dict(sample(i, "r"), ask=.35 if i < 6 else .3505) for i in range(8)]
+    for row in rows:
+        row["labels"].update(gross_net_40c=.03, gross_hit_40c=1)
+    table = study.named_target_paths(rows)
+    assert table["35c_to_75c"]["selected"] == 6
+    assert table["35c_to_75c"]["lower_net_per_call"] == pytest.approx(.03)
+    grid = study.target_economics(rows, dict.fromkeys(range(8), 40), fixed_grid=True)
+    assert grid["30-35"]["net_market_sign_test"]["planned_cells"] == 800
+    assert grid["30-35"]["net_market_sign_test"]["adjusted_p"] == 1.

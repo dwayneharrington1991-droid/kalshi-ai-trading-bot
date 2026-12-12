@@ -60,3 +60,41 @@ The benchmark now compares pre-decision book transitions and a separate archive 
 The anchored bid headline includes an exact market-cluster sign test against persistence, adjusted across the 20 planned horizon-delay cells. That test concerns the fraction of markets improved and is distinct from the paired interval on the magnitude of MAE differences. Other family and engine comparisons remain exploratory. Each profitability threshold reports an exact expected uniform-selection baseline with the same number of selected opportunities per market and band. The baseline uses the same conservative valuation of unresolved outcomes. Treat adjacent-market dependence and narrower cohort coverage as constraints on inference and use a separately registered forward experiment before promotion.
 
 Request the same independent quote and engine packets and the registered December 11 report listed above. There is no fresh private market cohort in this checkout. Do not submit the 34 previously examined markets as a validation sample. Keep protected windows, alert delivery and production configuration intact. Copilot's paper-ledger change is preserved on its source branch and is outside this predictive patch.
+
+## Four- and five-minute Engine C comparison
+
+Use the same fresh quote manifests and supply one receipt-time depth snapshot per development phase. Each private SQLite snapshot must contain the existing `book_levels(venue, ts, mid, n, data)` projection. Supply independently verified SHA-256 digests. The snapshots must have no SQLite sidecars and must contain real 10-level snapshots for the chosen venue. Supply them off Oracle. There is no requirement to gather a previously examined tape again.
+
+Compute the protocol for this separate registered runner:
+
+```bash
+PYTHONPATH="$PWD:$PWD/scripts" python -c 'from research_road90_engine_c import protocol_sha256; print(protocol_sha256())'
+```
+
+Register `road90_engine_c` in the separate development registry. Pin `protocol_sha256`, `venue` (Coinbase or Kraken in lowercase), `delay` (3/5/10/15), `window` (30/60/100 seconds), `epochs` (1–8) and `models` (the existing `deeplob_lite`, `tlob_lite`, `causal_tcn`, `lit_lite`, `lobert_lite`, `gated_gru`, and `causal_attn` names). Use Python 3.12, the repo dependencies and CPU PyTorch. The existing off-box preflight requires at least 2 GiB available RAM. The runner limits a phase to 48 hours and 4,096 paired tensor rows, with a 512 MiB maximum depth snapshot. The code uses one CPU training thread, fit-only normalization, and one shared encoder evaluation per batch for two horizon heads. A single missing horizon label masks only that label. No promotion artifact is written by this comparison.
+
+```bash
+SLEDGEHAMMER_OFFBOX_WORKER=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+  PYTHONPATH="$PWD:$PWD/scripts" python scripts/research_road90_engine_c.py \
+  --registry "$REGISTRY" --registry-sha256 "$REGISTRY_SHA" \
+  --fit-quotes "$FIT_BUNDLE" --fit-quotes-sha256 "$FIT_MANIFEST_SHA" \
+  --fit-depth "$FIT_DEPTH" --fit-depth-sha256 "$FIT_DEPTH_SHA" \
+  --calibration-quotes "$ASSESSMENT_BUNDLE" --calibration-quotes-sha256 "$ASSESSMENT_MANIFEST_SHA" \
+  --calibration-depth "$ASSESSMENT_DEPTH" --calibration-depth-sha256 "$ASSESSMENT_DEPTH_SHA"
+```
+
+The report identifies missing depth and horizon receipts and compares quote logistic, top-of-book depth summaries, persistence, momentum and the existing neural encoders on identical scored rows. The 240 s and 300 s results each separate 30–35¢ and 36–45¢ calls. This benchmark forecasts bid rise. Use the transaction runner for competing exits and profitability; a bid rise does not establish a profitable transaction.
+
+The official current fee and rule sources need separate receipt verification. In this Cloud workspace, the Kalshi fee schedule, fee-rounding documentation, and current series endpoint returned HTTP 403. Replay economics use the tape's historical fee multiplier, a single contract, the repository's existing entry/exit rounding, and displayed size. Do not extrapolate to quantity-dependent order rounding or claim an independently verified official fee version without an applicable official receipt.
+
+PR #23's base was `main` at review. That target triggers the production workflow's separate test/artifact job; its production job requires manual dispatch on `refs/heads/main`. The predictive follow-up targets the research branch, so it does not trigger the main-targeted deployment workflow. PR #23 and the production workflow are left to Claude.
+
+## Expanded gross price targets and adaptive selection
+
+Claude's later PR #23 head `d0cd6c94f7f4d480ab0d9bae01ff1de220f1ac11` adds an exploratory target-touch study. Its reported optimistic target sale assumes a resting fill, its target price uses the future entry ask, and the cell means treat overlapping rows as independent for their tests. Preserve those comparisons as diagnostics. The transaction runner above independently tests a decision-locked policy and counts unresolved executions. It does not need the earlier 34-market split.
+
+In addition to the preserved +3/+5/+10/+15/+20¢ net objectives, the same command now tests **gross executable bid targets** at decision ask +5/+10/+15/+20/+25/+30/+35/+40¢, rounded up to a whole cent. Objectives outside the modeled pre-close bid grid are unavailable rather than rounded down into a smaller gain. The 70¢ entry ceiling is never applied to modeled sell targets. Example paths such as 35→75¢ and 45→85¢ have exact decision-ask descriptive cells. Each target has distinct hit, time and after-fee net labels, and the report separates ending bids and maximum favorable/adverse exposure from delayed target execution. It retains observed misses and unresolved receipts. Maximum excursion is a path statistic; it does not imply the best bid could have been captured by a human.
+
+Fixed-target reports contain matched entry-band economics, a market-clustered net interval, and a conservative net sign test adjusted across the 800 predeclared target/entry-band/horizon/delay cells. The sign test concerns how often market net was positive, distinct from net magnitude. Named paths and auxiliary ensemble comparisons are descriptive. Zero targets qualified is a valid result.
+
+The quote and causal MASTER adaptive selectors train on the earlier part of fit and calibrate on its later part after a full-market embargo. They fit a separate probability calibrator and net estimate for each eligible gross objective. They withhold an objective without sufficient positive and negative fit-calibration markets. The cutoff is predeclared at 50% calibrated target-hit probability and strictly positive predicted net after subtracting a shared 90th-percentile market overprediction margin. The shared margin uses the most adverse residual across supported objectives in each fit-calibration market and charges unresolved net its conservative lower bound. The margin is a development diagnostic, with no promise of exchangeable future returns. Assessment outcomes do not change target choices. The report shows fixed-target expectancy and calibrated adaptive outcomes so larger potential winners can be compared against coverage and losses on the same tape.

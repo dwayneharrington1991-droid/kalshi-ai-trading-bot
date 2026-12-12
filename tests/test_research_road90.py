@@ -118,6 +118,15 @@ def test_anchored_baseline_retains_decision_bid_and_ignores_assessment_labels():
     assert study.anchored_residual(train, assessment).tolist() == pytest.approx([.38])
 
 
+@pytest.mark.parametrize("phase,registry_id", [("fit", "other"), ("calibration", "right")])
+def test_quotes_need_phase_and_registry_binding_even_when_digest_matches(phase, registry_id, monkeypatch, tmp_path):
+    plan = Registry("right", {"fit": (0, 900)}, 0)
+    monkeypatch.setattr(study, "pinned_json", lambda *args: {"phase": phase, "registry_sha256": registry_id})
+    monkeypatch.setattr(study, "market_stream", lambda *args: pytest.fail("opened mismatched quote tape"))
+    with pytest.raises(ValueError, match="registry or phase mismatch"):
+        study.phase_quotes(tmp_path, "pin", plan, "fit")
+
+
 def test_cli_checks_protected_overlap_before_opening_data(monkeypatch, capsys):
     now = time.time()
     monkeypatch.setattr(study, "registry", lambda *args: Registry("pinned", {"fit": (1797033600, 1797034500)}, now))

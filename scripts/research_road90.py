@@ -135,6 +135,13 @@ def collect(markets, delay, snapshots):
     return result
 
 
+def phase_quotes(root, digest, plan, phase):
+    manifest = pinned_json(root / "manifest.json", digest)
+    if manifest.get("registry_sha256") != plan.digest or manifest.get("phase") != phase:
+        raise ValueError("quote manifest registry or phase mismatch")
+    return market_stream(root, digest, plan.spans[phase])
+
+
 def markets_count(rows):
     return len({r["ticker"] for r in rows})
 
@@ -386,7 +393,7 @@ def main():
             snapshots[phase] = index_engines(pinned_json(path, digest), plan, phase, versions) if path else {}
         results = {}
         for delay in sorted(set(a.delay or DELAYS)):
-            fit, assess = [collect(market_stream(getattr(a, phase), getattr(a, phase + "_sha256"), plan.spans[phase]),
+            fit, assess = [collect(phase_quotes(getattr(a, phase), getattr(a, phase + "_sha256"), plan, phase),
                                    delay, snapshots[phase]) for phase in ("fit", "calibration")]
             results[delay] = {h: evaluate(fit[h], assess[h], tuple(versions)) for h in HORIZONS}
         print(json.dumps({"registry_sha256": plan.digest, "mode": "development_only", "delays": results},

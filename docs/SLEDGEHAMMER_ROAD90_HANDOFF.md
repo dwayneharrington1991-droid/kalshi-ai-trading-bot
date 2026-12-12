@@ -23,6 +23,14 @@ Add a `road90` object to the new `sledgehammer-cohort.v1` registry. It contains 
 
 Run with Python 3.12 and the repository's dev dependencies, off Oracle. `--fit` and `--calibration` are directories whose manifest and quote tape must exactly match the corresponding cohort. The registry's calibration opening interval is used for untouched development assessment; no estimator, policy cut, or probability recalibration is fitted to that interval. Run after it ends and before the reserved prospective interval opens. There is no prospective evaluation or production interface in this runner.
 
+From an approved standalone off-box snapshot, export each development phase using the existing bounded reader. Set `PHASE=fit` or `PHASE=calibration` and use a distinct private output directory for each. Independently verify the snapshot digest before running and transfer each resulting manifest digest separately. A manifest from a different registry or phase is rejected even when its time range matches.
+
+```bash
+PYTHONPATH="$PWD:$PWD/scripts" python scripts/export_sledgehammer_registered_quotes.py \
+  --registry "$REGISTRY" --registry-sha256 "$REGISTRY_SHA" --phase "$PHASE" \
+  --snapshot "$PRIVATE_SNAPSHOT" --snapshot-sha256 "$SNAPSHOT_SHA" --out "$PRIVATE_OUTPUT"
+```
+
 ```bash
 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 PYTHONPATH="$PWD:$PWD/scripts" \
 python scripts/research_road90.py \

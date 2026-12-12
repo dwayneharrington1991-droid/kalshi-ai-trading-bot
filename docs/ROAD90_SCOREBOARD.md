@@ -100,3 +100,12 @@ verification all exist. "Software complete" and "validated" are separate columns
   .partial file); runs 2 and 3 emitted 13,387 and 13,346 ticks with data lag p50 about 1.25 s. Cause of run 1 is NOT identified.
   Recovery is therefore NOT verified; the first-start-after-rotation case needs investigation.
 - End-to-end market-event-to-Telegram latency: NOT measured (the gate is closed, so no predictive message is sent).
+
+## R90-235 zero-tick startup — diagnostics (90213), root cause NOT yet confirmed
+- Startup builds books from the previous complete file only (emitting nothing). In the simulated startup, that file
+  left 1 of 5 markets with a valid top; the new partial file's deltas for the active market applied cleanly
+  (54,629 of 54,629 seq_status ok), so delta handling is not the cause.
+- The new .partial file has no snapshot for its first ~487k records; its first reconnect appears about 527 s after file start.
+  A market with deltas but no valid book cannot emit (fail closed), so a short run right after rotation can legitimately emit 0.
+- Not yet proven that this explains run 1; the fix is to log startup book state (valid tops, markets with deltas but no
+  valid book, first emit time) so the next zero-tick start is diagnosable. Restart recovery remains NOT verified.

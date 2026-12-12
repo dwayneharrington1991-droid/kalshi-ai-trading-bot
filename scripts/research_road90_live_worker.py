@@ -35,7 +35,9 @@ def run(seconds: float, log: Path, worker: LL.Worker, poll_s: float = 0.25) -> d
         if rec_path is not None and rec_path != current:
             if current is not None:
                 rotations += 1
-            current, tail, books = rec_path, FD.GzipTail(rec_path), {}
+            # Keep the books across rotation: the recorder writes snapshots only into the earlier file, so resetting
+            # here left deltas with no snapshot and produced zero ticks. Sequence gaps still invalidate books.
+            current, tail = rec_path, FD.GzipTail(rec_path)
         if tail is None:
             time.sleep(poll_s)
             continue

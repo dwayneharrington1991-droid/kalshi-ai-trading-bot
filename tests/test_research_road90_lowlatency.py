@@ -11,14 +11,13 @@ def test_fast_path_returns_while_a_slow_model_is_blocked():
         return {"p": 0.5}
     w = LL.Worker({"slow": blocked})
     start = time.monotonic()
-    for i in range(20):
+    for i in range(100):                                          # 64 samples needed before a slow job is submitted
         w.on_tick("KX-1", float(i), 0.40, 0.42)
     elapsed = time.monotonic() - start
     gate.set()
     w.close()
     assert elapsed < 1.0                                          # fast path never waited for the model
-    skipped = [r for r in w.records if r.get("status") == "skipped_busy"]
-    assert len(skipped) >= 18                                     # later ticks skipped instead of queuing
+    assert w.counts["slow:skipped_busy"] >= 30                   # later ticks skipped instead of queuing
 
 
 def test_both_sides_have_executable_asks_and_moves():
@@ -51,3 +50,13 @@ def test_engine_error_is_isolated_and_fresh_result_delivered():
     status, result, _ = ok.collect(time.time())
     sw.close(); ok.close()
     assert status == "ok" and result == {"p": 0.3}
+
+
+def test_slow_job_abstains_until_enough_one_second_history():
+    seen = []
+    w = LL.Worker({"m": lambda ctx: seen.append(len(ctx["values"])) or {"abstain": False}})
+    for i in range(10):
+        w.on_tick("KX-3", float(i), 0.40, 0.42)
+    w.close()
+    assert w.counts["slow:insufficient_context"] == 10     # never a made-up prediction before MIN_CONTEXT
+    assert seen == []

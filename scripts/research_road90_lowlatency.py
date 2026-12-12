@@ -77,6 +77,9 @@ class SlowWorker:
         self.pool.shutdown(wait=False, cancel_futures=True)
 
 
+MIN_CONTEXT = 64           # a slow job needs at least this many 1-second mid samples; otherwise it abstains
+CONTEXT_CAP = 256          # newest 1-second mid samples kept per market
+FORECAST_STEPS = 3         # 1-second steps ahead for the resident forecasters
 RECORD_CAP = 5000          # bounded memory: only the newest records are kept in memory; counts are exact
 RESERVOIR = 100000
 
@@ -90,6 +93,9 @@ class Worker:
         self.counts = collections.Counter()
         self.fast_latencies = collections.deque(maxlen=RESERVOIR)   # seconds, perf_counter
         self.data_lag = collections.deque(maxlen=RESERVOIR)         # seconds: processing time - receipt time
+        self.mids = collections.defaultdict(lambda: collections.deque(maxlen=CONTEXT_CAP))  # 1-second mid grid
+        self._last_grid = {}
+        self.slow_latencies = collections.defaultdict(lambda: collections.deque(maxlen=RESERVOIR))  # per engine, seconds
 
     def _emit(self, rec: dict) -> None:
         rec["emitted_monotonic"] = time.monotonic()
@@ -108,8 +114,18 @@ class Worker:
         self.data_lag.append(time.time() - t)
         feats["fast_latency_s"] = round(elapsed, 9)
         self._emit({"kind": "fast", "ticker": ticker, **feats})
-        context = {"ticker": ticker, "t": t, "yes_bid": yes_bid, "yes_ask": yes_ask}
+        mid = round((yes_bid + yes_ask) / 2.0, 4)
+        if self._last_grid.get(ticker) != int(t):          # one sample per whole second (causal grid)
+            self._last_grid[ticker] = int(t)
+            self.mids[ticker].append(mid)
+        values = list(self.mids[ticker])
+        context = {"ticker": ticker, "t": t, "yes_bid": yes_bid, "yes_ask": yes_ask,
+                   "values": values, "steps": FORECAST_STEPS}
         for name, worker in self.slow.items():
+            if len(values) < MIN_CONTEXT:
+                self._emit({"kind": "slow", "engine": name, "status": "insufficient_context",
+                            "t": t, "ticker": ticker, "have": len(values)})
+                continue
             status = worker.submit(context, t)
             if status == "skipped_busy":
                 self._emit({"kind": "slow", "engine": name, "status": "skipped_busy", "t": t, "ticker": ticker})
@@ -129,6 +145,7 @@ class Worker:
                 rec["result"] = result
             if timing:
                 rec.update(timing)
+                self.slow_latencies[name].append(timing["data_to_prediction_s"])
             self._emit(rec)
 
     def close(self):

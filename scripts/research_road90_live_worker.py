@@ -58,9 +58,35 @@ def run(seconds: float, log: Path, worker: LL.Worker, poll_s: float = 0.25) -> d
             "file": current.name if current else None}
 
 
+MODELS = ("tirex", "timesfm", "chronos2", "chronos_bolt")
+
+
+def load_resident(names=MODELS) -> tuple:
+    """Load each forecaster ONCE; keep it resident for the life of the process. A failed load is reported, not fatal."""
+    import research_road90_price_dev_run as DR
+    loaded, failed, load_s = {}, {}, {}
+    for name in names:
+        t0 = time.monotonic()
+        try:
+            fn, _ = DR.load_forecaster(name)
+            loaded[name] = lambda ctx, f=fn: f(ctx["values"], ctx["steps"])
+        except BaseException as exc:  # noqa: BLE001 - one model failing never stops the others
+            failed[name] = f"{type(exc).__name__}: {str(exc)[:120]}"
+        load_s[name] = round(time.monotonic() - t0, 2)
+    return loaded, failed, load_s
+
+
 if __name__ == "__main__":
     secs = float(sys.argv[1]) if len(sys.argv) > 1 else 60.0
     log = Path(sys.argv[2]) if len(sys.argv) > 2 else Path.home() / ".kalshi-research" / "live_worker_log.jsonl"
-    w = LL.Worker({})
-    print(json.dumps(run(secs, log, w), indent=1))
+    with_models = len(sys.argv) > 3 and sys.argv[3] == "models"
+    loaded, failed, load_s = load_resident() if with_models else ({}, {}, {})
+    w = LL.Worker(loaded)
+    summary = run(secs, log, w)
+    summary["models_loaded"] = sorted(loaded)
+    summary["models_failed"] = failed
+    summary["model_load_s"] = load_s
+    summary["slow_data_to_prediction_p50_s"] = {n: sorted(d)[len(d) // 2] for n, d in w.slow_latencies.items() if d}
+    summary["slow_counts"] = {k: v for k, v in w.counts.items() if k.startswith("slow:")}
+    print(json.dumps(summary, indent=1, default=str))
     w.close()

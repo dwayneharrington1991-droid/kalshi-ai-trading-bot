@@ -150,3 +150,12 @@ evidence). That is R90-131F and stays open. No branch is integrated.
 - Head ea2551e "Keep live prediction workers resilient"; 63 files, +7565/-265.
 - FINDING (defect, Windows): same POSIX-only imports. Test collection on Windows: 1 skipped, 23 errors. Not fixed here.
   Verdict: NOT INTEGRATION-READY on Windows.
+
+## Automated screen of all remaining branches (R90-131F, screen only; NOT a content review)
+Method: each remaining remote branch checked out to a temporary detached worktree; grep for POSIX-only imports (resource,
+fcntl) in src/ and scripts/. Worktrees removed after each check. No merge.
+Result: 62 of 62 remaining branches contain POSIX-only imports in 4 to 8 files (20 branches: 4 files; 23: 6; 17: 7; 1: 5; 1: 8).
+Test collection on Windows was NOT captured by this screen (the collect column came back empty), so no collection count is claimed here.
+Consequence: no branch in the inventory is integration-ready on Windows. Content review (research claims, test evidence)
+is done for 5 branches only (kxbtc15m-signals-display, final-candle-integration, ai-intelligence-independent-audit,
+opening-gap-repair, opening-reset-repair, urgent-preview-ai-repair: six, see above). The other 56 need content review.

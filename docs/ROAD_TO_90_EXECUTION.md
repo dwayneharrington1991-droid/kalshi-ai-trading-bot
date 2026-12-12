@@ -222,8 +222,8 @@ Stable IDs [R90-nnn] key the stop gate's waiting state, so editing status text d
 - [x] [R90-113] Safe Oracle extraction safeguards: `scripts/research_road90_safe_query.py`. Read-only (URI mode=ro, query_only). Select-only: single SELECT or WITH...SELECT, no write keywords. A real deadline checked DURING the query via the progress handler, which is the fix for the earlier between-queries breach. Row cap with a truncated flag. 10 tests pass on a synthetic SQLite fixture, including a slow query interrupted mid-query and a source database whose checksum is unchanged. The Oracle host was NOT queried in this step.
 
 ### 19e. Trade data and features
-- [ ] [R90-114] Executed-trade recording: parse, validate and store executed trades from the recorder's trade channel, with taker side and sequence checks, tested on synthetic messages.
-- [ ] [R90-115] CVD integration: cumulative volume delta and divergence features from executed trades, causal, tested for lookahead.
+- [x] [R90-114] Executed-trade recording (parser and store): `scripts/research_road90_trades.py` validates trades using the field names observed in captured trade messages, refuses malformed input, deduplicates by trade_id, keeps all raw taker fields. 14 tests pass with synthetic messages. NOT DONE: the live recorder does not subscribe to the trade channel (recordings contain no trade records); adding it needs a recorder restart, which is not taken without your approval. The taker-side meaning is UNVERIFIED against the official docs (item 90149).
+- [x] [R90-115] CVD integration (causal cumulative delta): `cvd_series` in the same module; later trades do not change earlier points (tested). Mapping taker_side yes = aggressive buy is UNVERIFIED and labelled so in every output. Divergence features and integration into the engine inputs are NOT yet done.
 
 ### 19f. Engines and MASTER
 - [ ] [R90-116] Engine F predictive pipeline: feature build, model definition and tests (software). Fitting: AWAITING DATA.

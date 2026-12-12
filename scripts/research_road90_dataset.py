@@ -29,6 +29,9 @@ from datetime import datetime
 from pathlib import Path
 
 from research_road90_book import Book, iter_records
+from research_road90_trades import TAKER_BUY_SIDE  # verified against book-aligned data (R90-202)
+
+CVD_WINDOWS = (60, 120)  # cvd_60 / cvd_120 are RESEARCH-ONLY until the taker mapping is confirmed on a second recording (R90-203)
 
 DECISION_STEP = 15.0
 MAX_QUOTE_AGE_S = 10.0
@@ -55,10 +58,20 @@ def build(paths, audit=None) -> list:
     first_seen: dict = {}
     meta: dict = {}
     books: dict = {}
+    trades: dict = {}      # ticker -> list of (received, signed count) from the verified trade channel
+    coverage_start = None  # earliest receipt time of any trade: CVD before it is MISSING, not zero
     for path in sorted(paths):
         for rec in iter_records(Path(path)):
             rtype = rec.get("type")
             received = float(rec.get("received_at", 0.0))
+            if rtype == "trade":
+                m = rec.get("msg") or {}
+                tk = m.get("market_ticker")
+                if tk and m.get("taker_side") in ("yes", "no") and m.get("count_fp") is not None:
+                    sign = 1.0 if m["taker_side"] == TAKER_BUY_SIDE else -1.0
+                    trades.setdefault(tk, []).append((received, sign * float(m["count_fp"])))
+                    coverage_start = received if coverage_start is None else min(coverage_start, received)
+                continue
             if rtype == "market_metadata":
                 meta[rec["ticker"]] = {"open_time": _epoch(rec.get("open_time")),
                                        "close_time": _epoch(rec.get("close_time")),
@@ -91,7 +104,34 @@ def build(paths, audit=None) -> list:
     rows = []
     for ticker, s in series.items():
         rows.extend(_market_rows(ticker, s, first_seen.get(ticker), meta.get(ticker), audit))
+    index = {tk: _cvd_index(v) for tk, v in trades.items()}
+    for row in rows:
+        idx = index.get(row["ticker"])
+        for w in CVD_WINDOWS:
+            row[f"cvd_{w}"] = _cvd_at(idx, row["t"], w, coverage_start)
     return rows
+
+
+def _cvd_index(items: list):
+    """Sorted receipt times and prefix sums of signed trade size (built once per market)."""
+    items = sorted(items)
+    times = [t for t, _ in items]
+    cum = [0.0]
+    for _, v in items:
+        cum.append(cum[-1] + v)
+    return times, cum
+
+
+def _cvd_at(idx, t: float, window_s: float, coverage_start):
+    """Causal signed volume over (t - window_s, t]. None when trade coverage does not reach the window start."""
+    if coverage_start is None or t - window_s < coverage_start:
+        return None
+    if idx is None:
+        return 0.0  # covered period with no trades in this market
+    times, cum = idx
+    hi = bisect.bisect_right(times, t)
+    lo = bisect.bisect_right(times, t - window_s)
+    return cum[hi] - cum[lo]
 
 
 def _side_points(s: list, side: str):

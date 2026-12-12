@@ -1824,7 +1824,7 @@
       "depends_on": [],
       "title": "Integrate validated CVD features into research stream",
       "evidence": null,
-      "progress_90166": "Done: cvd_window() in scripts/research_road90_trades.py is causal, signed with the book-verified taker mapping (R90-202), and returns None (missing, never zero) when trade coverage does not reach the window start; 3 tests pass (tests/test_research_road90_cvd_window.py). Not done: wiring cvd_window into the candidate rows of scripts/research_road90_dataset.py (features cvd_60/cvd_120 at each decision time, coverage_start = first verified live trade time), rebuilding the dataset, and a test that rows before coverage are missing. CVD stays out of qualified forecasts until that wiring is tested."
+      "progress_90166": "Implemented and tested in software: cvd_60 / cvd_120 added to dataset candidate rows (causal prefix sums, signed with the book-verified taker mapping, None before trade coverage), trades collected from the trade channel; Book sizes now exact decimals (float residue removed); 33 tests pass (tests/test_research_road90_cvd_dataset.py, _cvd_window, _book, _dataset, _trades). NOT done: (a) full dataset rebuild on real recordings, (b) verification of the taker mapping on a SECOND recording with trades (R90-202 used one partial file), before signed CVD may influence any qualified prediction. CVD columns are research-only."
     },
     {
       "id": "R90-204",

@@ -16,6 +16,7 @@ import gzip
 import json
 import zlib
 from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import Path
 
 
@@ -29,8 +30,9 @@ class Book:
     last_received: float | None = None
 
     def apply_snapshot(self, msg: dict, received: float) -> None:
-        self.yes = {round(float(p), 4): float(s) for p, s in msg.get("yes_dollars_fp", []) if float(s) > 0}
-        self.no = {round(float(p), 4): float(s) for p, s in msg.get("no_dollars_fp", []) if float(s) > 0}
+        # Sizes are exact decimals: float accumulation left residual levels and crossed books (R90-202, 90166).
+        self.yes = {round(float(p), 4): Decimal(s) for p, s in msg.get("yes_dollars_fp", []) if Decimal(s) > 0}
+        self.no = {round(float(p), 4): Decimal(s) for p, s in msg.get("no_dollars_fp", []) if Decimal(s) > 0}
         self.valid = True
         self.last_clock = msg.get("clock")
         self.last_received = received
@@ -40,8 +42,8 @@ class Book:
             return  # never apply deltas to an unsynchronized book
         side = self.yes if msg["side"] == "yes" else self.no
         price = round(float(msg["price_dollars"]), 4)
-        size = side.get(price, 0.0) + float(msg["delta_fp"])
-        if size <= 1e-9:
+        size = side.get(price, Decimal(0)) + Decimal(msg["delta_fp"])
+        if size <= 0:
             side.pop(price, None)
         else:
             side[price] = size
@@ -68,8 +70,8 @@ class Book:
             "bid": bid,
             "ask": ask,
             "spread": round(ask - bid, 4),
-            "bid_size": self.yes[bid],
-            "ask_size": self.no[round(1.0 - ask, 4)],
+            "bid_size": float(self.yes[bid]),
+            "ask_size": float(self.no[round(1.0 - ask, 4)]),
         }
 
 

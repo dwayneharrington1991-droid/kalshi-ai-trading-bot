@@ -11,6 +11,7 @@ import pytest
 def _isolated_lock(monkeypatch, tmp_path):
     """Tests never touch the real training lock in the home folder (90189)."""
     monkeypatch.setattr(J, "LOCK", tmp_path / "isolated_training_job.lock")
+    monkeypatch.setattr(J, "MARKER", tmp_path / "isolated_marker.json")
 
 
 def test_emergency_stop_reads_no_data(monkeypatch, tmp_path):

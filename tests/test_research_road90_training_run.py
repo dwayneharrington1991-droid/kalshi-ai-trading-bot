@@ -1,0 +1,15 @@
+"""Longer training run gates (R90-190): no marker -> nothing; marker but no labelled rows -> awaiting_data."""
+import json
+import research_road90_training_run as TR
+
+
+def test_no_marker_does_nothing(tmp_path):
+    s = TR.one_run(shadow_dir=tmp_path, out_dir=tmp_path / "out", marker=tmp_path / "absent.json")
+    assert s["fitted"] is False and s["status"] == "awaiting_data"
+
+
+def test_eligible_marker_without_labelled_rows_reports_awaiting_data(tmp_path):
+    marker = tmp_path / "m.json"
+    marker.write_text(json.dumps({"eligible_files": ["ws_x.jsonl.gz"]}), encoding="utf-8")
+    s = TR.one_run(shadow_dir=tmp_path, out_dir=tmp_path / "out", marker=marker)
+    assert s["fitted"] is False and s["status"] == "awaiting_data"

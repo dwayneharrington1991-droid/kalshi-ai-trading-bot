@@ -5,7 +5,8 @@ One pass, run by a Windows scheduled task every 10 minutes (pythonw, IgnoreNew, 
   2. Single instance: a lock file (pid-checked). A second pass exits at once.
   3. Eligibility: research_road90_eligibility.run() (fails closed without the protected-windows file; never reads
      protected windows). Evaluations are NOT run here (run_evaluations=False).
-  4. Training: research_road90_training_orchestrator.run_once. With no eligible data it fits NOTHING.
+  4. Hand-off: writes training_eligible.json for the separate training task (research_road90_training_run).
+  4b. Training: research_road90_training_orchestrator.run_once. With no eligible data it fits NOTHING.
      With eligible data it needs labelled rows; no such loader exists yet, so the pass reports awaiting_data.
   5. Heartbeat: one JSON line per pass in ~/.kalshi-research/training_heartbeat.jsonl (never overwritten).
 """
@@ -26,6 +27,7 @@ HOME = Path.home() / ".kalshi-research"
 LOCK = HOME / "training_job.lock"
 HEARTBEAT = HOME / "training_heartbeat.jsonl"
 OUT_DIR = HOME / "training"
+MARKER = HOME / "training_eligible.json"
 
 
 def _beat(**fields) -> None:
@@ -54,6 +56,10 @@ def one_pass() -> dict:
             fit_fn=lambda rows: {"status": "awaiting_data", "reason": "no labelled rows loader", "n_rows": len(rows)},
             out_dir=OUT_DIR,
         )
+        # Hand-off to the separate training task (2-hour limit): the marker lists eligible files for it to act on.
+        marker = MARKER
+        marker.write_text(json.dumps({"eligible_files": eligible_files, "utc": datetime.datetime.now(
+            datetime.timezone.utc).isoformat()}, indent=1), encoding="utf-8")
         _beat(event="pass", eligible_files=len(eligible_files), **{k: result[k] for k in ("run_id", "status", "fitted")})
         return {"status": "pass", "training_status": result["status"], "fitted": result["fitted"],
                 "run_id": result["run_id"], "eligible_files": len(eligible_files)}

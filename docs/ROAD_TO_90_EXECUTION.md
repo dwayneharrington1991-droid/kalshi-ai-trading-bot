@@ -201,9 +201,9 @@ Research-only until independently validated. Live Telegram delivery remains gate
 Stable IDs [R90-nnn] key the stop gate's waiting state, so editing status text does not reset a recheck. Implementation, testing, integration, training and validation are separate items. Data-dependent fitting or validation is tagged AWAITING DATA; nothing else is tagged.
 
 ### 19a. CI and test structure
-- [ ] [R90-101] CPU torch and chronos CI repair: add CPU-only torch and chronos-forecasting to the research CI environment (approved in 90155). Edit .github/workflows/ci.yml only; keep production test steps unchanged.
-- [ ] [R90-102] Portable versus integration test separation: add a pytest marker `requires_local` for tests needing local recordings, the dev bundle, the Hugging Face cache or the recorder heartbeat; skip them only when the resource is absent, with the reason printed. Do not weaken production tests.
-- [ ] [R90-103] Local verification of the CI change: run the portable subset with the venv and confirm the integration subset skips with reasons and no failures.
+- [ ] [R90-101] CPU torch and chronos CI repair: [WAITING FOR EXTERNAL RESULT: edit made to .github/workflows/ci.yml (pinned torch 2.15.0 CPU and chronos-forecasting 3.0.0); verify on the next hosted run of the pushed commit, not yet observed, interval=900s]
+- [x] [R90-102] Portable versus integration test separation: `scripts/research_road90_local_resources.py` defines requires_dev_bundle, requires_hf_cache and requires_heartbeat. Applied only to the failing tests named in the hosted log (engine C real-window, engine D real-series and weights digest and short context, engine E real-market, recorder-gap pair). Each skip names its missing resource. Portable tests in those modules are not skipped. Production tests not touched.
+- [x] [R90-103] Local verification: the four modules run here with the resources present: 20 passed, 4 warnings, 0 skipped. Hosted behaviour (skips with reasons where resources are absent) is verified on the next hosted run under R90-101.
 
 ### 19b. Forecasting models and adapters
 - [ ] [R90-104] TiRex installation: create an isolated research environment with a pinned lock (official package), record its hash and rollback path, run its smoke test on synthetic input.

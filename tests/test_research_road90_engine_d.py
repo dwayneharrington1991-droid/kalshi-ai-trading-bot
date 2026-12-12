@@ -3,6 +3,7 @@ import pytest
 import research_road90_engine_d as D
 import research_road90_engine_interface as I
 import research_road90_topbook_train as T
+from research_road90_local_resources import requires_hf_cache
 
 
 @pytest.fixture(scope="module")
@@ -21,12 +22,14 @@ def real_mids():
     pytest.skip("no market with enough real history")
 
 
+@requires_hf_cache
 def test_weights_digest_matches_cached_file():
     import hashlib
     snap = next((D.CACHE / "snapshots").iterdir())
     assert D.weights_digest() == hashlib.sha256((snap / "model.safetensors").read_bytes()).hexdigest()
 
 
+@requires_hf_cache
 def test_real_series_emits_a_valid_uncalibrated_probability(pipe, real_mids):
     ticker, mids, times = real_mids
     t = times[-1]
@@ -38,6 +41,7 @@ def test_real_series_emits_a_valid_uncalibrated_probability(pipe, real_mids):
     assert out.input_receipts == {"kalshi_mid": t}
 
 
+@requires_hf_cache
 def test_forecast_is_deterministic_on_the_same_real_context(pipe, real_mids):
     ticker, mids, times = real_mids
     p1 = D.prob_up(pipe, mids)
@@ -45,6 +49,7 @@ def test_forecast_is_deterministic_on_the_same_real_context(pipe, real_mids):
     assert p1 == p2
 
 
+@requires_hf_cache
 def test_short_context_abstains(pipe):
     out = D.emit(pipe, [0.5] * 10, "KXBTC15M-TEST", "yes", decision_t=100.0, emitted_at=100.1,
                  newest_mid_t=100.0, digest=D.weights_digest())

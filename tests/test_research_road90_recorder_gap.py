@@ -4,6 +4,7 @@ import asyncio, json, tempfile, gzip
 from pathlib import Path
 import pytest
 import research_road90_ws_recorder as r
+from research_road90_local_resources import requires_heartbeat
 
 
 class ScriptedWS:
@@ -25,6 +26,7 @@ def _delta(seq):
                                                                     "price_dollars": "0.40", "delta_fp": "1"}}
 
 
+@requires_heartbeat
 def test_sequence_gap_forces_reconnect_and_writes_invalidation(tmp_path, monkeypatch):
     monkeypatch.setattr(r, "open_market_tickers", lambda limit=50: [])  # no discovery side effects
     writer = r.Writer(tmp_path)
@@ -44,6 +46,7 @@ def test_sequence_gap_forces_reconnect_and_writes_invalidation(tmp_path, monkeyp
     assert tracker.gaps == 1
 
 
+@requires_heartbeat
 def test_no_gap_keeps_session_running_until_deadline(tmp_path, monkeypatch):
     monkeypatch.setattr(r, "open_market_tickers", lambda limit=50: [])
     writer = r.Writer(tmp_path)

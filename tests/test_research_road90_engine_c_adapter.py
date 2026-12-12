@@ -3,6 +3,7 @@ import pytest
 import research_road90_engine_c_adapter as CA
 import research_road90_topbook_train as T
 import research_road90_engine_interface as I
+from research_road90_local_resources import requires_dev_bundle
 
 ARCHS = ("deeplob_lite", "tlob_lite", "causal_tcn", "lit_lite", "lobert_lite", "gated_gru", "causal_attn")
 
@@ -18,6 +19,7 @@ def series():
 
 
 @pytest.mark.parametrize("name", ARCHS)
+@requires_dev_bundle
 def test_real_reference_window_reproduces_training_output_and_validates(name, manifest, series):
     pred, meta, fp = CA.load_predictor(name, manifest)
     st = series[meta["reference_ticker"]]

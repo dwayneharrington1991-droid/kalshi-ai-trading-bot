@@ -5,6 +5,7 @@ import pytest
 import research_road90_engine_e as E
 import research_road90_engine_interface as I
 import research_road90_topbook_train as T
+from research_road90_local_resources import requires_dev_bundle
 
 
 @pytest.fixture(scope="module")
@@ -39,6 +40,7 @@ def test_tampered_model_is_refused(tmp_path):
         E.load_model(p)
 
 
+@requires_dev_bundle
 def test_real_market_partial_coverage_validates(model):
     series = T.series_by_market(T.B.BUNDLE)
     ticker, states = next((k, v) for k, v in series.items() if len(v) > 400)

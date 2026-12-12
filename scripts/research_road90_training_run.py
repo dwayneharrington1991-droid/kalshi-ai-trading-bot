@@ -3,7 +3,7 @@
 Reads the eligibility marker written by research_road90_training_job. With no eligible files it does nothing.
 With eligible files it builds labelled rows (research_road90_labelled_loader) from the shadow logs and the price series,
 fits MASTER weights on a chronological train split (research_road90_master_fit), and writes a unique registration.
-Price series are supplied by ask_series_fn. None is provided yet, so eligible runs report awaiting_data, not a fit.
+Price series come from the eligible recordings (research_road90_ask_series). With no labelled rows it reports awaiting_data.
 """
 from __future__ import annotations
 
@@ -16,14 +16,21 @@ sys.path.insert(0, str(HERE))
 import research_road90_training_orchestrator as TO  # noqa: E402
 import research_road90_master_fit as MF  # noqa: E402
 import research_road90_labelled_loader as LL  # noqa: E402
+import research_road90_ask_series as AS  # noqa: E402
 
 HOME = Path.home() / ".kalshi-research"
 MARKER = HOME / "training_eligible.json"
 OUT_DIR = HOME / "training"
 SHADOW_DIR = HOME / "shadow"
+RECORD_DIR = HOME / "recordings"
 
 
-def one_run(ask_series_fn=lambda files: {}, shadow_dir: Path = SHADOW_DIR, out_dir: Path = OUT_DIR,
+def default_ask_series(files) -> dict:
+    """Executable ask series from the eligible recordings only (never from files that are not marked eligible)."""
+    return AS.ask_series_from_recordings([RECORD_DIR / f for f in files])
+
+
+def one_run(ask_series_fn=default_ask_series, shadow_dir: Path = SHADOW_DIR, out_dir: Path = OUT_DIR,
             marker: Path = MARKER) -> dict:
     def eligible():
         if not marker.exists():

@@ -37,6 +37,11 @@ class SchedulerTests(unittest.TestCase):
         self.assertEqual([master], p["ready"])
         self.assertIn(codex, p["waiting"])
 
+    def test_data_dependent_in_progress_task_does_not_hold_ready_slot(self):
+        waiting_on_data = task("R90-189", "IN PROGRESS", priority=9, data_dependent=True)
+        self.assertEqual(["R90-230"], [t["id"] for t in S.plan(
+            [waiting_on_data, task("R90-230", priority=1)])["ready"]])
+
     def test_data_wait_does_not_block_implementation(self):
         fitting = task("R90-116F", "WAITING FOR DATA")
         self.assertEqual(["F-INTEGRATE"], [t["id"] for t in

@@ -56,7 +56,8 @@ def plan(tasks, owner="CLAUDE", now=None):
     for task in tasks:
         if task["status"] == "COMPLETED":
             continue
-        if task["owner"] != owner or task["status"] in WAITING:
+        if task["owner"] != owner or task["status"] in WAITING or task.get("data_dependent"):
+            # data_dependent tasks wait for eligible data and must not monopolize the ready slot (90194)
             waiting.append(task)
         elif any(by_id[d]["status"] != "COMPLETED" for d in task["depends_on"]):
             blocked.append(task)

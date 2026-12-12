@@ -2145,7 +2145,35 @@
       "title": "Independent learning: scheduled training pass (Windows task Road90TrainingJob, every 10 min)",
       "evidence": null,
       "progress_90189": "Task Road90TrainingJob registered (pythonw, every 10 min, IgnoreNew, 5-min limit), same pattern as Road90EligibilityMonitor. Verified run: exit 0; heartbeat ~/.kalshi-research/training_heartbeat.jsonl: 0 eligible files, awaiting_data, nothing fitted. Gates: emergency stop, single instance lock, eligibility fails closed, fit only on eligible labelled rows (no loader yet). Tests: tests/test_research_road90_training_job.py (3), orchestrator (3), MASTER fit (4). NOT YET: labelled-row loader, evaluation and accuracy logging, interruption-recovery test. No accuracy claim.",
-      "progress_90191": "Status 90191: verified scheduled eligibility pass (Road90TrainingJob, exit 0, heartbeat ~/.kalshi-research/training_heartbeat.jsonl); separate 2-hour training task Road90TrainingRun registered and run once (exit 0, awaiting_data); eligibility marker hand-off; fingerprint cache in use; stale-lock recovery and fail-closed lock tests pass. Training lifecycle software (side-aware labels, chronological holdout, calibration bins, registration without overwrite) verified on SYNTHETIC fixtures only: 39 related tests, pytest exit 0 (commit 05b99d2). NOT DONE: targets beyond ask-rise 15 s; after-fee profit; accuracy logging on real data; live shadow scanning, SELL, FLIP, Telegram (other queue items). No accuracy claim."
+      "progress_90191": "Status 90191: verified scheduled eligibility pass (Road90TrainingJob, exit 0, heartbeat ~/.kalshi-research/training_heartbeat.jsonl); separate 2-hour training task Road90TrainingRun registered and run once (exit 0, awaiting_data); eligibility marker hand-off; fingerprint cache in use; stale-lock recovery and fail-closed lock tests pass. Training lifecycle software (side-aware labels, chronological holdout, calibration bins, registration without overwrite) verified on SYNTHETIC fixtures only: 39 related tests, pytest exit 0 (commit 05b99d2). NOT DONE: targets beyond ask-rise 15 s; after-fee profit; accuracy logging on real data; live shadow scanning, SELL, FLIP, Telegram (other queue items). No accuracy claim.",
+      "data_dependent": true
+    },
+    {
+      "id": "R90-231",
+      "owner": "CLAUDE",
+      "status": "READY",
+      "priority": 2,
+      "depends_on": [],
+      "title": "P0 Continuous independent BUY forecasting (both sides, abstains until validated)",
+      "evidence": "90194"
+    },
+    {
+      "id": "R90-233",
+      "owner": "CLAUDE",
+      "status": "READY",
+      "priority": 4,
+      "depends_on": [],
+      "title": "P0 Anticipatory FLIP forecasting (abstains until validated)",
+      "evidence": "90194"
+    },
+    {
+      "id": "R90-234",
+      "owner": "CLAUDE",
+      "status": "READY",
+      "priority": 5,
+      "depends_on": [],
+      "title": "P0 Simple three-line Telegram presentation behind validation gates",
+      "evidence": "90194"
     }
   ]
 }

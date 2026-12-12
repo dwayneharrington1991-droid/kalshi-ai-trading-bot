@@ -1823,7 +1823,8 @@
       "priority": 3,
       "depends_on": [],
       "title": "Integrate validated CVD features into research stream",
-      "evidence": "Software integration 90170: cvd_60 and cvd_120 added to dataset candidate rows (causal prefix sums, signed with the book-verified taker mapping, missing before trade coverage, research-only); trades collected from the trade channel; order-book sizes exact decimal. Tests: tests/test_research_road90_cvd_dataset.py, test_research_road90_cvd_window.py, test_research_road90_book.py, test_research_road90_dataset.py, test_research_road90_trades.py (all pass). Empirical validation split to R90-229. CVD excluded from qualified predictions until R90-229 passes."
+      "evidence": "Software integration 90170: cvd_60 and cvd_120 added to dataset candidate rows (causal prefix sums, signed with the book-verified taker mapping, missing before trade coverage, research-only); trades collected from the trade channel; order-book sizes exact decimal. Tests: tests/test_research_road90_cvd_dataset.py, test_research_road90_cvd_window.py, test_research_road90_book.py, test_research_road90_dataset.py, test_research_road90_trades.py (all pass). Empirical validation split to R90-229. CVD excluded from qualified predictions until R90-229 passes.",
+      "progress_90173": "90173: CVD and absorption coverage fixed in scripts/research_road90_dataset.py (commit 0939ea5). A window is valid only when fully inside one covered interval per market, closed on reconnect, sequence gap, or stop. Codex gap reproduction (prior trade t=1, gap t=75, reconnect t=90, decision t=120) returns missing, not zero. 5 new tests pass. Signed-CVD qualification still waits on R90-221 (second recording)."
     },
     {
       "id": "R90-204",
@@ -1850,7 +1851,8 @@
       "priority": 6,
       "depends_on": [],
       "title": "Join official market metadata and settlement outcomes",
-      "evidence": "90173-90174: official settlement from the public market endpoint (result yes/no, status finalized, settlement_ts). scripts/research_road90_market_meta.py stores result and settlement_ts; settlement_for() returns a result only when finalized and yes/no. dataset.apply_settlement_labels adds settled_side_win as a LABEL only. Cache populated for 62 tickers found in the recordings: 61 with a finalized result, 0 failed (1 remaining not finalized at fetch time). Tests: tests/test_research_road90_settlement.py, market_meta, dataset (pass)."
+      "evidence": "90173-90174: official settlement from the public market endpoint (result yes/no, status finalized, settlement_ts). scripts/research_road90_market_meta.py stores result and settlement_ts; settlement_for() returns a result only when finalized and yes/no. dataset.apply_settlement_labels adds settled_side_win as a LABEL only. Cache populated for 62 tickers found in the recordings: 61 with a finalized result, 0 failed (1 remaining not finalized at fetch time). Tests: tests/test_research_road90_settlement.py, market_meta, dataset (pass).",
+      "progress_90173_suite": "Full ROAD TO 90 test set at commit 0939ea5-era tree (before 90175/90207 additions): 580 passed, 0 failed (tests/test_research_road90_*.py and tests/test_road90_scheduler_90164.py), 368.6 s. Recorded after settlement join; the metadata cache covers 62 recorded tickers (61 finalized with official result, 1 not finalized)."
     },
     {
       "id": "R90-207",
@@ -1918,7 +1920,8 @@
         "R90-208"
       ],
       "title": "Run continuous local shadow inference with no orders or live alerts",
-      "evidence": null
+      "evidence": null,
+      "progress_90173": "90173: Codex shadow parity (5b82e1c, cherry-picked as 67bcd56 on integrate/road90-codex-chain) adds tests/test_research_road90_shadow_parity.py. Continuous live shadow inference remains open."
     },
     {
       "id": "R90-214",
@@ -1927,7 +1930,8 @@
       "priority": 14,
       "depends_on": [],
       "title": "Integrate intelligent SELL forecasting interface",
-      "evidence": null
+      "evidence": null,
+      "progress_90173": "90173: Codex executable SELL timing (5b82e1c, cherry-picked as 67bcd56) adds tests/test_research_road90_executable_sell.py. Intelligent SELL forecasting interface integration remains open."
     },
     {
       "id": "R90-215",
@@ -2102,7 +2106,8 @@
       "priority": 230,
       "depends_on": [],
       "title": "Ledger schema decision (90171): preserve cccfe8e API; versioned v2 layer for 84a6487 SHA-256 records (record_prediction/record_outcome dispatch on argument type; read(); verify()). Both formats validated.",
-      "evidence": "90171 decision by owner authorization; scripts/research_road90_ledger.py; tests/test_research_road90_ledger_versions.py (5 pass); tests/test_research_road90_before_after.py (5 previously failing tests pass unchanged); tests/test_research_road90_ledger.py and fee tests still pass. v1 records carry no hashes, so tamper detection applies to v2 only; documented in verify()."
+      "evidence": "90171 decision by owner authorization; scripts/research_road90_ledger.py; tests/test_research_road90_ledger_versions.py (5 pass); tests/test_research_road90_before_after.py (5 previously failing tests pass unchanged); tests/test_research_road90_ledger.py and fee tests still pass. v1 records carry no hashes, so tamper detection applies to v2 only; documented in verify().",
+      "progress_90173": "90173: Codex ledger verified-matched report provenance (fc3df88, cherry-picked as 3aba2b8) on the current ledger; fee and v2 compatibility work kept, not duplicated."
     },
     {
       "id": "R90-232",

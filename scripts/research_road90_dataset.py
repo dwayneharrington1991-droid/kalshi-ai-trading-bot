@@ -29,7 +29,7 @@ from datetime import datetime
 from pathlib import Path
 
 from research_road90_book import Book, iter_records
-from research_road90_depth import depth_features
+from research_road90_depth import depth_features, wall_depletion
 
 DEPTH_LEVELS = 10  # top-k levels for depth imbalance and walls (R90-204)
 from research_road90_trades import TAKER_BUY_SIDE  # verified against book-aligned data (R90-202)
@@ -144,6 +144,27 @@ def _side_points(s: list, side: str):
     return [(p[0], round(1.0 - p[1], 4), round(1.0 - p[2], 4), p[3], p[4], p[5]) for p in s]
 
 
+def _same_wall(d, side: str):
+    """(price, size) of the wall on the side being bought: the YES bid wall for yes, the YES ask wall for no."""
+    if side == "yes":
+        return d["bid_wall_price"], d["bid_wall_size"]
+    return d["ask_wall_price"], d["ask_wall_size"]
+
+
+def _wall_depletion_at(pts: list, times: list, i: int, side: str, window_s: float):
+    """Fraction of the same-side wall removed over the last window_s seconds, causal. Compared only when the
+    wall is at the same price at both times (a moved wall is a different wall: None). Missing depth gives None."""
+    cur = pts[i][5]
+    j = bisect.bisect_right(times, times[i] - window_s) - 1
+    if cur is None or j < 0 or pts[j][5] is None:
+        return None
+    cur_p, cur_s = _same_wall(cur, side)
+    prev_p, prev_s = _same_wall(pts[j][5], side)
+    if abs(prev_p - cur_p) > 1e-9:
+        return None
+    return wall_depletion(prev_s, cur_s)
+
+
 def _side_depth(d, side: str) -> dict:
     """Depth columns from the perspective of the side being bought (research only, R90-204)."""
     keys = ("depth_imbalance_k", "depth_same_wall_size", "depth_opp_wall_size", "depth_same_k", "depth_opp_k")
@@ -200,6 +221,7 @@ def _candidate(ticker, side, t, i, pts, times, entry, bid, ask_size, bid_size, a
         "remaining_to_close_s": round(close_t - t, 3) if close_t else None,
     }
     row.update(_side_depth(pts[i][5], side))
+    row["depth_same_wall_depletion_60s"] = _wall_depletion_at(pts, times, i, side, window_s=60.0)
     for w in MOMENTUM_WINDOWS:
         j = bisect.bisect_right(times, t - w) - 1
         row[f"mom_{w}s"] = round(pts[i][2] - pts[j][2], 4) if j >= 0 else None

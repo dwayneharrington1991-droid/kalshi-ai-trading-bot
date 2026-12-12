@@ -1833,7 +1833,8 @@
       "depends_on": [],
       "title": "Integrate full-depth book and wall features",
       "evidence": null,
-      "progress_90170": "Software wired: depth_features (top-10 imbalance, bid/ask walls, exact-decimal Book) carried with each top-of-book point; dataset rows gain depth_imbalance_k, depth_same/opp_wall_size, depth_same/opp_k from the buying side (NO side flipped, None when missing); 48 tests pass across depth, dataset and book modules. NOT done: time-series wall depletion over decision history, sweep and absorption detection, rebuild on real recordings."
+      "progress_90170": "Software wired: depth_features (top-10 imbalance, bid/ask walls, exact-decimal Book) carried with each top-of-book point; dataset rows gain depth_imbalance_k, depth_same/opp_wall_size, depth_same/opp_k from the buying side (NO side flipped, None when missing); 48 tests pass across depth, dataset and book modules. NOT done: time-series wall depletion over decision history, sweep and absorption detection, rebuild on real recordings.",
+      "progress_90171": "Wired: depth_features carried per point; dataset rows gain depth_imbalance_k, depth_same/opp_wall_size, depth_same/opp_k (side-perspective) and depth_same_wall_depletion_60s (causal; None when the wall moved or depth is missing); 18+ tests pass (wall_depletion, depth, depth_dataset, dataset). NOT done: sweep and absorption detection, and a rebuild of the dataset on real recordings."
     },
     {
       "id": "R90-205",

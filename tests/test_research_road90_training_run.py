@@ -11,5 +11,5 @@ def test_no_marker_does_nothing(tmp_path):
 def test_eligible_marker_without_labelled_rows_reports_awaiting_data(tmp_path):
     marker = tmp_path / "m.json"
     marker.write_text(json.dumps({"eligible_files": ["ws_x.jsonl.gz"]}), encoding="utf-8")
-    s = TR.one_run(shadow_dir=tmp_path, out_dir=tmp_path / "out", marker=marker)
+    s = TR.one_run(ask_series_fn=lambda files: {}, shadow_dir=tmp_path, out_dir=tmp_path / "out", marker=marker)
     assert s["fitted"] is False and s["status"] == "awaiting_data"

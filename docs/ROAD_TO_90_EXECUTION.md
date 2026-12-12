@@ -30,7 +30,7 @@ Labels on assignment headers are informational only. Previous completion notes a
 
 ## 4. Neural architectures (DeepLOB, TLOB, LiT, LOBERT, causal TCN, gated GRU, causal attention)
 - [x] Audit: all seven are defined in `scripts/research_engine_c.py` (`build_models(W)`). They need PyTorch, which is NOT installed in the research venv. Input is a (W, 10 levels, 5 channels) depth tensor at 1 s spacing built from spot-venue `book_levels` rows (Coinbase/Kraken by default), not Kalshi books; labels are mid-direction, not target touches.
-- [ ] Install the CPU build of PyTorch into the research venv and verify `build_models` instantiates all seven architectures with a dummy (W, 10, 5) input.
+- [x] Install the CPU build of PyTorch into the research venv and verify `build_models` instantiates all seven architectures with a dummy (W, 10, 5) input. Evidence: torch 2.15.0+cpu; all seven (deeplob_lite, tlob_lite, causal_tcn, lit_lite, lobert_lite, gated_gru, causal_attn) return output of shape (2,) for a (2, 100, 10, 5) input.
 - [ ] Compatibility: define a Kalshi 10-level, 5-channel tensor from the reconstructed YES/NO books (price, size per level, both sides), with a receipt-time alignment at 1 s; record which channels map and which are unavailable.
 - [ ] Label adapter: map target-touch labels (converter) onto the architectures' output heads; record the mismatch with the original mid-direction objective.
 - [ ] Train each compatible architecture on the dev bundle chronologically (74/33 market split), sequentially within memory limits.

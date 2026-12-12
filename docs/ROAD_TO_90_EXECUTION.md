@@ -234,7 +234,7 @@ Stable IDs [R90-nnn] key the stop gate's waiting state, so editing status text d
 - [ ] [R90-118F] Engine J fitting and evaluation: [AWAITING DATA: eligible held-out recordings outside protected windows; none exist; also pending confirmation of the label against command 90151]
 - [x] [R90-119] Training orchestration: `scripts/research_road90_training.py`. Refuses if the protected list is empty or unknown, and aborts the whole run before any fit if any file fails the eligibility check. Seeds numpy and random. Writes checkpoints atomically with a sha256 digest. 5 tests pass on synthetic fixtures only.
 - [ ] [R90-119F] Real training run: [AWAITING DATA: no eligible recordings exist]
-- [ ] [R90-120] Engine K anticipatory prediction adapter wired to the 10–15 s onset model; tests only.
+- [x] [R90-120] Engine K anticipatory adapter (tests only): `scripts/research_road90_engine_k.py` wraps the anticipation rule and reports the fired flag, the proposed anticipated/confirmed class (split 0.50 marked PROPOSED, NOT CONFIRMED) and the horizon. It produces NO probability, because the rule has none. 4 tests pass.
 - [ ] [R90-121] MASTER independent forecasting: separate outputs for executable price, market-implied probability, independent settlement probability, reversal probability, target-hit probability, time to target and after-fee value; no averaging across outcomes or horizons; tests.
 - [ ] [R90-122] MASTER adaptive calibration: reliability bins and a weighting method, with an abstention rule; tests on synthetic data. Fitting on real data: AWAITING DATA.
 - [ ] [R90-123] Continuous shadow inference: read-only runner that emits forecasts for new eligible data without any order or alert; tests with the mock transport.

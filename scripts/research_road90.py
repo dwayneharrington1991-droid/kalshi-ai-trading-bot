@@ -429,7 +429,8 @@ def policies(rows, heads):
     for r in rows:
         y = r["labels"]
         net = y.get("net")
-        records.append({"ticker": r["ticker"], "entry": r["status"], "hit": y.get("target_hit"),
+        hit = y.get("target_hit")
+        records.append({"ticker": r["ticker"], "entry": r["status"], "hit": None if hit is None else bool(hit),
                         "time_hit": y.get("time_to_target"), "net": net,
                         "lower": net if net is not None else -r["risk_bound"]})
     output = {}
@@ -486,10 +487,14 @@ def target_economics(rows, selected, *, fixed_grid=False):
             cents = selected[i]
             y = r["labels"]
             net = y.get(f"gross_net_{cents}c")
-            records.append({"ticker": r["ticker"], "entry": r["status"], "net": net,
+            hit = y.get(f"gross_hit_{cents}c")
+            status = r["status"] if r["status"] in ("missed", "entry_unobserved") else "filled"
+            records.append({"ticker": r["ticker"], "entry": status, "net": net,
                             "lower": net if net is not None else -r["risk_bound"],
-                            "hit": y.get(f"gross_hit_{cents}c"), "time_hit": y.get(f"gross_time_{cents}c")})
+                            "hit": None if hit is None else bool(hit), "time_hit": y.get(f"gross_time_{cents}c")})
         report = economics(records, len(eligible))
+        n_verified = report["verified_target_labels"]
+        report["verified_target_hit_rate"] = report["verified_hits"] / n_verified if n_verified else None
         if fixed_grid and band != "all":
             from scipy.stats import binomtest
 
@@ -511,6 +516,31 @@ def named_target_paths(rows):
     for entry, exit_ in NAMED_PATHS:
         subset = [r for r in rows if abs(r["ask"] - entry / 100) <= 1e-9]
         result[f"{entry}c_to_{exit_}c"] = target_economics(subset, dict.fromkeys(range(len(subset)), exit_ - entry))["all"]
+    return result
+
+
+def matched_static_targets(rows, selected):
+    result = {}
+    for fixed in GROSS_CENTS:
+        observed = defaultdict(lambda: [0., 0])
+        eligible = unresolved = 0
+        for i, target in selected.items():
+            row = rows[i]
+            if gross_target(row["ask"], fixed) is None:
+                continue
+            eligible += 1
+            labels = row["labels"]
+            adaptive_net, fixed_net = (labels.get(f"gross_net_{c}c") for c in (target, fixed))
+            if adaptive_net is None or fixed_net is None:
+                unresolved += 1
+                continue
+            bucket = observed[row["ticker"]]
+            bucket[0] += adaptive_net - fixed_net
+            bucket[1] += 1
+        n = eligible - unresolved
+        result[fixed] = {"same_opportunities": eligible, "unresolved_pairs": unresolved, "observed_pairs": n,
+                         "observed_adaptive_minus_fixed_net": sum(k[0] for k in observed.values()) / n if n else None,
+                         "observed_paired_delta_ci95": cluster_ci(observed)}
     return result
 
 
@@ -573,7 +603,8 @@ def plan_targets(fit, assess, names):
                               "hit_rate": float(actual.mean()) if observed else None}
     return {"status": "DEVELOPMENT_ONLY", "calibration_markets": len(residuals), "net_margin": margin,
             "calibrated_gross_targets_cents": list(p_targets), "selected_targets": dict(Counter(selected.values())),
-            "assessment_target_calibration": diagnostics, "performance": target_economics(assess, selected)}
+            "assessment_target_calibration": diagnostics, "performance": target_economics(assess, selected),
+            "matched_fixed_targets": matched_static_targets(assess, selected)}
 
 
 def single_engine_comparison(fit, assessment, names):

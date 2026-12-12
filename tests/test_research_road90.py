@@ -234,6 +234,8 @@ def test_target_choice_uses_prior_only_and_missing_calibration_penalty(monkeypat
     monkeypatch.setattr(study, "train_forecasts", model)
     clean = study.plan_targets(fit, assess, ())
     assert clean["selected_targets"] == {40: 3}
+    assert clean["matched_fixed_targets"][40]["observed_pairs"] == 3
+    assert clean["matched_fixed_targets"][5]["unresolved_pairs"] == 3
     for row in assess:
         row["labels"]["gross_hit_40c"] = 0
         row["labels"]["gross_net_40c"] = -.25
@@ -250,9 +252,12 @@ def test_named_paths_keep_exact_decision_ask_and_apply_market_grid_correction():
     rows = [dict(sample(i, "r"), ask=.35 if i < 6 else .3505) for i in range(8)]
     for row in rows:
         row["labels"].update(gross_net_40c=.03, gross_hit_40c=1)
+    rows[0]["status"] = "exit_unobserved"  # The +3¢ policy lost its quote, unlike this target.
     table = study.named_target_paths(rows)
     assert table["35c_to_75c"]["selected"] == 6
     assert table["35c_to_75c"]["lower_net_per_call"] == pytest.approx(.03)
+    assert table["35c_to_75c"]["entry_counts"] == {"filled": 6}
+    assert table["35c_to_75c"]["verified_target_hit_rate"] == 1.
     grid = study.target_economics(rows, dict.fromkeys(range(8), 40), fixed_grid=True)
     assert grid["30-35"]["net_market_sign_test"]["planned_cells"] == 800
     assert grid["30-35"]["net_market_sign_test"]["adjusted_p"] == 1.

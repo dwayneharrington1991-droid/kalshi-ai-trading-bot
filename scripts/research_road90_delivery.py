@@ -18,6 +18,8 @@ ROUTES = {"SCALP_CALL": "research", "SELL_WATCH": "research", "FLIP_WARNING": "r
 MAX_AGE_S = {"SCALP_CALL": 10.0, "SELL_WATCH": 20.0, "FLIP_WARNING": 5.0}
 DEDUPE_BUCKET_S = 5.0
 LABEL = "RESEARCH ONLY - NOT A TRADE INSTRUCTION"
+# Predictive kinds stay DISABLED until their validation gate passes (90168/90175). Default: closed.
+PREDICTIVE_KINDS = {"SCALP_CALL", "SELL_WATCH", "FLIP_WARNING"}
 
 
 @dataclass
@@ -34,9 +36,10 @@ class MockTransport:
 
 
 class Pipeline:
-    def __init__(self, transport, clock):
+    def __init__(self, transport, clock, predictive_enabled: bool = False):
         self.transport = transport
         self.clock = clock
+        self.predictive_enabled = predictive_enabled   # set only after the relevant validation gate passes
         self.delivered_keys: set = set()
         self.latencies: list = []
 
@@ -58,6 +61,8 @@ class Pipeline:
         kind = rec.get("kind")
         if ROUTES.get(kind) != "research":
             return {"status": "refused", "reason": "unrouted_kind"}
+        if kind in PREDICTIVE_KINDS and not self.predictive_enabled:
+            return {"status": "suppressed", "reason": "validation_gate_closed"}
         now = self.clock()
         if now - rec["decision_t"] > MAX_AGE_S[kind]:
             return {"status": "suppressed", "reason": "stale"}

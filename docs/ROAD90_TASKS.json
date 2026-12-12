@@ -1846,11 +1846,11 @@
     {
       "id": "R90-206",
       "owner": "CLAUDE",
-      "status": "READY",
+      "status": "COMPLETED",
       "priority": 6,
       "depends_on": [],
       "title": "Join official market metadata and settlement outcomes",
-      "evidence": null
+      "evidence": "90173-90174: official settlement from the public market endpoint (result yes/no, status finalized, settlement_ts). scripts/research_road90_market_meta.py stores result and settlement_ts; settlement_for() returns a result only when finalized and yes/no. dataset.apply_settlement_labels adds settled_side_win as a LABEL only. Cache populated for 62 tickers found in the recordings: 61 with a finalized result, 0 failed (1 remaining not finalized at fetch time). Tests: tests/test_research_road90_settlement.py, market_meta, dataset (pass)."
     },
     {
       "id": "R90-207",

@@ -11,7 +11,8 @@ def rec(kind="SCALP_CALL", t=1000.0, side="yes", p=0.31, ticker="KXBTC15M-T"):
 def pipe(now=1000.0, fail=0):
     tr = D.MockTransport(fail_next=fail)
     clock = {"t": now}
-    return D.Pipeline(tr, lambda: clock["t"]), tr, clock
+    # mechanics tests exercise delivery with the predictive gate explicitly OPEN; the default is closed (tested below)
+    return D.Pipeline(tr, lambda: clock["t"], predictive_enabled=True), tr, clock
 
 
 def test_routing_refuses_unknown_kinds_and_non_research_flags():
@@ -75,3 +76,17 @@ def test_each_kind_respects_its_own_max_age(kind):
     assert p.deliver(rec(kind=kind))["status"] == "sent"
     p2, tr2, _ = pipe(now=1000.0 + D.MAX_AGE_S[kind] + 0.01)
     assert p2.deliver(rec(kind=kind))["reason"] == "stale"
+
+
+def test_predictive_gate_is_closed_by_default():
+    tr = D.MockTransport()
+    p = D.Pipeline(tr, lambda: 1000.0)
+    for kind in ("SCALP_CALL", "SELL_WATCH", "FLIP_WARNING"):
+        assert p.deliver(rec(kind=kind))["reason"] == "validation_gate_closed"
+    assert tr.sent == []
+
+
+def test_gate_does_not_block_nonpredictive_research_label_path():
+    # the system connection test is sent by the setup script, not through the predictive pipeline; the gate only
+    # covers SCALP_CALL / SELL_WATCH / FLIP_WARNING
+    assert D.PREDICTIVE_KINDS == {"SCALP_CALL", "SELL_WATCH", "FLIP_WARNING"}

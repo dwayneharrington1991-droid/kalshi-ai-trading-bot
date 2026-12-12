@@ -219,7 +219,7 @@ Stable IDs [R90-nnn] key the stop gate's waiting state, so editing status text d
 
 ### 19d. Recorder and data
 - [x] [R90-112] Recorder rotation and atomic finalization, STANDALONE mechanism: `scripts/research_road90_atomic_finalize.py`. Writes to <name>.partial and renames only on a clean close, after fsync. An exception leaves the .partial and no final file. Salvage copies complete records into a new file and never modifies its source. 6 fault-injection tests pass. NOT DONE: wiring into the live recorder, which needs a recorder restart. That is a production-adjacent action and is not taken without your approval.
-- [ ] [R90-113] Safe Oracle extraction safeguards: an interruptible query deadline (checked during the query, not only between queries), a per-query row limit and a read-only connection. Tested against a local SQLite fixture; no production query.
+- [x] [R90-113] Safe Oracle extraction safeguards: `scripts/research_road90_safe_query.py`. Read-only (URI mode=ro, query_only). Select-only: single SELECT or WITH...SELECT, no write keywords. A real deadline checked DURING the query via the progress handler, which is the fix for the earlier between-queries breach. Row cap with a truncated flag. 10 tests pass on a synthetic SQLite fixture, including a slow query interrupted mid-query and a source database whose checksum is unchanged. The Oracle host was NOT queried in this step.
 
 ### 19e. Trade data and features
 - [ ] [R90-114] Executed-trade recording: parse, validate and store executed trades from the recorder's trade channel, with taker side and sequence checks, tested on synthetic messages.

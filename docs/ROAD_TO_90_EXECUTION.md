@@ -27,8 +27,17 @@ Status legend: VERIFIED COMPLETE | IN PROGRESS | READY TO EXECUTE | BLOCKED (rea
 - BLOCKED — MASTER coordination: needs forward-only engine outputs.
 - BLOCKED — Codex `research_road90_sell_timing.py`: not found on any reachable branch; reimplementation not started.
 
+## Directive assignments not yet itemized (added in this pass)
+- READY TO EXECUTE — Performance scoreboard over the outcome ledger (before/after table; unresolved and expired kept in the denominator).
+- READY TO EXECUTE — Intelligent SELL timing study on the dev bundle: fixed-time vs target vs deterioration exits, compared on matched candidates after fees.
+- READY TO EXECUTE — Executed-trade channel check: confirm whether Kalshi offers a read-only trade channel, and record the result; do not add CVD until verified.
+- BLOCKED — MASTER coordination: needs forward-only engine outputs with receipt timestamps; none exist for the recorder data yet.
+- AWAITING DATA — Telegram SCALP CALL live shadow: needs an eligible market-trained model and matching live features; none exists. Dry-run formatter is done.
+- AWAITING DATA — Live shadow observation (30–60 min) and before/after scoreboard on live predictions.
+- BLOCKED — Codex research_road90_sell_timing.py: not found on any reachable branch; reimplementation covered by the SELL timing item.
+
 ## Session control
-- IN PROGRESS — Stop gate `.claude/hooks/road90_stop_gate.py`. Root cause of the earlier failure: the active session's project directory is `repo`, which had no hook. Hook is now registered in `repo/.claude/settings.local.json` (local, excluded from git) and its exact command returns a valid block response. Live firing still to be confirmed from `wt-pr21/.claude/state/road90_gate.log` after a turn ends.
+- VERIFIED COMPLETE — Stop gate `.claude/hooks/road90_stop_gate.py`, registered in `repo/.claude/settings.local.json` (local, excluded from git). Live firing confirmed: the session logged a block and the next queue item was named. Retry bound 40 and emergency stop `.claude/ROAD90_STOP` remain in force.
 
 ## Protected studies
 - BIDSHADOW-2 and MASTER v1 untouched.

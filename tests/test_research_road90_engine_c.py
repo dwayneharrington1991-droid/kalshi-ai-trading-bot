@@ -31,12 +31,14 @@ def test_phase_labels_mask_missing_horizon_and_keep_pre_decision_depth(monkeypat
 
 
 def test_depth_snapshot_swap_during_load_is_rejected(tmp_path, monkeypatch):
-    path, replacement = (tmp_path / name for name in ("source.sqlite", "replacement.sqlite"))
+    path = tmp_path / "source.sqlite"
     path.write_bytes(b"original")
-    replacement.write_bytes(b"replacement")
 
     def swap(*args):
-        replacement.replace(path)
+        # Overwrite in place: renaming over a file that is open for reading is refused on Windows
+        # (WinError 5) before the digest check runs, so the rename variant tested Windows file
+        # locking rather than the verification. In-place writes change the digest on every platform.
+        path.write_bytes(b"replacement")
 
     monkeypatch.setattr(engine, "load_levels", swap)
     with pytest.raises(ValueError, match="changed during read"):

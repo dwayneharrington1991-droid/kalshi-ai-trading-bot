@@ -31,3 +31,13 @@ verification all exist. "Software complete" and "validated" are separate columns
   These sit at or near the 5 s staleness limit, so many results are rejected or skipped. This is the current real-time bottleneck.
 - Rollover: NOT yet verified (no market change observed in a 150 s window). Needs a run spanning a 15-minute boundary.
 - Backlog replay speed (about 1.4 million messages per 150 s) is NOT real-time latency and is not reported as such.
+
+## FLIP scoring defect (90204) — recorded before any accuracy is reported
+- The v0 candidate records `side` = the contract whose executable ask ROSE (away_from). The v0 scorer counts a prediction
+  CORRECT when that same contract's ask later falls by 2 cents (a fade of the spike).
+- The product wording (90201/90202/90203 examples) is a rebound: a cheap contract (e.g. DOWN at 3 cents) appreciating
+  toward a predicted target. v0 has no predicted target field, so v0 cannot measure target attainment at all.
+- Therefore v0 results are DIAGNOSTIC ONLY. They are not FLIP accuracy, not target-hit accuracy and not economic results.
+- v0 outcomes were observed before this defect was recognized. Under the protocol they must not be re-scored or the
+  threshold changed to fit them. Any new definition applies only to predictions recorded after that definition is committed.
+- Next: a v1 prediction record with an explicit predicted target and reversal direction, committed before scoring.

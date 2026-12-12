@@ -10,9 +10,18 @@ Ledger file is local research data. Shadow outputs can be piped in, but nothing 
 from __future__ import annotations
 
 import json
+import math
 import os
 import uuid
 from pathlib import Path
+
+
+def fee_cents(p: float, contracts: int = 1) -> int:
+    """Repository fee formula (research only; NOT verified against the official Kalshi schedule):
+    ceil(0.07 * contracts * P * (1 - P) * 100) cents, rounded up to the whole cent with a 1e-9 float tolerance."""
+    if not 0.0 < p < 1.0:
+        raise ValueError("price must be strictly between 0 and 1 dollars")
+    return math.ceil(0.07 * contracts * p * (1.0 - p) * 100.0 - 1e-9)
 
 
 class LedgerRefused(ValueError):

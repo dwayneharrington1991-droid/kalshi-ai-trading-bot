@@ -15,11 +15,13 @@ from research_engine_c_examples import orient
 from research_engine_c_streamed import moments, preflight, slices
 from research_lower_price_scalps import DELAYS, asof_quote, opportunities
 from research_master_coordination import entry_bands, guard_cohort
-from research_road90 import fit_predict, phase_quotes, scores
+from research_road90 import HORIZONS as SCALP_HORIZONS, fit_predict, label_paths, phase_quotes, scores
+from research_road90_breakthrough import TARGETS
 from research_scalp_execution_audit import ARRIVAL_WINDOW, first_order_quote
 from research_sledgehammer_cohort import pinned_json, registry, utc_now
 
 HORIZONS = (240, 300)
+DEFAULT_TASKS = tuple((h, None) for h in HORIZONS)
 BATCH = 64
 MAX_ROWS = 4096
 MIN_MARKETS = 30
@@ -37,13 +39,14 @@ class Examples:
     labels: np.ndarray
     metadata: list
     counts: dict
+    tasks: tuple = DEFAULT_TASKS
 
 
-def build_examples(markets, depth, delay, window):
+def build_examples(markets, depth, delay, window, tasks=DEFAULT_TASKS):
     sequence, quote_features, labels, metadata = [], [], [], []
     counts = Counter()
     for market in markets:
-        for sample, rows, times, _, _ in opportunities(market, delay):
+        for sample, rows, times, multiplier, entry in opportunities(market, delay):
             ask = sample["ask"]
             if not .20 <= ask <= .65:
                 continue
@@ -52,7 +55,16 @@ def build_examples(markets, depth, delay, window):
             spread = sample["features"]["spread"]
             bid = ask - spread
             target = []
-            for horizon in HORIZONS:
+            path_labels = {}
+            for horizon, cents in tasks:
+                if cents is not None:
+                    if horizon not in path_labels:
+                        path_labels[horizon] = label_paths(rows, times, side, decision, horizon, delay, ask,
+                                                           entry, multiplier, bid)[0]
+                    value = path_labels[horizon].get(f"gross_hit_{cents}c", np.nan)
+                    counts[f"{horizon}_plus{cents}c_observed"] += np.isfinite(value).item()
+                    target.append(value)
+                    continue
                 arrival = decision + horizon + delay
                 if arrival + ARRIVAL_WINDOW >= 900:
                     raise ValueError("bid label crosses market close")
@@ -77,7 +89,7 @@ def build_examples(markets, depth, delay, window):
             metadata.append({"ticker": sample["ticker"], "open": opened, "bid": bid, "ask": ask,
                              "momentum": momentum})
     return Examples(np.asarray(sequence, dtype=np.float32), np.asarray(quote_features, dtype=np.float32),
-                    np.asarray(labels, dtype=np.float32), metadata, dict(counts))
+                    np.asarray(labels, dtype=np.float32), metadata, dict(counts), tasks)
 
 
 def cpu_train(name, fit, assess, center, scale, epochs):
@@ -87,7 +99,8 @@ def cpu_train(name, fit, assess, center, scale, epochs):
     torch.set_num_threads(1)
     torch.manual_seed(0)
     model = build_models(fit.tensors.shape[1])[name]()
-    model.head = nn.Linear(model.head.in_features, len(HORIZONS))
+    size = fit.labels.shape[1]
+    model.head = nn.Linear(model.head.in_features, size)
     optimizer = torch.optim.AdamW(model.parameters(), lr=.001, weight_decay=.001)
     objective = nn.BCEWithLogitsLoss()
     valid_counts = torch.from_numpy(np.isfinite(fit.labels).sum(axis=0)).to(torch.float32)
@@ -100,24 +113,29 @@ def cpu_train(name, fit, assess, center, scale, epochs):
             targets = torch.from_numpy(fit.labels[ix])
             mask = targets.isfinite()
             optimizer.zero_grad()
-            logits = model(data)
+            logits = model(data).reshape(len(ix), size)
             # Each horizon has the same total epoch weight, even with uneven quote coverage.
             losses = sum(objective(logits[mask[:, i], i], targets[mask[:, i], i]) *
-                         mask[:, i].sum() / valid_counts[i] for i in range(len(HORIZONS)) if mask[:, i].any())
-            (losses * len(fit.tensors) / len(ix)).backward()
-            optimizer.step()
-    output = np.empty((len(assess.tensors), len(HORIZONS)), dtype=np.float32)
+                         mask[:, i].sum() / valid_counts[i] for i in range(size) if mask[:, i].any())
+            if mask.any():
+                (losses * len(fit.tensors) / len(ix)).backward()
+                optimizer.step()
+    output = np.empty((len(assess.tensors), size), dtype=np.float32)
     model.eval()
     with torch.no_grad():
         for batch in slices(len(assess.tensors), BATCH):
             data = torch.from_numpy((assess.tensors[batch] - center) / scale)
-            output[batch] = torch.sigmoid(model(data)).numpy()
+            output[batch] = torch.sigmoid(model(data).reshape(len(data), size)).numpy()
     return output, sum(p.numel() for p in model.parameters())
 
 
 def compare(fit, assess, models, epochs):
+    from sklearn.ensemble import HistGradientBoostingClassifier
+
     if not fit.metadata or not assess.metadata:
         raise ValueError("no eligible paired depth and quote examples")
+    if fit.tasks != assess.tasks:
+        raise ValueError("fit and assessment tasks differ")
     cutoff = min(r["open"] for r in assess.metadata)
     if ({r["ticker"] for r in fit.metadata} & {r["ticker"] for r in assess.metadata}
             or max(r["open"] for r in fit.metadata) >= cutoff):
@@ -126,12 +144,23 @@ def compare(fit, assess, models, epochs):
     if not keep.all():
         fit = Examples(fit.tensors[keep], fit.quote_features[keep], fit.labels[keep],
                        [r for r, keep_row in zip(fit.metadata, keep) if keep_row],
-                       {**fit.counts, "embargoed_rows": int((~keep).sum())})
-    masks = [np.isfinite(fit.labels[:, i]) for i in range(len(HORIZONS))]
-    for mask, y in zip(masks, fit.labels.T):
-        if (len({r["ticker"] for i, r in enumerate(fit.metadata) if mask[i]}) < MIN_MARKETS
-                or len(set(y[mask])) < 2):
-            raise ValueError("both horizons need both classes and sufficient fit market coverage")
+                       {**fit.counts, "embargoed_rows": int((~keep).sum())}, fit.tasks)
+    selected, withheld = [], []
+    for i, y in enumerate(fit.labels.T):
+        mask = np.isfinite(y)
+        n = len({r["ticker"] for i, r in enumerate(fit.metadata) if mask[i]})
+        if n >= MIN_MARKETS and len(set(y[mask])) == 2:
+            selected.append(i)
+        else:
+            withheld.append(fit.tasks[i])
+    if not selected:
+        return {"mode": "development_assessment_only", "withheld_tasks": withheld, "horizons": {},
+                "fit_counts": fit.counts, "assessment_counts": assess.counts}
+    tasks = tuple(fit.tasks[i] for i in selected)
+    fit = Examples(fit.tensors, fit.quote_features, fit.labels[:, selected], fit.metadata, fit.counts, tasks)
+    assess = Examples(assess.tensors, assess.quote_features, assess.labels[:, selected], assess.metadata,
+                      assess.counts, tasks)
+    masks = [np.isfinite(y) for y in fit.labels.T]
     center, scale = moments(fit.tensors)
     fit_depth = np.column_stack((fit.quote_features, [hand_features(x) for x in fit.tensors]))
     assess_depth = np.column_stack((assess.quote_features, [hand_features(x) for x in assess.tensors]))
@@ -140,13 +169,17 @@ def compare(fit, assess, models, epochs):
         candidates[name], parameters[name] = cpu_train(name, fit, assess, center, scale, epochs)
     results = {}
     bands = entry_bands([r["ask"] for r in assess.metadata])
-    for i, (head, mask) in enumerate(zip(HORIZONS, masks)):
+    for i, ((horizon, cents), mask) in enumerate(zip(tasks, masks)):
+        head = horizon if cents is None else f"{horizon}s_plus{cents}c"
         y = fit.labels[mask, i]
+        hgb = HistGradientBoostingClassifier(max_iter=120, learning_rate=.05, max_leaf_nodes=15,
+                                             min_samples_leaf=40, early_stopping=False, random_state=0)
         forecasts = {
             "quote_logistic": fit_predict(fit.quote_features[mask], y, assess.quote_features, True, 1.),
             "depth_logistic": fit_predict(fit_depth[mask], y, assess_depth, True, 1.),
+            "quote_hgb": hgb.fit(fit.quote_features[mask], y).predict_proba(assess.quote_features)[:, 1],
             "momentum": np.asarray([float(r["momentum"] > 0) for r in assess.metadata]),
-            "bid_persistence_no_rise": np.zeros(len(assess.metadata)),
+            "bid_persistence_no_rise" if cents is None else "bid_persistence_no_hit": np.zeros(len(assess.metadata)),
             **{name: value[:, i] for name, value in candidates.items()},
         }
         observed = [dict(row, labels={"rise": int(label)} if np.isfinite(label) else {})
@@ -157,7 +190,7 @@ def compare(fit, assess, models, epochs):
                                                   {name: p[sel] for name, p in forecasts.items()})}
                          for band, sel in groups.items()}
     return {"mode": "development_assessment_only", "architectures": parameters, "fit_counts": fit.counts,
-            "assessment_counts": assess.counts, "horizons": results}
+            "assessment_counts": assess.counts, "horizons": results, "withheld_tasks": withheld}
 
 
 def verified_depth(path, digest, venue, span):
@@ -191,9 +224,10 @@ def main():
         guard_cohort(plan)
         spec = pinned_json(args.registry, plan.digest)["road90_engine_c"]
         venue, delay, window, models, epochs = (spec[k] for k in ("venue", "delay", "window", "models", "epochs"))
+        objective = spec.get("objective", "bid_rise")
         if (spec["protocol_sha256"] != protocol_sha256() or venue not in {"coinbase", "kraken"}
                 or delay not in DELAYS or window not in (30, 60, 100) or epochs not in range(1, 9)
-                or not models or len(models) != len(set(models))):
+                or objective not in {"bid_rise", "large_targets"} or not models or len(models) != len(set(models))):
             raise ValueError("invalid registered Engine C study configuration")
         if not max(plan.frozen, plan.spans["calibration"][1]) <= utc_now() < plan.spans["prospective"][0]:
             raise ValueError("only released development data in the registered gap are allowed")
@@ -201,12 +235,13 @@ def main():
         if any(name not in build_models(window) for name in models):
             raise ValueError("unknown existing Engine C architecture")
         examples = []
+        tasks = DEFAULT_TASKS if objective == "bid_rise" else tuple((h, c) for h in SCALP_HORIZONS for c in TARGETS)
         for phase in ("fit", "calibration"):
             quotes, qsha, depth, dsha = (getattr(args, f"{phase}_{suffix}")
                                         for suffix in ("quotes", "quotes_sha256", "depth", "depth_sha256"))
             tape = phase_quotes(quotes, qsha, plan, phase)
-            examples.append(build_examples(tape, verified_depth(depth, dsha, venue, plan.spans[phase]), delay, window))
-        print(json.dumps(compare(*examples, models, epochs), allow_nan=False))
+            examples.append(build_examples(tape, verified_depth(depth, dsha, venue, plan.spans[phase]), delay, window, tasks))
+        print(json.dumps({"objective": objective, **compare(*examples, models, epochs)}, allow_nan=False))
     except (ImportError, KeyError, OSError, TypeError, ValueError) as exc:
         ap.error(str(exc))
 

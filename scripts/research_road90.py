@@ -11,7 +11,7 @@ import numpy as np
 
 from registry_fingerprints import closure
 from research_bid_intervals import band as bid_band
-from research_lower_price_scalps import DELAYS, asof_quote, economics, opportunities
+from research_lower_price_scalps import DELAYS, FLOW_FEATURES, asof_quote, economics, opportunities
 from research_master_coordination import BANDS, entry_bands, guard_cohort
 from research_master_v1 import MIN_MARKETS
 from research_scalp import exit_net, fee, num
@@ -218,10 +218,10 @@ def proxy_reference(rows, times, decision, side):
             float(values[-1] / max(1., np.std(values))))
 
 
-def collect(markets, delay, snapshots):
+def collect(markets, delay, snapshots, flow=None):
     result = defaultdict(list)
     for market in markets:
-        for context, rows, times, multiplier, entry in opportunities(market, delay):
+        for context, rows, times, multiplier, entry in opportunities(market, delay, flow):
             ask = context["ask"]
             if not .20 <= ask <= .65:
                 continue
@@ -232,6 +232,7 @@ def collect(markets, delay, snapshots):
             momentum = bid - prior[0] if prior is not None else None
             engines = snapshots.get((ticker, opened, opened + decision, side), {})
             book = tuple(context["features"].get(name) for name in BOOK_FIELDS)
+            pressure = tuple(context["features"].get(name) for name in FLOW_FEATURES)
             reference = proxy_reference(rows, times, decision, side)
             # With fee multiplier <= 10, the unrounded exit fee is less than sale proceeds.
             # Keep one cent for a possible rounded fee above a fractional-cent sale.
@@ -243,6 +244,7 @@ def collect(markets, delay, snapshots):
                                   "known": opened + deadline, "bid": bid, "ask": ask, "spread": spread,
                                   "age": decision / 900, "momentum": momentum, "engines": engines,
                                   "book": book if None not in book else None, "proxy_reference": reference,
+                                  "flow": pressure if None not in pressure else None,
                                   "labels": labels, "status": status, "exit_net": exits,
                                   "risk_bound": risk_bound})
     return result
@@ -386,8 +388,11 @@ def scores(rows, head, predictions):
                                                     "ties": len(paired) - better - worse,
                                                     "p_adjusted_20_cells": min(1., p * len(HORIZONS) * len(DELAYS))}
         if head in BINARY:
+            from sklearn.metrics import roc_auc_score
+
             q = np.clip(p, 1e-6, 1 - 1e-6)
             item["log_loss"] = float(-np.mean(y * np.log(q) + (1 - y) * np.log1p(-q)))
+            item["auc"] = float(roc_auc_score(y, p)) if len(set(y)) == 2 else None
             item["binary_accuracy_at_0_5"] = float(np.mean((p >= .5) == y))
             item["calibration"] = [{"lower_inclusive": lo / 10, "upper": (lo + 2) / 10,
                                     "rows": int(mask.sum()), "mean_probability": float(p[mask].mean()),

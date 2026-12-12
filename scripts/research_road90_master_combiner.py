@@ -28,12 +28,12 @@ MAX_AGE_S = 2.0
 MAX_SPREAD = 0.25
 MIN_INPUTS = 2
 EPS = 1e-6
-VERSION = "master-causal-combiner/1"
+VERSION = "master-causal-combiner/2"
 
 
-def params_digest(weights: dict) -> str:
+def params_digest(weights: dict, outcome_bindings: dict | None = None) -> str:
     blob = {"version": VERSION, "max_age_s": MAX_AGE_S, "max_spread": MAX_SPREAD, "min_inputs": MIN_INPUTS,
-            "weights": {k: float(v) for k, v in sorted(weights.items())}}
+            "weights": {k: float(v) for k, v in sorted(weights.items())}, "outcome_bindings": outcome_bindings or {}}
     return hashlib.sha256(json.dumps(blob, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
@@ -42,34 +42,58 @@ def _logit(p: float) -> float:
     return math.log(p / (1 - p))
 
 
-def combine(outputs: list, decision_t: float, weights: dict, emitted_at: float) -> I.EngineOutput:
+def combine(outputs: list, decision_t: float, weights: dict, emitted_at: float, *,
+            outcome_bindings: dict | None = None) -> I.EngineOutput:
     if not outputs:
         raise I.InterfaceError("no inputs")
+    if not all(math.isfinite(v) and v >= 0 for v in weights.values()) or not math.isfinite(emitted_at):
+        raise I.InterfaceError("invalid engine weights or emission time")
+    if len({o.engine_id for o in outputs}) != len(outputs):
+        raise I.InterfaceError("duplicate engine input")
+    bindings = outcome_bindings or {}
+    if any(not isinstance(value, (tuple, list)) or len(value) != 3 or
+           any(not isinstance(x, str) or not x for x in value) for value in bindings.values()):
+        raise I.InterfaceError("invalid outcome binding")
     market, side, horizon = outputs[0].market_ticker, outputs[0].side, outputs[0].horizon_s
     for o in outputs:
+        o.validate()
+        if not math.isfinite(o.emitted_at) or o.emitted_at > emitted_at:
+            raise I.InterfaceError("input engine output not available at MASTER emission")
         if (o.market_ticker, o.side, o.horizon_s) != (market, side, horizon):
             raise I.InterfaceError("mixed market, side or horizon: refusing to combine unmatched outcomes")
         if o.decision_t != decision_t:
             raise I.InterfaceError("inputs at different decision times")
         for name, rt in o.input_receipts.items():
-            if rt > decision_t:
+            if not math.isfinite(rt) or rt > decision_t:
                 raise I.InterfaceError(f"lookahead: input {o.engine_id}.{name} received after decision_t")
     fresh = []
+    outcomes = set()
+    unbound = False
     for o in outputs:
         if o.abstain or o.probability is None:
             continue
         if o.engine_id not in weights or weights[o.engine_id] <= 0:
             continue
+        binding = bindings.get(o.engine_id)
+        if not binding or tuple(binding[:2]) != (o.engine_version, o.model_digest):
+            unbound = True
+            continue
+        if not o.input_receipts:
+            continue
         age = decision_t - min(o.input_receipts.values())
         if age > MAX_AGE_S:
             continue
         fresh.append(o)
+        outcomes.add(binding[2])
+    if len(outcomes) > 1:
+        raise I.InterfaceError("mixed target outcomes: refusing to combine")
     receipts = {f"{o.engine_id}.{k}": v for o in fresh for k, v in o.input_receipts.items()}
-    common = dict(engine_id="MASTER", engine_version=VERSION, model_digest=params_digest(weights),
+    common = dict(engine_id="MASTER", engine_version=VERSION, model_digest=params_digest(weights, bindings),
                   market_ticker=market, side=side, decision_t=decision_t, emitted_at=emitted_at,
                   input_receipts=receipts, horizon_s=horizon)
     if len(fresh) < MIN_INPUTS:
-        return I.make(**common, probability=None, abstain=True, abstain_reason="insufficient_fresh_inputs")
+        reason = "unbound_outcomes" if unbound else "insufficient_fresh_inputs"
+        return I.make(**common, probability=None, abstain=True, abstain_reason=reason)
     probs = [o.probability for o in fresh]
     if max(probs) - min(probs) > MAX_SPREAD:
         return I.make(**common, probability=None, abstain=True, abstain_reason="engines_disagree")

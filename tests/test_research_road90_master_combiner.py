@@ -6,6 +6,12 @@ import research_road90_master_adapter as M
 
 W = {"A": 1.0, "B": 1.0}
 DT = 1000.0
+BOUND = {name: ("t", "a" * 64, "bid_rise_300") for name in W}
+
+
+def bound(*args):
+    return C.combine(*args, outcome_bindings=BOUND)
+
 
 
 def out(eng, p, receipt=DT - 0.5, side="yes", horizon=300, ticker="KXBTC15M-T", abstain=False, reason=None):
@@ -17,43 +23,43 @@ def out(eng, p, receipt=DT - 0.5, side="yes", horizon=300, ticker="KXBTC15M-T", 
 
 
 def test_combines_fresh_matched_inputs_in_logit_space():
-    res = C.combine([out("A", 0.6), out("B", 0.62)], DT, W, DT)
+    res = bound([out("A", 0.6), out("B", 0.62)], DT, W, DT)
     assert res.abstain is False and 0.6 < res.probability < 0.62
     res.validate()
-    assert res.model_digest == C.params_digest(W) and res.engine_id == "MASTER"
+    assert res.model_digest == C.params_digest(W, BOUND) and res.engine_id == "MASTER"
 
 
 def test_lookahead_is_refused():
     with pytest.raises(I.InterfaceError, match="lookahead"):
-        C.combine([out("A", 0.6, receipt=DT + 1), out("B", 0.6)], DT, W, DT)
+        bound([out("A", 0.6, receipt=DT + 1), out("B", 0.6)], DT, W, DT)
 
 
 def test_mixed_side_or_horizon_is_refused():
     with pytest.raises(I.InterfaceError, match="mixed"):
-        C.combine([out("A", 0.6, side="yes"), out("B", 0.6, side="no")], DT, W, DT)
+        bound([out("A", 0.6, side="yes"), out("B", 0.6, side="no")], DT, W, DT)
     with pytest.raises(I.InterfaceError, match="mixed"):
-        C.combine([out("A", 0.6, horizon=120), out("B", 0.6, horizon=300)], DT, W, DT)
+        bound([out("A", 0.6, horizon=120), out("B", 0.6, horizon=300)], DT, W, DT)
 
 
 def test_stale_input_is_dropped_not_extrapolated():
-    res = C.combine([out("A", 0.6), out("B", 0.9, receipt=DT - 10)], DT, W, DT)
+    res = bound([out("A", 0.6), out("B", 0.9, receipt=DT - 10)], DT, W, DT)
     assert res.abstain and res.abstain_reason == "insufficient_fresh_inputs"
 
 
 def test_disagreement_abstains():
-    res = C.combine([out("A", 0.30), out("B", 0.70)], DT, W, DT)
+    res = bound([out("A", 0.30), out("B", 0.70)], DT, W, DT)
     assert res.abstain and res.abstain_reason == "engines_disagree"
 
 
 def test_coverage_abstains_with_one_fresh_input():
-    res = C.combine([out("A", 0.6), out("B", 0.0, abstain=True, reason="stale_quote")], DT, W, DT)
+    res = bound([out("A", 0.6), out("B", 0.0, abstain=True, reason="stale_quote")], DT, W, DT)
     assert res.abstain and res.abstain_reason == "insufficient_fresh_inputs"
 
 
 def test_weights_are_fixed_and_zero_weight_is_ignored():
-    res = C.combine([out("A", 0.6), out("B", 0.62)], DT, {"A": 1.0, "B": 0.0}, DT)
+    res = bound([out("A", 0.6), out("B", 0.62)], DT, {"A": 1.0, "B": 0.0}, DT)
     assert res.abstain   # only A remains -> coverage abstention
-    res2 = C.combine([out("A", 0.6), out("B", 0.62)], DT, {"A": 3.0, "B": 1.0}, DT)
+    res2 = bound([out("A", 0.6), out("B", 0.62)], DT, {"A": 3.0, "B": 1.0}, DT)
     import math
     z = (3 * math.log(0.6 / 0.4) + math.log(0.62 / 0.38)) / 4
     assert abs(res2.probability - 1 / (1 + math.exp(-z))) < 1e-12
@@ -72,4 +78,23 @@ def test_combines_real_recorded_rows_without_lookahead():
         assert all(v <= key[2] for v in res.input_receipts.values())
         combined += 0 if res.abstain else 1
     assert len(by_key) > 0
-    assert combined > 0, "expected at least one combined probability on real rows"
+    assert combined == 0, "legacy snapshots lack target bindings"
+
+
+def test_same_horizon_and_side_cannot_hide_different_targets():
+    inputs = [out("A", .60), out("B", .61)]
+    mismatched = {**BOUND, "B": ("t", "a" * 64, "settlement_win")}
+    with pytest.raises(I.InterfaceError, match="mixed target"):
+        C.combine(inputs, DT, W, DT, outcome_bindings=mismatched)
+    assert C.combine(inputs, DT, W, DT).abstain_reason == "unbound_outcomes"
+
+
+def test_duplicate_late_or_wrong_model_inputs_cannot_count_as_coverage():
+    from dataclasses import replace
+
+    a, b = out("A", .60), out("B", .61)
+    with pytest.raises(I.InterfaceError, match="duplicate"):
+        bound([a, a], DT, W, DT)
+    with pytest.raises(I.InterfaceError, match="not available"):
+        bound([a, replace(b, emitted_at=DT + .1)], DT, W, DT)
+    assert bound([a, replace(b, model_digest="b" * 64)], DT, W, DT).abstain_reason == "unbound_outcomes"

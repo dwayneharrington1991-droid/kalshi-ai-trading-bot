@@ -35,11 +35,11 @@ def test_thin_depth_does_not_fire():
     assert r["fired"] is False
 
 
-def test_class_split_is_anticipated_below_half_and_confirmed_at_or_above():
+def test_underdog_and_favorite_both_require_a_developing_move():
     below = A.detect_horizon(_s(0.45, 0.30), t=100.0, close_t=105.0, horizon_s=30, side="UP")
     above = A.detect_horizon(_s(0.55, 0.40), t=100.0, close_t=105.0, horizon_s=30, side="UP")
-    assert below["class"] == "anticipated" and above["class"] == "confirmed"
-    assert below["split_status"] == "PROPOSED, NOT CONFIRMED"
+    assert below["class"] == "developing_underdog" and above["class"] == "developing_favorite"
+    assert below["split_status"] == "DEVELOPING_MOVE_OBSERVED"
 
 
 def test_registry_restored_after_call():

@@ -67,3 +67,10 @@ def test_invalid_window_and_side_are_refused():
         D.detect(s, t=CLOSE - 30, close_t=CLOSE, window_s=90, side="UP")
     with pytest.raises(ValueError):
         D.detect(s, t=CLOSE - 30, close_t=CLOSE, window_s=60, side="YES")
+
+
+def test_threshold_does_not_fire_when_rebound_quote_is_stale():
+    samples = _samples([.30, .40], [50., 50.], times=[970., 984.])
+    result = D.detect(samples, t=995., close_t=1000., window_s=60, side="UP")
+    assert not result["fired"]
+    assert any("stale" in reason for reason in result["reasons"])

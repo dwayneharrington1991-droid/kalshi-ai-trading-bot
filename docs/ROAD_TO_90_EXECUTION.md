@@ -93,7 +93,7 @@ Labels on assignment headers are informational only. Previous completion notes a
 - [ ] Cells meeting the minimum: [AWAITING DATA: more distinct markets with in-band decisions than the dev bundle's 107; a per-market sample large enough that a cell can reach 100 candidates and 15 markets]. Re-run the exit grid once such data exists.
 
 ## 9. Execution realism
-- [ ] Liquidity model: consume only observed size at the entry and exit prices; record partial fills and missed fills.
+- [x] Liquidity model: consume only observed size at the entry and exit prices; record partial fills and missed fills. `scripts/research_road90_liquidity.py`: buys walk the YES asks (from NO bids, at 1−p) and sells walk the YES bids, each level consumed only up to its recorded size; outcomes FULL, PARTIAL, or MISSED with average price and levels used. 7 tests pass, including partial, missed, multi-level and real-snapshot cases. REAL REPLAY (`ws_1797043124.jsonl`, 729 snapshots with a valid top, limits at the top of book): buy 1 contract FULL 727, PARTIAL 2; buy 10 contracts FULL 725, PARTIAL 4; sell 1 and 10 contracts FULL 729 each. No MISSED occurred, because limits sat at the top price. LIMITS: no queue position, no latency, no resting-order fills are modelled; the fill counts are a check on observed depth, not an execution forecast.
 - [ ] Slippage model from the observed book walk, stated as an assumption.
 - [ ] Reaction delays of 3, 5, 10 and 15 s: replay each exit with the price observed after the delay.
 - [ ] Fees: repository formula, one contract, with the rounding assumption recorded; official schedule verification is not claimed.

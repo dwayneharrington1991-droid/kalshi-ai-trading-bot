@@ -46,3 +46,16 @@ def test_no_decision_time_without_130_s_of_history(monkeypatch, tmp_path):
 def test_a_failed_forecaster_load_is_reported_and_does_not_stop_others():
     loaded, failed = SPASS._load_forecasters(("no_such_model",))
     assert loaded == {} and "no_such_model" in failed
+
+
+def test_older_market_with_enough_history_is_used_when_newest_is_too_new(tmp_path):
+    rec = tmp_path / "ws_2.jsonl.gz"
+    snap = {"yes_dollars_fp": [["0.4", "1"]], "no_dollars_fp": [["0.5", "1"]]}
+    with gzip.open(rec, "wt", encoding="utf-8") as fh:
+        fh.write(json.dumps({"type": "orderbook_snapshot", "received_at": 100.0,
+                             "msg": {**snap, "market_ticker": "KX-OLD"}}) + "\n")
+        fh.write(json.dumps({"type": "orderbook_snapshot", "received_at": 400.0,
+                             "msg": {**snap, "market_ticker": "KX-NEW"}}) + "\n")
+        fh.write(json.dumps({"type": "ticker", "received_at": 420.0, "msg": {}}) + "\n")
+    ticker, ticks = SPASS._select_ticks(rec)
+    assert ticker == "KX-OLD" and ticks and all(t >= 230.0 for t in ticks)

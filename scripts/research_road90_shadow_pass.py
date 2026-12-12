@@ -46,16 +46,21 @@ def _newest_recording() -> Path | None:
 
 
 def _select_ticks(rec: Path):
-    last_t, ticker, snap_t = None, None, None
+    """Most recent market whose history covers 130 s before the decision times (the newest snapshot may be too new)."""
+    last_t = None
+    snaps = []                      # (snapshot_time, ticker) in file order
     for r in BK.iter_records(rec):
         last_t = float(r.get("received_at", 0.0))
         if r.get("type") == "orderbook_snapshot":
-            ticker, snap_t = r["msg"].get("market_ticker"), last_t
-    if ticker is None or last_t is None:
+            snaps.append((last_t, r["msg"].get("market_ticker")))
+    if last_t is None or not snaps:
         return None, []
-    ticks = [last_t - s for s in (5.0, 15.0, 25.0)]
-    ticks = [t for t in ticks if t >= snap_t + 130.0]
-    return ticker, ticks
+    for snap_t, ticker in reversed(snaps):
+        ticks = [last_t - s for s in (5.0, 15.0, 25.0)]
+        ticks = [t for t in ticks if t >= snap_t + 130.0]
+        if ticks:
+            return ticker, ticks
+    return snaps[-1][1], []
 
 
 def _load_forecasters(_names=FORECASTERS) -> tuple:

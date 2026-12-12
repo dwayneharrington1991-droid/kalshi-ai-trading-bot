@@ -18,3 +18,10 @@ def test_grid_is_causal_and_one_per_second():
     spy.on_tick("K", 5.2, 0.40, 0.42)
     spy.on_tick("K", 5.9, 0.90, 0.92)   # same second: first value kept
     assert spy.grid["K"][5] == (0.40 + 0.42) / 2
+
+
+def test_forward_fill_is_causal_and_one_per_second():
+    raw = {"K": {5: 0.41, 9: 0.50}}
+    full = ZE.forward_fill(raw)["K"]
+    assert sorted(full) == [5, 6, 7, 8, 9]
+    assert full[5] == 0.41 and full[8] == 0.41 and full[9] == 0.50

@@ -38,11 +38,27 @@ class GridSpy:
             g[s] = (b + a) / 2.0
 
 
+def forward_fill(raw: dict) -> dict:
+    """Expand observed seconds to a full 1-second grid: each second carries the last observed mid (causal)."""
+    out = {}
+    for tk, g in raw.items():
+        if not g:
+            continue
+        secs = sorted(g)
+        full, last = {}, None
+        for s in range(secs[0], secs[-1] + 1):
+            if s in g:
+                last = g[s]
+            full[s] = last
+        out[tk] = full
+    return out
+
+
 def build_grid(files) -> dict:
     spy, books = GridSpy(), {}
     for f in files:
         FD.drive_records(BK.iter_records(f), spy, books, emit_from=float("-inf"))
-    return spy.grid
+    return forward_fill(spy.grid)
 
 
 def wilson(k: int, n: int):

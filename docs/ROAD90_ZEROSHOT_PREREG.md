@@ -41,3 +41,8 @@ Requests beyond a model's limit are not made (no unsupported forecasts).
 ## Not claimed
 No calibrated probabilities. No accuracy generalisation beyond this sample. No protected-window result is used
 for later training, tuning or selection.
+
+## Clarification added before any outcome was examined (90212)
+The grid is forward-filled: every second from a market's first observed second to its last carries the most recent
+observed mid (causal; no future values). Without this the grid is sparse and most decisions lack the required 256
+prior seconds. The evaluation script builds the grid this way; no outcome has been computed at the time of this note.

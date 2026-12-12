@@ -101,6 +101,7 @@ Labels on assignment headers are informational only. Previous completion notes a
 ## 16. FLIP WARNING — extreme anticipatory reversal intelligence (command 90146)
 Research-only until independently validated. Live Telegram delivery remains gated behind validation and explicit authorization.
 - [ ] Price-increment and liquidity audit: derive the venue tick size and the executable quantity at each price from the recorded books, so the unified warning covers 0.1%, 0.5%, 1%, 2%, 3%, 5%, 10% and higher levels only where real ticks and depth exist.
+  - Observed so far (9 recording files, 5,136,043 records, 279 distinct prices): steps of 0.001 (198 occurrences, near the extremes) and 0.01 (80). Depth per level: 10th/50th/90th percentile 1,026 / 5,497 / 40,239 contracts. The official tick schedule is NOT verified; the executable quantity per price is not yet mapped.
 - [ ] Unified FLIP WARNING schema: one message format for all price ranges, with side, current executable price, executable size, window (final 120 s or 60 s), and the reversal condition that fired. Refuses missing inputs.
 - [ ] Extreme low-price research track, kept separate from ordinary reversals behind the scenes: measured on its own cohorts, never merged in the statistics.
 - [ ] Detector for developing reversals in the final 120 s and 60 s, both UP and DOWN, using only decision-time book and trade-free features; a low contract price alone must not trigger it (test that case explicitly).

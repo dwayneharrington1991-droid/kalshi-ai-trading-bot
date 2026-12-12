@@ -98,6 +98,20 @@ Labels on assignment headers are informational only. Previous completion notes a
 - [ ] Run the full repository test suite; record failures and fix regressions.
 - [ ] Exact-commit hosted CI on the final commit of each section.
 
+## 16. FLIP WARNING — extreme anticipatory reversal intelligence (command 90146)
+Research-only until independently validated. Live Telegram delivery remains gated behind validation and explicit authorization.
+- [ ] Price-increment and liquidity audit: derive the venue tick size and the executable quantity at each price from the recorded books, so the unified warning covers 0.1%, 0.5%, 1%, 2%, 3%, 5%, 10% and higher levels only where real ticks and depth exist.
+- [ ] Unified FLIP WARNING schema: one message format for all price ranges, with side, current executable price, executable size, window (final 120 s or 60 s), and the reversal condition that fired. Refuses missing inputs.
+- [ ] Extreme low-price research track, kept separate from ordinary reversals behind the scenes: measured on its own cohorts, never merged in the statistics.
+- [ ] Detector for developing reversals in the final 120 s and 60 s, both UP and DOWN, using only decision-time book and trade-free features; a low contract price alone must not trigger it (test that case explicitly).
+- [ ] Lead-time measurement: time from warning to the first significant contract-price move, recorded per event.
+- [ ] Delivery-latency measurement: time from recorder receipt to warning emission, using the existing heartbeat timestamps.
+- [ ] Immediate emission path: warnings fire on detection and do not wait for scheduled scans, candle closes, scalp calls or positions; tested with a mock transport.
+- [ ] Evaluation of false alarms, missed reversals, actual reversal probability and subsequent contract-price movement against the matched baselines, on recorded data only.
+- [ ] Insufficient-sample reporting per price range and per window; cells below the minimum are reported as insufficient.
+- [ ] Engine K, MASTER AI, neural-network, order-flow and cross-exchange requirements from earlier commands are preserved as sections 4, 5, 10 and 11 and remain unchanged.
+- [ ] Live FLIP WARNING test: [AWAITING DATA: a validated FLIP detector and an explicit authorization to deliver research warnings to Telegram].
+
 ## Protected studies
 - BIDSHADOW-2 and MASTER v1 untouched.
 

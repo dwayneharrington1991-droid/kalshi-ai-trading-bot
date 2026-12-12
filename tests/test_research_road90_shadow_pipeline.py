@@ -44,7 +44,9 @@ def test_pipeline_runs_every_component_under_one_run_id(tmp_path, patched):
 def test_unconnected_components_are_listed_not_silently_absent(tmp_path, patched):
     m = SP.run_pipeline([], "KXBTC15M-T", [{"t": 10.0}], {}, run_id="RUN-B", out_dir=tmp_path,
                         neural_runner=fake_neural, length=8)
-    assert "SELL forecasting" in m["not_connected"] and "FLIP warnings" in m["not_connected"]
+    assert any(x.startswith("SELL forecasting") for x in m["not_connected"])
+    assert any(x.startswith("FLIP forecasting") for x in m["not_connected"])
+    assert "sell_watch" in m["components"] and "flip_advance" in m["components"]
 
 
 def test_engine_j_and_master_abstain_explicitly(tmp_path, patched):
@@ -62,3 +64,13 @@ def test_existing_run_log_is_never_overwritten(tmp_path, patched):
     with pytest.raises(FileExistsError):
         SP.run_pipeline([], "KXBTC15M-T", [{"t": 10.0}], {}, run_id="RUN-D", out_dir=tmp_path,
                         neural_runner=fake_neural, length=8)
+
+
+def test_flip_reports_awaiting_data_and_sell_is_monitor_only(tmp_path, patched):
+    SP.run_pipeline([], "KXBTC15M-T", [{"t": 10.0}], {}, run_id="RUN-E", out_dir=tmp_path,
+                    neural_runner=fake_neural, length=8)
+    rows = {json.loads(l)["engine"]: json.loads(l)["output"]
+            for l in (tmp_path / "shadow_RUN-E.jsonl").read_text(encoding="utf-8").splitlines()}
+    assert rows["flip_advance"]["status"] == "awaiting_data" and rows["flip_advance"]["scores"] is None
+    assert rows["sell_watch"]["manual_only"] is True and rows["sell_watch"]["research_only"] is True
+    assert "order" not in rows["sell_watch"]

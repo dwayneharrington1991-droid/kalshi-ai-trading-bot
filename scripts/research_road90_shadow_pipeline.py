@@ -23,8 +23,47 @@ import research_road90_inference_runner as INR  # noqa: E402
 import research_road90_engine_j_pipeline as EJ  # noqa: E402
 import research_road90_master_interface as MI  # noqa: E402
 import research_road90_engine_interface as I  # noqa: E402
+import research_road90_sell_watch as SW  # noqa: E402
+import research_road90_advance as ADV  # noqa: E402
+import research_road90_tensor as TN  # noqa: E402
 
-NOT_CONNECTED = ["SELL forecasting", "FLIP warnings", "three-line Telegram output", "automatic training"]
+# Honest gaps, written into every manifest: SELL is a band-and-depth MONITOR, not a SELL forecast; FLIP has no fitted
+# forecast and reports awaiting_data; Telegram and automatic training are not connected.
+NOT_CONNECTED = ["SELL forecasting (only the band monitor is connected)",
+                 "FLIP forecasting (awaiting eligible held-out data)",
+                 "three-line Telegram output",
+                 "automatic training"]
+
+
+def _top_of_book(paths, ticker: str, t: float, snapshot_fn=INR.snapshot):
+    states, _ = snapshot_fn(paths, ticker, t)
+    if not states:
+        return None
+    _, levels = states[-1]
+    if TN.mid_of(levels) is None:
+        return None
+    # levels layout: [bid_px, bid_sz, ask_px, ask_sz]
+    return {"bid": float(levels[0, 0]), "bid_depth": float(levels[0, 1]), "ask": float(levels[0, 2])}
+
+
+def _sell_tick(paths, ticker: str):
+    def fn(tick: dict) -> dict:
+        tob = _top_of_book(paths, ticker, float(tick["t"]))
+        if tob is None:
+            return {"component": "sell_watch", "status": "no_valid_book", "research_only": True, "manual_only": True}
+        state = SW.sell_watch_state(tob["bid"], tob["ask"], tob["bid_depth"], entry_price=None, reversal_flag=False)
+        return {"component": "sell_watch", "status": "monitor", "research_only": True, "manual_only": True,
+                "state": state}
+
+    return fn
+
+
+def _flip_tick():
+    def fn(tick: dict) -> dict:
+        out = ADV.evaluate_advance(False, None, None)
+        return {"component": "flip_advance", "research_only": True, **out}
+
+    return fn
 
 
 def _engine_j_tick(ticker: str):
@@ -69,6 +108,8 @@ def run_pipeline(paths, ticker: str, ticks: list, price_forecasters: dict, *, ru
     engines["neural_engine_c"] = _neural_tick(paths, ticker, neural_runner)
     engines["engine_j"] = _engine_j_tick(ticker)
     engines["master"] = _master_tick(ticker)
+    engines["sell_watch"] = _sell_tick(paths, ticker)
+    engines["flip_advance"] = _flip_tick()
     res = SH.run_shadow(ticks, engines, log)
     manifest = {"run_id": run_id, "ticker": ticker, "ticks": len(ticks), "log": log.name,
                 "components": sorted(engines), "not_connected": NOT_CONNECTED,

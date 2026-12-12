@@ -116,7 +116,8 @@ Labels on assignment headers are informational only. Previous completion notes a
 - [ ] Before-and-after table on real ledger outcomes: [AWAITING DATA: populated road-to-90 outcome ledger with recorded predictions from at least two model ids and resolved outcomes]. Run the generator once that data exists.
 
 ## 13. Codex and Copilot recovery
-- [ ] Inspect accessible Codex and Copilot branches and PRs; record each unfinished assignment and its last commit.
+- [x] Inspect accessible Codex and Copilot branches and PRs; record each unfinished assignment and its last commit. `docs/ROAD90_BRANCH_INVENTORY.md`: 50 remote branches (7 Copilot, 43 Codex/integrate-codex) checked by git ancestry against `origin/integrate/road90-codex-chain`. 33 absorbed; 17 not absorbed, each listed with its last commit (candidate unfinished assignments, the largest being `origin/copilot/sledgehammer-integration-20261205` at e6bf1f0 with 16 unique commits). LIMITS: GitHub CLI is not installed, so PR open/closed/merged state was NOT inspected; 'not absorbed' does not prove an assignment is unfinished. Nothing was merged or modified.
+- [ ] Triage the 17 not-absorbed Codex/Copilot branches: [AWAITING DATA: PR open/closed/merged state for each branch, from GitHub, which needs the GitHub CLI or an authenticated web view]. Decide per branch: absorb, supersede or close.
 - [ ] Recover verified work into this branch; reimplement missing eligible functionality from the requirements.
 - [ ] Record any inaccessible workspace with the exact missing file names.
 

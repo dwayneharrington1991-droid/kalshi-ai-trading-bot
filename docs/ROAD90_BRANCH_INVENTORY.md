@@ -1,0 +1,69 @@
+# Codex and Copilot branch inventory (ROAD TO 90 gate item)
+
+Collected 2026-12-11 from `git fetch --all` and `git branch -r`. Scope: all remote branches whose names contain
+`codex`, `copilot` or `claude/integrate-codex`. Reference branch: `origin/integrate/road90-codex-chain`.
+
+Method and limits:
+- "ABSORBED" = the branch tip is an ancestor of the integration branch (its commits are already in it).
+- "NOT_IN_INTEGRATE" = the branch has N commits not reachable from the integration branch. This is a git-ancestry fact.
+  It does NOT prove the assignment is unfinished: work may have been re-done under different commits.
+- PR state was NOT checked: the GitHub CLI (`gh`) is not installed on this machine, so open, closed and merged PRs are unknown.
+- Nothing was merged, rebased, deleted or modified.
+
+## Not absorbed (17): candidate unfinished assignments
+
+| Last commit | Branch | Unique commits | Last commit subject |
+|---|---|---|---|
+| 3c4549d | origin/codex/scalp-2to5m-research-20261130 | 4 | Show live 2/3/4/5-minute Kalshi contract forecasts on Smart Scalp dashboard |
+| 588e7b7 | origin/codex/opening-evidence-validation | 4 | Document private audit and research integration handoff |
+| 58b9661 | origin/codex/phase5-final-verification | 3 | Verify job SHA checks across all client phases |
+| 8cc5b0a | origin/codex/kxbtc15m-signals-display | 3 | Complete experimental AI preview statuses and add Oracle restore rehearsal |
+| 1e7b480 | origin/copilot/pr21-independent-verification | 2 | Update recovery checkpoint with push status |
+| e72ae32 | origin/codex/r3-export-feed-isolation | 2 | Use portable process and child CPU measurements |
+| 0426dac | origin/codex/r3-desktop-resource-recovery | 2 | Prepare a safe Windows resource probe and registered task recovery |
+| 7088631 | origin/codex/opening-sequence-research | 2 | Add causal opening sequence and independent ensemble research |
+| d35340f | origin/codex/first6-price-research | 2 | Export independently verified raw order flow for separate research cohorts |
+| 889dcc9 | origin/codex/claude-combined-preview | 2 | Reconcile premium two-field opening terminal |
+| ff98c19 | origin/codex/8768-journal-memo-parity | 2 | Scope 8768 readiness caches to immutable journal identities |
+| e6bf1f0 | origin/copilot/sledgehammer-integration-20261205 | 16 | Record published integration handoff |
+| 9ac6409 | origin/copilot/sledgehammer1-parallel-intelligence | 13 | Finalize published recovery handoff status |
+| 7c4c545 | origin/codex/sledgehammer-six-day-readiness | 10 | Keep standalone BIDSHADOW snapshot tests importable |
+| 9a72abe | origin/codex/phase5-accuracy-validation | 1 | Add Phase 5 accuracy validation evidence |
+| 3f93c81 | origin/codex/phase3-independent-ai-research | 1 | Harden independent opening intelligence audit |
+| 7691bb5 | origin/codex/accuracy-stability-assist | 1 | Validate order-flow research and reconcile PR 5 with its base |
+
+## Absorbed (33): tips already contained in the integration branch
+
+- origin/claude/integrate-codex-audit-dashboard (tip a0fd7fc)
+- origin/codex/ai-intelligence-independent-audit (tip e02033e)
+- origin/codex/first6-accuracy-recovery (tip c70e68e)
+- origin/codex/five-line-dashboard-review (tip 45290df)
+- origin/codex/kxbtc15m-live-strategy (tip 12ceefe)
+- origin/codex/last-two-minute-flip-research (tip f96cfed)
+- origin/codex/opening-gap-repair (tip 7ba1763)
+- origin/codex/opening-reset-repair (tip 32fb699)
+- origin/codex/oracle-opening-hold-repair (tip 8e4c701)
+- origin/codex/order-flow-research-followup (tip e592d87)
+- origin/codex/order-reconciliation-safety (tip 2d81857)
+- origin/codex/phase4-accuracy-verification (tip e3f778b)
+- origin/codex/phase4-integration-safety-review (tip 8dbd321)
+- origin/codex/phase5-opening-safety-review (tip cf61cac)
+- origin/codex/preview-8768-candle-audit (tip 3251994)
+- origin/codex/road90-anticipatory-targets (tip ccd6d6c)
+- origin/codex/road90-executable-breakthrough (tip ab6ff3f)
+- origin/codex/road90-executable-coordination (tip f13e30e)
+- origin/codex/sledgehammer-desktop-verification (tip cf04cd5)
+- origin/codex/sledgehammer-expanded-takeover (tip 9137409)
+- origin/codex/sledgehammer-joint-bid-research (tip 57a3e86)
+- origin/codex/sledgehammer-joint-temporal (tip 6e88847)
+- origin/codex/sledgehammer-master-v1-intake (tip a9e4ec7)
+- origin/codex/sledgehammer-matched-coordination (tip 0823c1a)
+- origin/codex/sledgehammer-resource-recovery (tip 9e74a4c)
+- origin/codex/sledgehammer-scalp-economics (tip d5a9389)
+- origin/codex/smart-scalp-horizon-forecast (tip 57f0225)
+- origin/codex/smart-scalp-independent-validation (tip 7ecc2b1)
+- origin/codex/urgent-preview-ai-repair (tip ea2551e)
+- origin/copilot/bidshadow-v2-durable-recorder (tip 8db9950)
+- origin/copilot/cross-exchange-source-export-audit (tip 361fa9c)
+- origin/copilot/sledgehammer-history-benchmark-optimization (tip 7856bf4)
+- origin/copilot/sledgehammer-recovery-20261206 (tip 08a0324)

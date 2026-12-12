@@ -54,3 +54,28 @@ def buy_yes(book, qty: float, limit: float) -> Fill:
 def sell_yes(book, qty: float, limit: float) -> Fill:
     bids = sorted(((p, s) for p, s in book.yes.items() if p >= limit - 1e-9), key=lambda x: -x[0])
     return _walk(bids, qty)
+
+
+# ---- slippage (ASSUMPTION, stated in every output) ----
+SLIPPAGE_ASSUMPTION = ("The execution price equals the observed book walk at the recorded sizes. The order does not move "
+                       "the market, no adverse selection, no queue position, no latency. Any real execution may be worse.")
+
+
+def slippage(book, qty: float, side: str, limit: float) -> dict:
+    """Slippage in cents versus the top of book, from the observed walk. side is 'buy' (YES) or 'sell' (YES)."""
+    if side == "buy":
+        top = min(round(1 - p, 4) for p in book.no) if book.no else None
+        f = buy_yes(book, qty, limit)
+        sign = 1
+    elif side == "sell":
+        top = max(book.yes) if book.yes else None
+        f = sell_yes(book, qty, limit)
+        sign = -1
+    else:
+        raise ValueError("side must be buy or sell")
+    if top is None or f.avg_px is None:
+        return {"status": f.status, "filled": f.filled, "slippage_c": None, "assumption": SLIPPAGE_ASSUMPTION}
+    # buy: paying above the top is adverse; sell: receiving below the top is adverse. Positive = adverse.
+    adverse = sign * (f.avg_px - top)
+    return {"status": f.status, "filled": f.filled, "top": top, "avg_px": f.avg_px,
+            "slippage_c": round(adverse * 100, 4), "assumption": SLIPPAGE_ASSUMPTION}

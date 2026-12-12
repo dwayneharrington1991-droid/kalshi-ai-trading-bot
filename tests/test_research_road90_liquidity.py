@@ -53,3 +53,26 @@ def test_real_snapshot_fill_uses_recorded_levels_only():
     f = LQ.buy_yes(book, 10000, limit=0.99)
     assert f.status == "PARTIAL"
     assert f.filled == 7429.17                    # the whole recorded ask size, not more
+
+
+def test_slippage_zero_when_filled_at_top_and_positive_when_walking():
+    from research_road90_liquidity import slippage
+    b = _book([[0.60, 10.0]], [[0.39, 2.0], [0.38, 4.0]])   # YES asks 0.61 (2), 0.62 (4)
+    s1 = slippage(b, 2, "buy", limit=0.70)
+    assert s1["slippage_c"] == 0.0 and s1["top"] == 0.61
+    s2 = slippage(b, 5, "buy", limit=0.70)
+    assert abs(s2["slippage_c"] - ((2 * 0.61 + 3 * 0.62) / 5 - 0.61) * 100) < 1e-9
+    assert "assumption" in s2 and "execution price" in s2["assumption"]
+
+
+def test_sell_slippage_is_adverse_when_receiving_less_than_top():
+    from research_road90_liquidity import slippage
+    b = _book([[0.60, 4.0], [0.58, 10.0]], [[0.39, 5.0]])
+    s = slippage(b, 6, "sell", limit=0.58)
+    assert s["top"] == 0.60 and s["slippage_c"] > 0
+
+
+def test_missed_fill_has_no_slippage_value():
+    from research_road90_liquidity import slippage
+    b = _book([[0.60, 10.0]], [[0.39, 5.0]])
+    assert slippage(b, 1, "buy", limit=0.60)["slippage_c"] is None

@@ -120,3 +120,14 @@ def test_stale_quote_at_decision_time_is_excluded(tmp_path):
     p = _market(tmp_path, "T6", "2026-12-12T03:00:00Z", "2026-12-12T03:30:00Z", quotes)
     rows = ds.build([p])
     assert all(r["quote_age_s"] <= ds.MAX_QUOTE_AGE_S for r in rows)
+
+
+def test_audit_counts_every_excluded_candidate_with_reason(tmp_path):
+    from collections import Counter
+    quotes = [(1.0, 0.40, 0.42), (400.0, 0.40, 0.42)]   # sparse: stale at most decision times
+    p = _market(tmp_path, "T7", "2026-12-12T03:00:00Z", "2026-12-12T03:30:00Z", quotes)
+    audit = Counter()
+    ds.build([p], audit=audit)
+    assert audit["yes:stale_quote"] > 0
+    assert audit["no:stale_quote"] > 0
+    assert sum(v for k, v in audit.items() if k.startswith("yes:")) > 0

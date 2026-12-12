@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import bisect
 import json
+from collections import Counter
 from datetime import datetime
 from pathlib import Path
 
@@ -46,8 +47,10 @@ def _epoch(iso: str | None):
     return datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
 
 
-def build(paths) -> list:
-    """Return candidate rows for both sides across all recording files, in market order."""
+def build(paths, audit=None) -> list:
+    """Return labeled candidate rows for both sides. If `audit` (a Counter) is given, every
+    non-labeled candidate is counted under a reason code instead of disappearing."""
+    audit = Counter() if audit is None else audit
     series: dict = {}      # ticker -> list of (received, yes_bid, yes_ask, yes_bid_size, yes_ask_size)
     first_seen: dict = {}
     meta: dict = {}
@@ -87,7 +90,7 @@ def build(paths) -> list:
                 s.append(point)
     rows = []
     for ticker, s in series.items():
-        rows.extend(_market_rows(ticker, s, first_seen.get(ticker), meta.get(ticker)))
+        rows.extend(_market_rows(ticker, s, first_seen.get(ticker), meta.get(ticker), audit))
     return rows
 
 
@@ -98,7 +101,7 @@ def _side_points(s: list, side: str):
     return [(p[0], round(1.0 - p[1], 4), round(1.0 - p[2], 4), p[3], p[4]) for p in s]
 
 
-def _market_rows(ticker, s, first_observed, meta) -> list:
+def _market_rows(ticker, s, first_observed, meta, audit) -> list:
     out = []
     if not s:
         return out
@@ -117,18 +120,23 @@ def _market_rows(ticker, s, first_observed, meta) -> list:
             received, ask, bid, ask_size, bid_size = pts[i]
             age = t - received
             entry = ask
-            if age <= MAX_QUOTE_AGE_S and entry <= ENTRY_CAP and 0 < entry < 1:
+            if age > MAX_QUOTE_AGE_S:
+                audit[f"{side}:stale_quote"] += 1
+            elif entry > ENTRY_CAP:
+                audit[f"{side}:above_70c_cap"] += 1
+            else:
                 band_names = [name for name, (lo, hi) in BANDS.items() if lo - 1e-9 <= entry <= hi + 1e-9]
-                if band_names:
-                    rows_for_t = _candidate(ticker, side, t, i, pts, times, entry, bid, ask_size, bid_size,
-                                            age, band_names, first_observed, open_t, close_t, last)
-                    out.extend(rows_for_t)
+                if not band_names:
+                    audit[f"{side}:outside_entry_bands"] += 1
+                else:
+                    out.extend(_candidate(ticker, side, t, i, pts, times, entry, bid, ask_size, bid_size,
+                                          age, band_names, first_observed, open_t, close_t, last, audit))
             t += DECISION_STEP
     return out
 
 
 def _candidate(ticker, side, t, i, pts, times, entry, bid, ask_size, bid_size, age, band_names,
-               first_observed, open_t, close_t, last) -> list:
+               first_observed, open_t, close_t, last, audit) -> list:
     row = {
         "ticker": ticker, "side": side, "t": round(t, 3), "entry_ask": entry, "exit_bid_now": bid,
         "spread": round(entry - bid, 4), "entry_size": ask_size, "exit_size": bid_size,
@@ -143,24 +151,31 @@ def _candidate(ticker, side, t, i, pts, times, entry, bid, ask_size, bid_size, a
         row[f"mom_{w}s"] = round(pts[i][2] - pts[j][2], 4) if j >= 0 else None
     labels = {}
     if close_t is None:
-        return []                          # without venue close time, closure cannot be checked: withhold
+        audit[f"{side}:no_venue_close_time"] += 1
+        return []                          # closure cannot be checked: withheld, counted
     for H in HORIZONS:
         if t + H > close_t:
-            continue                       # no prediction beyond market closure
+            audit[f"{side}:h{H}:past_market_close"] += 1
+            continue
         if last < t + H:
-            continue                       # stream ends before the horizon: unresolved
+            audit[f"{side}:h{H}:stream_ended_before_horizon"] += 1
+            continue
         end = bisect.bisect_right(times, t + H)
         window = times[i:end] + [t + H]
         if max(b - a for a, b in zip(window, window[1:])) > MAX_COVERAGE_GAP_S:
-            continue                       # unobserved stretch inside the horizon: unresolved
+            audit[f"{side}:h{H}:coverage_gap"] += 1
+            continue
         future_bids = [p[2] for p in pts[i + 1:end]]
         for T in TARGET_CENTS:
             target = round(entry + T / 100.0, 4)
             if target > 0.99:
+                audit[f"{side}:t{T}c:target_above_99c"] += 1
                 continue
             labels[f"hit_{H}s_{T}c"] = int(any(b >= target - 1e-9 for b in future_bids))
     if not labels:
+        audit[f"{side}:no_labelable_horizon"] += 1
         return []
+    audit[f"{side}:labeled_candidate"] += 1
     return [{**row, **labels}]
 
 

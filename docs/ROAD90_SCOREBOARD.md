@@ -144,3 +144,11 @@ verification all exist. "Software complete" and "validated" are separate columns
 - 60 s: diff −0.010, Bonferroni CI [−0.019, +0.000] → worse than baseline. 120 s: diff −0.014, CI [−0.026, −0.000] → worse.
 - CAVEATS: two validation days only; no fees, spreads or execution; Bitcoin, not Kalshi; the validation days are now USED and
   cannot serve as untouched validation again. Any advantage requires a fresh untouched test (next pre-registration).
+
+## Fresh untouched confirmation of the 5 s and 10 s Bitcoin candidate (90228) — Bitcoin only, NOT Kalshi
+- Pre-registered e86d4a1. Frozen model fit on 8–12 Oct only. Scored once on 15–16 Oct (132,640 and 148,613 decisions).
+- 5 s: candidate 0.582 vs momentum baseline 0.555; diff +0.027; Bonferroni CI [+0.021, +0.032] → adds value on fresh days.
+- 10 s: candidate 0.568 vs baseline 0.552; diff +0.016; Bonferroni CI [+0.011, +0.021] → adds value on fresh days.
+- Result file: ~/.kalshi-research/venue_fresh/venue_fresh_1797121989.json (local).
+- CAVEATS: Bitcoin direction only, no fees or spreads, two fresh days, and no Kalshi link. Not a usable Kalshi
+  warning. The 15 s and 20 s horizons showed no advantage and are not claimed.

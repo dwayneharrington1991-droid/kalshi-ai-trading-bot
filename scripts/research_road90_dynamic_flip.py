@@ -36,9 +36,11 @@ WARN_THRESHOLD = .70
 GRID = 5
 MAX_ROWS = 150_000
 MAX_PREDICTION_BYTES = 128 * 1024 * 1024
-# Candidate target is the directly fitted conditional 40th percentile of the peak bid distribution.
-# The simultaneous upper bound is a descriptive quantile, not a promised fill.
-QUANTILES = (.40, .75)
+# The registered decision target remains the 40th peak quantile. Other quantiles
+# describe uncertainty and are scored independently, never used to pick the target.
+QUANTILES = (.10, .25, .40, .60, .75, .90)
+TARGET_INDEX = QUANTILES.index(.40)
+UPPER_INDEX = QUANTILES.index(.75)
 
 
 @dataclass(frozen=True)
@@ -284,6 +286,18 @@ def _warning_report(assessment, probabilities):
             "usable_at_assumed_2s_delivery": dict(usable), "observed_pre_onset_entries": dict(observed_entries)}
 
 
+def _peak_quantile_report(assessment, distributions):
+    eligible = [(i, p) for i, p in enumerate(assessment) if p.peak is not None]
+    result = {}
+    for j, q in enumerate(QUANTILES):
+        deltas = [p.peak - distributions[j, i] for i, p in eligible]
+        result[q] = {"scored": len(deltas), "markets": len({p.market for _, p in eligible}),
+                     "fraction_strictly_below": float(np.mean([d < 0 for d in deltas])) if deltas else None,
+                     "fraction_at_or_below": float(np.mean([d <= 0 for d in deltas])) if deltas else None,
+                     "pinball_loss": float(np.mean([max(q * d, (q - 1) * d) for d in deltas])) if deltas else None}
+    return result
+
+
 def evaluate(fit, calibration, assessment, emit=None, *, include_spot=False):
     from sklearn.ensemble import HistGradientBoostingRegressor
 
@@ -313,7 +327,10 @@ def evaluate(fit, calibration, assessment, emit=None, *, include_spot=False):
             return HistGradientBoostingRegressor(loss="quantile", quantile=quantile, max_iter=70,
                      max_leaf_nodes=12, min_samples_leaf=18, random_state=0).fit(x_fit, target, sample_weight=weights)
         estimators = [estimator([p.peak for p in usable], q) for q in QUANTILES]
-        lo, hi = [np.clip(m.predict(x_assess), 0., 1.) for m in estimators]
+        def distribution(matrix):
+            return np.sort(np.clip([m.predict(matrix) for m in estimators], 0., 1.), axis=0)
+        peak_quantiles = distribution(x_assess)
+        lo, upper = peak_quantiles[TARGET_INDEX], peak_quantiles[UPPER_INDEX]
         terminal = lambda row: row.future[-1].bid if row.future else None
         at_horizon = np.clip(estimator([terminal(p) for p in usable], .5).predict(x_assess), 0., 1.)
         baseline_score = _paired_mae(assessment, at_horizon, persistence, observed=terminal)
@@ -336,9 +353,8 @@ def evaluate(fit, calibration, assessment, emit=None, *, include_spot=False):
                        "correct_direction": sum(observed == pred and pred != 0 for observed, pred in terminal_calls),
                        "wrong_direction": sum(observed != pred and pred != 0 for observed, pred in terminal_calls),
                        "persistence_correct_flat": sum(observed == 0 for observed, _ in terminal_calls)}
-        upper = np.maximum(lo, hi)
         paired = _paired_mae(assessment, lo, persistence)
-        cal_target = np.clip(estimators[0].predict(_matrix(calibration, name)), 0., 1.)
+        cal_target = distribution(_matrix(calibration, name))[TARGET_INDEX]
         cal_rows = [(p, v) for p, v in zip(calibration, cal_target) if p.peak is not None and v > p.ask]
         hit_features = lambda data: np.asarray([[p.ask, v - p.ask, p.features[2], p.features[3]] for p, v in data])
         target_model = (_binary(hit_features(cal_rows), [p for p, _ in cal_rows],
@@ -370,6 +386,16 @@ def evaluate(fit, calibration, assessment, emit=None, *, include_spot=False):
                              [int(p.event is not None) for p in warn_cal]) if warn_model is not None and warn_cal else None)
         p_warn = (_cal_prob(cal_model, np.asarray(_cal_prob(warn_model, _matrix(assessment, name)))[:, None])
                   if cal_model is not None else [None] * len(assessment))
+        onset_times = None
+        onset_errors = []
+        onset_fit = [p for p in warn_cal if p.event is not None]
+        if len(_markets(onset_fit)) >= MIN_CLASS_MARKETS:
+            from sklearn.linear_model import Ridge
+            onset_model = Ridge(alpha=10.).fit(_matrix(onset_fit, name), [p.event - p.t for p in onset_fit],
+                                               sample_weight=_weights(onset_fit))
+            onset_times = np.clip(onset_model.predict(x_assess), 0., assessment[0].horizon)
+            onset_errors = [abs(p.event - p.t - estimate) for p, estimate in zip(assessment, onset_times)
+                            if p.event is not None and not p.developing and not p.prior_rebound]
         if emit is not None:
             low_bid = np.clip(estimator([min(q.bid for q in p.future) for p in usable], .20).predict(x_assess), 0., 1.)
             for i, p in enumerate(assessment):
@@ -378,10 +404,14 @@ def evaluate(fit, calibration, assessment, emit=None, *, include_spot=False):
                       "market_close": p.opened + 900, "best_ask": p.ask,
                       "predicted_terminal_bid": float(at_horizon[i]), "bid_floor_quantile_20": float(low_bid[i]),
                       "forecast_peak_target": float(lo[i]) if enough_room else None,
-                      "peak_quantile_75": float(upper[i]), "target_hit_estimate": p_hit[i] if enough_room else None,
+                      "peak_quantile_75": float(upper[i]),
+                      "peak_bid_quantiles": {str(q): float(peak_quantiles[j, i]) for j, q in enumerate(QUANTILES)},
+                      "target_hit_estimate": p_hit[i] if enough_room else None,
                       "conditional_seconds_to_target": (float(predicted_times[i])
                                                         if enough_room and predicted_times is not None else None),
                       "anticipatory_probability": None if p.prior_rebound else p_warn[i],
+                      "conditional_seconds_to_rebound": (float(onset_times[i]) if onset_times is not None
+                                                         and not p.prior_rebound else None),
                       "warning_status": "rebound_already_observed" if p.prior_rebound else "research_candidate",
                       "can_model_entry_at_current_ask": p.ask <= .70,
                       "model": name, "research_only": True, "actionable": False})
@@ -390,6 +420,10 @@ def evaluate(fit, calibration, assessment, emit=None, *, include_spot=False):
                                       "terminal_direction": directional, "incremental_vs_quote_only": incremental,
                                       "incremental_spot_vs_book": marginal_spot,
                                       "executable_target": _price_report(assessment, lo, p_hit, upper),
+                                      "peak_quantile_calibration": _peak_quantile_report(assessment, peak_quantiles),
+                                      "conditional_onset_time": {"events": len(onset_errors),
+                                                                "mae_seconds": (float(np.mean(onset_errors))
+                                                                                if onset_errors else None)},
                                       "target_time": {"conditional_attainment_samples": len(time_errors),
                                                       "mae_seconds": float(np.mean(time_errors)) if time_errors else None},
                                       "warning": _warning_report(assessment, p_warn)}

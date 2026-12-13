@@ -61,3 +61,5 @@ FINAL 5 MIN predicts official settlement from minute 10. The paper generator acc
 | MASTER | Matched score and calibration machinery verified with synthetic data. No new live engine participation or comparative skill measurements. |
 
 Synthetic receipt-index benchmark in the Cloud used 24,000 generated trade records and 1,200 queries. Feature lookup measured p50 0.0049 ms and p95 0.0088 ms; index creation measured 75.97 ms. This does not measure exchange, inference service, or Telegram latency.
+
+The executable-price replay also emits a complete set of six fitted peak-bid quantiles (10, 25, 40, 60, 75, and 90 percent). Quantile crossings are removed by ordered rearrangement in both assessment and calibration. The 40th percentile remains the registered evaluated target. The report measures pinball error and empirical below/at-or-below fractions to expose price ties. Conditional time-to-rebound error is reported separately from target timing and only when sufficiently many calibration events supported that head.

@@ -4,7 +4,7 @@ from __future__ import annotations
 import argparse
 from bisect import bisect_left, bisect_right
 from collections import Counter, defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import json
 import os
@@ -18,6 +18,7 @@ from research_contract_price import epoch
 from research_engine_c_streamed import preflight
 from research_master_coordination import guard_cohort
 from research_road90 import phase_quotes
+from research_road90_btc_context import load_phase as load_spot_phase
 from research_road90_reversal_events import (
     CONFIRM_S, HORIZONS, LOOKBACK_S, NEW_RECORDING_START, continuous_points, reversals,
 )
@@ -58,6 +59,7 @@ class Sample:
     fee_multiplier: float
     prior_rebound: bool = False
     exit_tail: tuple = ()
+    btc_context: tuple | None = None
 
     @property
     def peak(self):
@@ -126,8 +128,10 @@ def _separate(*phases):
         raise ValueError("assessment reuses fit markets")
 
 
-def _matrix(data, use_micro):
-    return np.asarray([row.features if use_micro else row.features[:6] for row in data])
+def _matrix(data, family):
+    if family == "book_plus_spot":
+        return np.asarray([(*row.features, *row.btc_context) for row in data])
+    return np.asarray([row.features if family == "book_precursors" else row.features[:6] for row in data])
 
 
 def _weights(data):
@@ -217,12 +221,13 @@ def _price_report(data, prices, probabilities, intervals=None):
         def hit(i):
             return int(data[i].peak >= prices[i])
         economics = {}
+        proposed = [i for i in indices if prices[i] > data[i].ask + 1e-9]
+        allowed = [i for i in proposed if data[i].ask <= .70]
         for delay in DELAYS:
-            replay = [_entry_exit(data[i], prices[i], delay) for i in indices if prices[i] > data[i].ask + 1e-9]
+            replay = [_entry_exit(data[i], prices[i], delay) for i in allowed]
             gains = [net for _, net in replay if net is not None]
             unresolved_bound = [-data[i].ask - fee(data[i].ask, 1, data[i].fee_multiplier) - .01
-                                for i, (_, net) in zip(
-                                    (i for i in indices if prices[i] > data[i].ask + 1e-9), replay) if net is None]
+                                for i, (_, net) in zip(allowed, replay) if net is None]
             economics[delay] = {"statuses": dict(Counter(s for s, _ in replay)), "known_net_count": len(gains),
                                 "conditional_observed_net": float(np.mean(gains)) if gains else None,
                                 "average_win": float(np.mean([x for x in gains if x > 0])) if any(x > 0 for x in gains) else None,
@@ -230,6 +235,8 @@ def _price_report(data, prices, probabilities, intervals=None):
                                 "conservative_net_per_proposed_entry": (
                                     sum(gains + unresolved_bound) / len(replay) if replay else None)}
         output[key] = {"opportunities": len(indices), "unknown": len(indices) - len(observed),
+                       "price_forecasts_above_entry_cap": len(proposed) - len(allowed),
+                       "hypothetical_entry_opportunities": len(allowed),
                        "above_ask_observed": len(picked), "target_hits": sum(hit(i) for i in picked),
                        "brier": float(np.mean([(probabilities[i] - hit(i)) ** 2 for i in calibrated])) if calibrated else None,
                        "probability_sample": len(calibrated), "manual_replay": economics,
@@ -277,10 +284,14 @@ def _warning_report(assessment, probabilities):
             "usable_at_assumed_2s_delivery": dict(usable), "observed_pre_onset_entries": dict(observed_entries)}
 
 
-def evaluate(fit, calibration, assessment, emit=None):
+def evaluate(fit, calibration, assessment, emit=None, *, include_spot=False):
     from sklearn.ensemble import HistGradientBoostingRegressor
 
+    if not fit or not calibration or not assessment:
+        return {"status": "INSUFFICIENT_ELIGIBLE_MARKETS"}
     _separate(fit, calibration, assessment)
+    if include_spot and any(row.btc_context is None for phase in (fit, calibration, assessment) for row in phase):
+        raise ValueError("spot models require matched, continuously covered rows")
     if len({r.horizon for phase in (fit, calibration, assessment) for r in phase}) != 1:
         raise ValueError("cannot mix forecast horizons")
     for phase in (fit, calibration, assessment):
@@ -294,8 +305,10 @@ def evaluate(fit, calibration, assessment, emit=None):
               "fixed_plus_3c": _price_report(assessment, [min(1., p.ask + .03) for p in assessment],
                                               [None] * len(assessment))}
     quote_target, quote_terminal = None, None
-    for name, micro in (("quote_only", False), ("book_precursors", True)):
-        x_fit, x_assess, weights = _matrix(usable, micro), _matrix(assessment, micro), _weights(usable)
+    families = ("quote_only", "book_precursors", "book_plus_spot") if include_spot else ("quote_only", "book_precursors")
+    book_target, book_terminal = None, None
+    for name in families:
+        x_fit, x_assess, weights = _matrix(usable, name), _matrix(assessment, name), _weights(usable)
         def estimator(target, quantile):
             return HistGradientBoostingRegressor(loss="quantile", quantile=quantile, max_iter=70,
                      max_leaf_nodes=12, min_samples_leaf=18, random_state=0).fit(x_fit, target, sample_weight=weights)
@@ -310,6 +323,12 @@ def evaluate(fit, calibration, assessment, emit=None):
         else:
             incremental = {"peak": _paired_mae(assessment, lo, quote_target),
                            "terminal": _paired_mae(assessment, at_horizon, quote_terminal, observed=terminal)}
+        marginal_spot = None
+        if name == "book_precursors":
+            book_target, book_terminal = lo, at_horizon
+        elif name == "book_plus_spot":
+            marginal_spot = {"peak": _paired_mae(assessment, lo, book_target),
+                             "terminal": _paired_mae(assessment, at_horizon, book_terminal, observed=terminal)}
         actual = [(p, pred) for p, pred in zip(assessment, at_horizon) if terminal(p) is not None]
         signs = lambda difference: 1 if difference > .0001 else -1 if difference < -.0001 else 0
         terminal_calls = [(signs(terminal(p) - p.bid), signs(pred - p.bid)) for p, pred in actual]
@@ -319,7 +338,7 @@ def evaluate(fit, calibration, assessment, emit=None):
                        "persistence_correct_flat": sum(observed == 0 for observed, _ in terminal_calls)}
         upper = np.maximum(lo, hi)
         paired = _paired_mae(assessment, lo, persistence)
-        cal_target = np.clip(estimators[0].predict(_matrix(calibration, micro)), 0., 1.)
+        cal_target = np.clip(estimators[0].predict(_matrix(calibration, name)), 0., 1.)
         cal_rows = [(p, v) for p, v in zip(calibration, cal_target) if p.peak is not None and v > p.ask]
         hit_features = lambda data: np.asarray([[p.ask, v - p.ask, p.features[2], p.features[3]] for p, v in data])
         target_model = (_binary(hit_features(cal_rows), [p for p, _ in cal_rows],
@@ -343,13 +362,13 @@ def evaluate(fit, calibration, assessment, emit=None):
                 if actual is not None:
                     time_errors.append(abs(actual - estimated))
         warn_fit = [p for p in fit if p.reversal_known and not p.developing]
-        warn_model = (_binary(_matrix(warn_fit, micro), warn_fit, [int(p.event is not None) for p in warn_fit])
+        warn_model = (_binary(_matrix(warn_fit, name), warn_fit, [int(p.event is not None) for p in warn_fit])
                       if warn_fit else None)
         # Fit the calibration against frozen raw warning scores, never assessment labels.
         warn_cal = [p for p in calibration if p.reversal_known and not p.developing]
-        cal_model = (_binary(np.asarray(_cal_prob(warn_model, _matrix(warn_cal, micro)))[:, None], warn_cal,
+        cal_model = (_binary(np.asarray(_cal_prob(warn_model, _matrix(warn_cal, name)))[:, None], warn_cal,
                              [int(p.event is not None) for p in warn_cal]) if warn_model is not None and warn_cal else None)
-        p_warn = (_cal_prob(cal_model, np.asarray(_cal_prob(warn_model, _matrix(assessment, micro)))[:, None])
+        p_warn = (_cal_prob(cal_model, np.asarray(_cal_prob(warn_model, _matrix(assessment, name)))[:, None])
                   if cal_model is not None else [None] * len(assessment))
         if emit is not None:
             low_bid = np.clip(estimator([min(q.bid for q in p.future) for p in usable], .20).predict(x_assess), 0., 1.)
@@ -369,6 +388,7 @@ def evaluate(fit, calibration, assessment, emit=None):
         report["candidates"][name] = {"market_cluster_mae_difference_vs_persistence": paired,
                                       "terminal_bid_mae_difference_vs_persistence": baseline_score,
                                       "terminal_direction": directional, "incremental_vs_quote_only": incremental,
+                                      "incremental_spot_vs_book": marginal_spot,
                                       "executable_target": _price_report(assessment, lo, p_hit, upper),
                                       "target_time": {"conditional_attainment_samples": len(time_errors),
                                                       "mae_seconds": float(np.mean(time_errors)) if time_errors else None},
@@ -387,6 +407,8 @@ def main():
     for name in ("fit", "calibration", "assessment"):
         parser.add_argument(f"--{name}", required=True, type=Path)
         parser.add_argument(f"--{name}-sha256", required=True)
+        parser.add_argument(f"--{name}-spot", type=Path)
+        parser.add_argument(f"--{name}-spot-sha256")
     parser.add_argument("--predictions", type=Path, help="Optional new private JSONL development replay destination.")
     a = parser.parse_args()
     temp = None
@@ -412,6 +434,13 @@ def main():
         # Check the three subspans directly against every pinned protected interval too.
         subplan = Registry(plan.digest, spans, plan.frozen)
         guard_cohort(subplan)
+        requested_spot = {phase: (getattr(a, phase + "_spot"), getattr(a, phase + "_spot_sha256")) for phase in spans}
+        use_spot = spec.get("include_receipted_spot") is True
+        if (use_spot and not all(x and y for x, y in requested_spot.values())
+                or not use_spot and any(x or y for x, y in requested_spot.values())):
+            raise ValueError("spot packets disagree with the registered feature policy")
+        context = {phase: load_spot_phase(*requested_spot[phase], subplan, phase)
+                   for phase in spans} if use_spot else {}
         report = {}
         emit = None
         if a.predictions is not None:
@@ -436,12 +465,26 @@ def main():
                         raise ValueError("bounded development row budget exceeded")
                 batch.append(data)
             report[horizon] = evaluate(*batch, emit=emit)
+            if use_spot:
+                attached = []
+                for phase, original in zip(spans, batch):
+                    matched = []
+                    for row in original:
+                        value = context[phase].features(row.opened + row.t, row.side)
+                        if value is not None:
+                            matched.append(replace(row, btc_context=value))
+                    attached.append(matched)
+                report[horizon]["matched_spot_coverage"] = {phase: {"received": len(matched), "total": len(original)}
+                                                              for phase, matched, original in zip(spans, attached, batch)}
+                report[horizon]["matched_spot"] = evaluate(*attached, include_spot=True)
         comparisons = []
-        for value in report.values():
-            for candidate in value.get("candidates", {}).values():
-                comparisons.extend((candidate["market_cluster_mae_difference_vs_persistence"],
-                                    candidate["terminal_bid_mae_difference_vs_persistence"]))
-                comparisons.extend((candidate["incremental_vs_quote_only"] or {}).values())
+        for top in report.values():
+            for value in (top, top.get("matched_spot", {})):
+                for candidate in value.get("candidates", {}).values():
+                    comparisons.extend((candidate["market_cluster_mae_difference_vs_persistence"],
+                                        candidate["terminal_bid_mae_difference_vs_persistence"]))
+                    comparisons.extend((candidate["incremental_vs_quote_only"] or {}).values())
+                    comparisons.extend((candidate["incremental_spot_vs_book"] or {}).values())
         tests = sorted((record for record in comparisons if record["p_value"] is not None),
                        key=lambda record: record["p_value"])
         high = 0.

@@ -95,3 +95,27 @@ def test_deadline_exit_cannot_use_pre_reaction_mark_or_settlement():
     status, net = d._entry_exit(with_quotes, .90, 3)
     assert status == "target_not_seen" and net < 0
     assert with_quotes.peak == p.peak
+
+
+def test_spot_feature_comparison_matches_identical_opportunities():
+    from dataclasses import replace
+
+    phases = [[replace(_sample(phase, i, event=36 if i % 2 else None), btc_context=(float(i % 2),) * 10)
+               for i in range(30)] for phase in range(3)]
+    result = d.evaluate(*phases, include_spot=True)
+    candidates = result["candidates"]
+    assert set(candidates) == {"quote_only", "book_precursors", "book_plus_spot"}
+    assert candidates["book_plus_spot"]["incremental_spot_vs_book"]["peak"]["markets"] == 30
+    assert {x["executable_target"]["all"]["opportunities"] for x in candidates.values()} == {30}
+    phases[-1][-1] = replace(phases[-1][-1], btc_context=None)
+    with pytest.raises(ValueError, match="continuously covered"):
+        d.evaluate(*phases, include_spot=True)
+
+
+def test_above_cap_forecasts_do_not_enter_trade_economics():
+    from dataclasses import replace
+
+    sample = replace(_sample(0, 1), ask=.75, bid=.74)
+    result = d._price_report([sample], [.95], [None])["all"]
+    assert result["price_forecasts_above_entry_cap"] == 1 and result["hypothetical_entry_opportunities"] == 0
+    assert result["manual_replay"][5]["conservative_net_per_proposed_entry"] is None

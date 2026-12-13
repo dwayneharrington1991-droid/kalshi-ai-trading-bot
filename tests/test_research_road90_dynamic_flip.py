@@ -119,3 +119,16 @@ def test_above_cap_forecasts_do_not_enter_trade_economics():
     result = d._price_report([sample], [.95], [None])["all"]
     assert result["price_forecasts_above_entry_cap"] == 1 and result["hypothetical_entry_opportunities"] == 0
     assert result["manual_replay"][5]["conservative_net_per_proposed_entry"] is None
+
+
+def test_peak_distribution_is_monotone_and_scored_as_prices():
+    phases = [[_sample(phase, i, event=36 if i % 2 else None) for i in range(30)] for phase in range(3)]
+    emitted = []
+    result = d.evaluate(*phases, emit=emitted.append)
+    for record in emitted:
+        prices = list(record["peak_bid_quantiles"].values())
+        assert len(prices) == len(d.QUANTILES) and sorted(prices) == prices
+        assert "conditional_seconds_to_rebound" in record
+    summary = result["candidates"]["quote_only"]
+    assert summary["peak_quantile_calibration"][.90]["scored"] == 30
+    assert summary["conditional_onset_time"]["events"] == 15

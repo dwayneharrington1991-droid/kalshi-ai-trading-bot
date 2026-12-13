@@ -35,7 +35,7 @@ def _fired(window=60):
 
 def test_detection_sends_in_the_same_call_with_no_scheduling():
     tr = CountingTransport()
-    p = DL.Pipeline(tr, clock=lambda: 1000.5)
+    p = DL.Pipeline(tr, clock=lambda: 1000.5, predictive_enabled=True)
     r = EM.on_detection(_fired(), _ctx(), p)
     assert r["status"] == "sent" and r["sent"] is True
     assert tr.calls == 1                      # sent synchronously, before on_detection returned
@@ -62,7 +62,7 @@ def test_missing_market_or_decision_time_refuses_without_sending():
 
 def test_second_identical_detection_in_the_same_bucket_is_suppressed():
     tr = CountingTransport()
-    p = DL.Pipeline(tr, clock=lambda: 1000.5)
+    p = DL.Pipeline(tr, clock=lambda: 1000.5, predictive_enabled=True)
     EM.on_detection(_fired(), _ctx(), p)
     r = EM.on_detection(_fired(), _ctx(), p)
     assert r["status"] == "suppressed" and r["reason"] == "duplicate" and tr.calls == 1
@@ -70,7 +70,7 @@ def test_second_identical_detection_in_the_same_bucket_is_suppressed():
 
 def test_failed_transport_is_reported_and_retry_can_still_deliver():
     tr = CountingTransport(fail=True)
-    p = DL.Pipeline(tr, clock=lambda: 1000.5)
+    p = DL.Pipeline(tr, clock=lambda: 1000.5, predictive_enabled=True)
     r = EM.on_detection(_fired(), _ctx(), p)
     assert r["status"] == "failed"
     tr.fail = False
@@ -80,7 +80,7 @@ def test_failed_transport_is_reported_and_retry_can_still_deliver():
 
 def test_stale_detection_is_suppressed_by_the_pipeline_age_limit():
     tr = CountingTransport()
-    r = EM.on_detection(_fired(), _ctx(t=1000.0), DL.Pipeline(tr, clock=lambda: 1000.0 + DL.MAX_AGE_S["FLIP_WARNING"] + 1))
+    r = EM.on_detection(_fired(), _ctx(t=1000.0), DL.Pipeline(tr, clock=lambda: 1000.0 + DL.MAX_AGE_S["FLIP_WARNING"] + 1, predictive_enabled=True))
     assert r["status"] == "suppressed" and r["reason"] == "stale" and tr.calls == 0
 
 
@@ -95,7 +95,7 @@ def test_emission_module_imports_no_scheduler_or_scanner():
     assert not any(b in n for n in names for b in banned)
 
 
-def test_real_detector_output_drives_emission(tmp_path):
+def test_developing_detector_stays_behind_the_closed_default_gate():
     close = 1000.0
     asks = [0.40] * 285 + [0.41 + 0.005 * i for i in range(15)]
     s = {"times": [close - 300 + i for i in range(300)], "ask": asks, "depth": [50.0] * 300}
@@ -103,4 +103,4 @@ def test_real_detector_output_drives_emission(tmp_path):
     assert det["fired"]
     tr = CountingTransport()
     r = EM.on_detection(det, _ctx(t=close - 1, decision_t=close - 1), DL.Pipeline(tr, clock=lambda: close - 0.5))
-    assert r["status"] == "sent" and tr.calls == 1
+    assert r["status"] == "suppressed" and r["reason"] == "validation_gate_closed" and tr.calls == 0

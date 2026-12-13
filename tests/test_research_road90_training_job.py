@@ -1,5 +1,6 @@
 """Scheduled training job gates (R90-189): emergency stop, duplicate pass, eligibility, heartbeat."""
 import json
+import subprocess
 import research_road90_training_job as J
 import research_road90_eligibility as ELIG
 
@@ -49,7 +50,12 @@ def test_second_pass_while_locked_is_skipped(monkeypatch, tmp_path):
 def test_stale_lock_from_a_dead_pass_is_recovered(monkeypatch, tmp_path):
     """Interruption recovery (90189): a lock left by a process that no longer exists must not block the next pass."""
     lock = tmp_path / "training_job.lock"
-    lock.write_text("999999", encoding="utf-8")      # PID that is not running
+    lock.write_text("999999", encoding="utf-8")
+    def stopped_process(command, **kwargs):
+        assert command == ["tasklist", "/FI", "PID eq 999999", "/NH", "/FO", "CSV"]
+        return subprocess.CompletedProcess(command, 0, "INFO: No tasks are running which match the specified criteria.")
+
+    monkeypatch.setattr(subprocess, "run", stopped_process)
     monkeypatch.setattr(J, "LOCK", lock)
     monkeypatch.setattr(J, "HEARTBEAT", tmp_path / "hb.jsonl")
     monkeypatch.setattr(J, "OUT_DIR", tmp_path / "out")

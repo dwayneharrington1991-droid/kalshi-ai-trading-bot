@@ -134,3 +134,15 @@ def test_untrained_or_insufficient_evidence_stays_unavailable():
                        outcome=OUTCOME, horizon_s=HORIZON)
     assert model.engines == ()
     assert master.predict(model, frame(6000)).probability is None
+
+
+def test_constituent_scores_compare_only_identical_resolved_master_calls(model):
+    cohort = phase("untouched", 7000, n=4)
+    cohort[0] = replace(cohort[0], outcome=None, known_at=None)
+    summary = master.evaluate(model, cohort)
+    assert summary["unresolved"] == 1
+    paired = summary["constituent_comparisons"]["chronos"]
+    assert paired["available_decisions"] == 4
+    assert paired["matched_raw"]["decisions"] == summary["score"]["scored"]
+    assert paired["matched_calibrated"]["decisions"] == paired["matched_raw"]["decisions"]
+    assert paired["matched_raw"]["block_ci95"] is None

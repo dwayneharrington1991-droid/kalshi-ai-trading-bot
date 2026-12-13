@@ -76,3 +76,22 @@ def test_forecast_records_are_independent_of_assessment_outcomes():
     d.evaluate(*phases[:2], other, emit=changed.append)
     assert len(first) == 60 and first == changed
     assert all(not row["actionable"] and row["research_only"] and "predicted_terminal_bid" in row for row in first)
+
+
+def test_causally_observed_rebound_suppresses_anticipatory_warning():
+    from dataclasses import replace
+
+    row = replace(_sample(0, 1, event=37), prior_rebound=True)
+    result = d._warning_report([row], [.99])
+    assert result["counts"] == {} and result["missed_events"] == 1
+
+
+def test_deadline_exit_cannot_use_pre_reaction_mark_or_settlement():
+    from dataclasses import replace
+
+    p = _sample(0, 0)
+    assert d._entry_exit(p, .90, 3) == ("deadline_exit_unobserved", None)
+    with_quotes = replace(p, exit_tail=(Point(47, 47, .9, .91, 2, 2), Point(48, 48, .31, .32, 2, 2)))
+    status, net = d._entry_exit(with_quotes, .90, 3)
+    assert status == "target_not_seen" and net < 0
+    assert with_quotes.peak == p.peak

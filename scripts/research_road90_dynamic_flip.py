@@ -56,6 +56,8 @@ class Sample:
     developing: bool
     reversal_known: bool
     fee_multiplier: float
+    prior_rebound: bool = False
+    exit_tail: tuple = ()
 
     @property
     def peak(self):
@@ -92,16 +94,23 @@ def rows(market, horizon):
                          max(bids) - current.bid, current.bid - min(bids),
                          float(np.abs(np.diff(bids)).sum()), float(np.log1p(current.depth) - np.log1p(short.depth)),
                          float(np.log1p(current.ask_depth) - np.log1p(short.ask_depth)))
+                recent_low = min((p for p in history if p.observed >= t - CONFIRM_S), key=lambda p: p.bid)
+                earlier_peak = max((p.bid for p in history if p.observed < recent_low.observed), default=recent_low.bid)
+                prior_rebound = (earlier_peak - recent_low.bid >= min(.02, max(.001, .25 * earlier_peak)) - 1e-9
+                                 and current.bid - recent_low.bid >= .001 - 1e-9
+                                 and current.observed > recent_low.observed)
                 next_event = next((e for e in events if t < e.onset <= t + horizon), None)
                 developing = any(e.onset <= t < e.confirmed + 15 for e in events)
                 # Keep missing horizons in the denominator, and never substitute settlement.
                 future = tuple(segment[bisect_right(times, t):bisect_right(times, t + horizon)])
                 if not (future and times[-1] >= t + horizon and future[-1].observed >= t + horizon - MAX_AGE):
                     future = ()
+                exit_tail = tuple(segment[bisect_right(times, t + horizon):
+                                          bisect_right(times, min(899.999999, t + horizon + max(DELAYS) + ARRIVAL_WINDOW))])
                 yield Sample(market["ticker"], opened, side, segment_id, t, horizon, current.ask, current.bid,
                              (*book, *micro), future, next_event.onset if next_event else None, developing,
                              next_event is not None or times[-1] >= t + horizon + CONFIRM_S,
-                             market["fee_multiplier"])
+                             market["fee_multiplier"], prior_rebound, exit_tail)
 
 
 def _markets(data):
@@ -142,11 +151,12 @@ def _cal_prob(model, data):
     return [None] * len(data) if model is None else model.predict_proba(data)[:, 1].tolist()
 
 
-def _paired_mae(rows, forecasts, base):
+def _paired_mae(rows, forecasts, base, *, observed=lambda p: p.peak):
     groups = defaultdict(list)
     for p, pred, baseline in zip(rows, forecasts, base):
-        if p.peak is not None:
-            groups[p.market].append(abs(pred - p.peak) - abs(baseline - p.peak))
+        truth = observed(p)
+        if truth is not None:
+            groups[p.market].append(abs(pred - truth) - abs(baseline - truth))
     diff = np.array([np.mean(group) for _, group in sorted(groups.items())])
     if not len(diff):
         return {"markets": 0, "difference": None, "ci95": None, "p_value": None}
@@ -178,14 +188,16 @@ def _entry_exit(row, target, delay):
     for quote in row.future:
         if quote.received > entry.received and quote.bid >= target:
             exit_time = quote.observed + delay
-            for exit_quote in row.future:
+            for exit_quote in (*row.future, *row.exit_tail):
                 if exit_quote.received >= exit_time and exit_quote.observed <= exit_time + ARRIVAL_WINDOW:
                     net = exit_net(exit_quote.bid, entry.ask, row.fee_multiplier)
                     return ("target_executed" if exit_quote.bid >= target else "target_lost_to_delay"), net
             return "exit_unobserved", None
-    if row.future[-1].received > entry.received:
-        return "target_not_seen", exit_net(row.future[-1].bid, entry.ask, row.fee_multiplier)
-    return "exit_unobserved", None
+    exit_time = row.t + row.horizon + delay
+    for quote in row.exit_tail:
+        if quote.received >= exit_time and quote.observed <= exit_time + ARRIVAL_WINDOW:
+            return "target_not_seen", exit_net(quote.bid, entry.ask, row.fee_multiplier)
+    return "deadline_exit_unobserved", None
 
 
 def _price_report(data, prices, probabilities, intervals=None):
@@ -230,9 +242,9 @@ def _warning_report(assessment, probabilities):
     eligible_events = {(r.market, r.side, r.segment, r.event) for r in assessment if r.event is not None}
     seen, chosen, leads = set(), set(), []
     counts = Counter()
-    usable = Counter()
+    usable, observed_entries = Counter(), Counter()
     for r, p in zip(assessment, probabilities):
-        if p is None or p < WARN_THRESHOLD:
+        if r.prior_rebound or p is None or p < WARN_THRESHOLD:
             continue
         on = (r.market, r.side, r.segment, r.event)
         per = r.market, r.side, r.t
@@ -251,9 +263,18 @@ def _warning_report(assessment, probabilities):
             lead = r.event - r.t
             leads.append(lead)
             for delay in DELAYS:
-                usable[delay] += lead > delay + 2
+                arrival = r.t + 2 + delay
+                usable[delay] += arrival < r.event
+                observed_entries[delay] += any(arrival <= q.received <= q.observed < r.event
+                                               and q.observed <= arrival + ARRIVAL_WINDOW and q.ask <= r.ask
+                                               for q in r.future)
+    positives = counts["distinct_advance_warning"]
+    errors = counts["false_warning"] + counts["already_developing"]
     return {"counts": dict(counts), "eligible_events": len(eligible_events), "missed_events": len(eligible_events - seen),
-            "median_lead_s": float(np.median(leads)) if leads else None, "usable_at_assumed_2s_delivery": dict(usable)}
+            "precision_known_nonduplicate": positives / (positives + errors) if positives + errors else None,
+            "recall_observed_events": positives / len(eligible_events) if eligible_events else None,
+            "median_lead_s": float(np.median(leads)) if leads else None,
+            "usable_at_assumed_2s_delivery": dict(usable), "observed_pre_onset_entries": dict(observed_entries)}
 
 
 def evaluate(fit, calibration, assessment, emit=None):
@@ -272,12 +293,30 @@ def evaluate(fit, calibration, assessment, emit=None):
     report = {"status": "DEVELOPMENT_ONLY", "assessment_markets": len(_markets(assessment)), "candidates": {},
               "fixed_plus_3c": _price_report(assessment, [min(1., p.ask + .03) for p in assessment],
                                               [None] * len(assessment))}
+    quote_target, quote_terminal = None, None
     for name, micro in (("quote_only", False), ("book_precursors", True)):
-        estimators = [HistGradientBoostingRegressor(loss="quantile", quantile=q, max_iter=70,
-                                                    max_leaf_nodes=12, min_samples_leaf=18, random_state=0)
-                      .fit(_matrix(usable, micro), [p.peak for p in usable], sample_weight=_weights(usable))
-                      for q in QUANTILES]
-        lo, hi = [np.clip(m.predict(_matrix(assessment, micro)), 0., 1.) for m in estimators]
+        x_fit, x_assess, weights = _matrix(usable, micro), _matrix(assessment, micro), _weights(usable)
+        def estimator(target, quantile):
+            return HistGradientBoostingRegressor(loss="quantile", quantile=quantile, max_iter=70,
+                     max_leaf_nodes=12, min_samples_leaf=18, random_state=0).fit(x_fit, target, sample_weight=weights)
+        estimators = [estimator([p.peak for p in usable], q) for q in QUANTILES]
+        lo, hi = [np.clip(m.predict(x_assess), 0., 1.) for m in estimators]
+        terminal = lambda row: row.future[-1].bid if row.future else None
+        at_horizon = np.clip(estimator([terminal(p) for p in usable], .5).predict(x_assess), 0., 1.)
+        baseline_score = _paired_mae(assessment, at_horizon, persistence, observed=terminal)
+        incremental = None
+        if quote_target is None:
+            quote_target, quote_terminal = lo, at_horizon
+        else:
+            incremental = {"peak": _paired_mae(assessment, lo, quote_target),
+                           "terminal": _paired_mae(assessment, at_horizon, quote_terminal, observed=terminal)}
+        actual = [(p, pred) for p, pred in zip(assessment, at_horizon) if terminal(p) is not None]
+        signs = lambda difference: 1 if difference > .0001 else -1 if difference < -.0001 else 0
+        terminal_calls = [(signs(terminal(p) - p.bid), signs(pred - p.bid)) for p, pred in actual]
+        directional = {"sample": len(terminal_calls), "flat_calls": sum(pred == 0 for _, pred in terminal_calls),
+                       "correct_direction": sum(observed == pred and pred != 0 for observed, pred in terminal_calls),
+                       "wrong_direction": sum(observed != pred and pred != 0 for observed, pred in terminal_calls),
+                       "persistence_correct_flat": sum(observed == 0 for observed, _ in terminal_calls)}
         upper = np.maximum(lo, hi)
         paired = _paired_mae(assessment, lo, persistence)
         cal_target = np.clip(estimators[0].predict(_matrix(calibration, micro)), 0., 1.)
@@ -313,13 +352,7 @@ def evaluate(fit, calibration, assessment, emit=None):
         p_warn = (_cal_prob(cal_model, np.asarray(_cal_prob(warn_model, _matrix(assessment, micro)))[:, None])
                   if cal_model is not None else [None] * len(assessment))
         if emit is not None:
-            def estimate_price(target, quantile):
-                return np.clip(HistGradientBoostingRegressor(loss="quantile", quantile=quantile, max_iter=70,
-                                max_leaf_nodes=12, min_samples_leaf=18, random_state=0)
-                               .fit(_matrix(usable, micro), target, sample_weight=_weights(usable))
-                               .predict(_matrix(assessment, micro)), 0., 1.)
-            at_horizon = estimate_price([p.future[-1].bid for p in usable], .5)
-            low_bid = estimate_price([min(q.bid for q in p.future) for p in usable], .20)
+            low_bid = np.clip(estimator([min(q.bid for q in p.future) for p in usable], .20).predict(x_assess), 0., 1.)
             for i, p in enumerate(assessment):
                 enough_room = lo[i] > p.ask + 1e-9
                 emit({"market": p.market, "side": p.side, "decision_t": p.opened + p.t, "horizon_s": p.horizon,
@@ -329,9 +362,13 @@ def evaluate(fit, calibration, assessment, emit=None):
                       "peak_quantile_75": float(upper[i]), "target_hit_estimate": p_hit[i] if enough_room else None,
                       "conditional_seconds_to_target": (float(predicted_times[i])
                                                         if enough_room and predicted_times is not None else None),
-                      "anticipatory_probability": p_warn[i], "can_model_entry_at_current_ask": p.ask <= .70,
+                      "anticipatory_probability": None if p.prior_rebound else p_warn[i],
+                      "warning_status": "rebound_already_observed" if p.prior_rebound else "research_candidate",
+                      "can_model_entry_at_current_ask": p.ask <= .70,
                       "model": name, "research_only": True, "actionable": False})
         report["candidates"][name] = {"market_cluster_mae_difference_vs_persistence": paired,
+                                      "terminal_bid_mae_difference_vs_persistence": baseline_score,
+                                      "terminal_direction": directional, "incremental_vs_quote_only": incremental,
                                       "executable_target": _price_report(assessment, lo, p_hit, upper),
                                       "target_time": {"conditional_attainment_samples": len(time_errors),
                                                       "mae_seconds": float(np.mean(time_errors)) if time_errors else None},
@@ -399,13 +436,18 @@ def main():
                         raise ValueError("bounded development row budget exceeded")
                 batch.append(data)
             report[horizon] = evaluate(*batch, emit=emit)
-        tests = sorted((row["market_cluster_mae_difference_vs_persistence"]["p_value"], horizon, model)
-                       for horizon, value in report.items() for model, row in value.get("candidates", {}).items()
-                       if row["market_cluster_mae_difference_vs_persistence"]["p_value"] is not None)
+        comparisons = []
+        for value in report.values():
+            for candidate in value.get("candidates", {}).values():
+                comparisons.extend((candidate["market_cluster_mae_difference_vs_persistence"],
+                                    candidate["terminal_bid_mae_difference_vs_persistence"]))
+                comparisons.extend((candidate["incremental_vs_quote_only"] or {}).values())
+        tests = sorted((record for record in comparisons if record["p_value"] is not None),
+                       key=lambda record: record["p_value"])
         high = 0.
-        for i, (p, horizon, model) in enumerate(tests):
-            high = max(high, min(1., p * (len(tests) - i)))
-            report[horizon]["candidates"][model]["market_cluster_mae_difference_vs_persistence"]["holm_p_value"] = high
+        for i, record in enumerate(tests):
+            high = max(high, min(1., record["p_value"] * (len(tests) - i)))
+            record["holm_p_value"] = high
         result = json.dumps(report, allow_nan=False, sort_keys=True)
         if stream is not None:
             stream.flush()

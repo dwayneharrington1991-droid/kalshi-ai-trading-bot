@@ -452,6 +452,32 @@ def predict(model, frame):
     return result(p, None)
 
 
+def _matched_comparison(values):
+    import numpy as np
+
+    markets = {}
+    for market, when, master_loss, constituent_loss in values:
+        markets.setdefault(market, []).append((when, master_loss, constituent_loss))
+    if not markets:
+        return {"decisions": 0, "markets": 0, "hour_blocks": 0, "master_brier": None,
+                "constituent_brier": None, "master_minus_constituent": None, "block_ci95": None}
+    by_market = [(min(x[0] for x in cases), fmean(x[1] for x in cases), fmean(x[2] for x in cases))
+                 for cases in markets.values()]
+    blocks = {}
+    for when, master_loss, constituent in by_market:
+        blocks.setdefault(int(when // 3600), []).append(master_loss - constituent)
+    estimates = np.asarray([fmean(blocks[k]) for k in sorted(blocks)])
+    interval = None
+    if len(estimates) >= 8:
+        rng = np.random.default_rng(90229)
+        samples = [float(rng.choice(estimates, len(estimates), replace=True).mean()) for _ in range(800)]
+        interval = np.quantile(samples, [.025, .975]).tolist()
+    return {"decisions": len(values), "markets": len(markets), "hour_blocks": len(blocks),
+            "master_brier": fmean(x[1] for x in by_market), "constituent_brier": fmean(x[2] for x in by_market),
+            "master_minus_constituent": fmean(x[1] - x[2] for x in by_market),
+            "equal_hour_block_difference": float(estimates.mean()), "block_ci95": interval}
+
+
 def evaluate(model, assessment_rows):
     """Evaluate full and paired coverage without including abstentions as successful calls."""
     rows = _phase(assessment_rows, (model.outcome, model.horizon_s), model._producer_lookup, model.policy)
@@ -463,9 +489,12 @@ def evaluate(model, assessment_rows):
     paired = []
     reasons = Counter()
     losses_by_engine = {}
+    matched_constituents = {}
+    available_by_engine = Counter()
     unresolved = 0
     qualified = 0
-    for row, _ in rows:
+    for row, available in rows:
+        available_by_engine.update(available.keys())
         forecast = predict(model, row.frame)
         p = forecast.probability
         if p is None:
@@ -483,6 +512,13 @@ def evaluate(model, assessment_rows):
         regimes.setdefault(row.frame.regime or "unclassified", []).append((market, p, row.outcome))
         if row.baseline is not None:
             paired.append((market, loss, (row.baseline - row.outcome) ** 2))
+        for name, output in available.items():
+            target = matched_constituents.setdefault(name, {"raw": [], "calibrated": []})
+            clock = row.frame.key.decision_t
+            target["raw"].append((market, clock, loss, (output.probability - row.outcome) ** 2))
+            if name in forecast.probabilities:
+                constituent = forecast.probabilities[name]
+                target["calibrated"].append((market, clock, loss, (constituent - row.outcome) ** 2))
         for name, without in forecast.ablation_probabilities.items():
             losses_by_engine.setdefault(name, []).append((market, (without - row.outcome) ** 2 - loss))
 
@@ -525,6 +561,12 @@ def evaluate(model, assessment_rows):
             "decisions": len(paired), "markets": len({market for market, _, _ in paired}),
             "master_brier": _market_mean((market, master) for market, master, _ in paired) if paired else None,
             "reference_brier": _market_mean((market, baseline) for market, _, baseline in paired) if paired else None,
+        },
+        "constituent_comparisons": {
+            name: {"available_decisions": count,
+                   "matched_raw": _matched_comparison(matched_constituents.get(name, {}).get("raw", [])),
+                   "matched_calibrated": _matched_comparison(matched_constituents.get(name, {}).get("calibrated", []))}
+            for name, count in sorted(available_by_engine.items())
         },
         "engine_ablation": {
             name: {"decisions": len(values), "markets": len({market for market, _ in values}),

@@ -152,3 +152,9 @@ verification all exist. "Software complete" and "validated" are separate columns
 - Result file: ~/.kalshi-research/venue_fresh/venue_fresh_1797121989.json (local).
 - CAVEATS: Bitcoin direction only, no fees or spreads, two fresh days, and no Kalshi link. Not a usable Kalshi
   warning. The 15 s and 20 s horizons showed no advantage and are not claimed.
+
+## Registered October 1–7 Binance rebound study (90229 / Codex protocol) — Bitcoin only, NOT Kalshi
+- Run: research_road90_venue_precursor.py (Codex package on integrate/codex-90222-225), exit 0, 1–3 Oct fit, 4–5 Oct calibration, 6–7 Oct one-pass assessment. Archives checksum-verified (7/7 CHECKSUM_OK); protocol hash 64cc6055…; manifest d2d09238…; protected windows digest 5bb8fe3b….
+- Headline (price-only vs price+executed pressure, hour-weighted Brier difference, corrected interval includes zero at every horizon): no demonstrated advantage. Example 5 s: −0.00014 [−0.00057, +0.00022]; 15 s: −0.00026 [−0.00110, +0.00067]; 120 s: −0.00107 [−0.00492, +0.00271].
+- Descriptive warning counts (price-only, rights/warnings): 5 s 53/107 (coverage 0.6%); 10 s 161/262 (1.5%); 15 s 333/476 (2.7%); 20 s 571/782 (4.4%); 120 s 8416/10432 (58.7%). Positive base rates: 5 s 7.4%, 10 s 13.4%, 15 s 19.2%, 20 s 24.7%.
+- Interpretation: the precision above base rate at 15–20 s is descriptive only. The registered comparison is model against model, and that is null. Coverage is very small, these are one two-day window, and this is NOT a usable or executable Kalshi warning. Result file: ~/.kalshi-research/hist/precursor_90229.json (local).

@@ -44,12 +44,14 @@ IDENT = re.compile(r"[a-z][a-z0-9_-]{0,47}\Z")
 DELAYS = (3, 5, 10, 15)
 QUOTES = ("quotes/manifest.json", "quotes/kalshi.jsonl.gz")
 MASTER_PACKET = ("master-phase/manifest.json", "master-phase/master.jsonl")
-BUNDLES = {"quotes": QUOTES, "master-phase": MASTER_PACKET}
+FLIP_GATE_PACKET = ("flip-qualification/manifest.json", "flip-qualification/warnings.jsonl")
+BUNDLES = {"quotes": QUOTES, "master-phase": MASTER_PACKET, "flip-qualification": FLIP_GATE_PACKET}
 TOOLS = {
     "bid": ("research_bid_intervals", True),
     "joint_bid": ("research_joint_bid", True),
     "master": ("research_master_v1_frozen", True),
     "master_phase2": ("research_road90_phase2_master_runner", True),
+    "flip_qualification": ("research_road90_flip_gate_runner", True),
     "sell": ("research_road90_executable_sell", False),
     "reversal": ("research_road90_reversal_events", False),
     "engine_c": ("research_road90_engine_c", False),
@@ -127,6 +129,8 @@ def _spec(job, config):
         inputs = ["master.json"]
     elif kind == "master_phase2":
         inputs = ["master-phase"]
+    elif kind == "flip_qualification":
+        inputs = ["flip-qualification"]
     elif kind in ("bid", "joint_bid", "sell", "breakthrough"):
         allowed.add("delay")
         if type(job["delay"]) is not int or job["delay"] not in DELAYS:
@@ -441,7 +445,7 @@ def _publish(stage, output, expected, job, phases, plan, config, registry_bytes,
             raise RuntimeError("research publication stopped")
         checksums = {}
         if stage == "freeze":
-            status = "FROZEN_RESEARCH_ONLY" if job.kind == "master_phase2" else "SHADOW_FROZEN"
+            status = "FROZEN_RESEARCH_ONLY" if job.kind in ("master_phase2", "flip_qualification") else "SHADOW_FROZEN"
             artifact = _local_file(staging, "artifact.json")
             if artifact.stat().st_size > MAX_OUTPUT:
                 raise ValueError("frozen artifact exceeds output budget")
@@ -451,7 +455,7 @@ def _publish(stage, output, expected, job, phases, plan, config, registry_bytes,
             with artifact.open("rb+") as file:
                 os.fsync(file.fileno())
         elif stage == "evaluate":
-            status = "PROSPECTIVE_RESEARCH_ONLY" if job.kind == "master_phase2" else "PROSPECTIVE_EVALUATED"
+            status = "PROSPECTIVE_RESEARCH_ONLY" if job.kind in ("master_phase2", "flip_qualification") else "PROSPECTIVE_EVALUATED"
             if report.get("status") != status:
                 raise ValueError("worker did not provide a prospective report")
         elif report.get("mode") not in ("development_only", "development_assessment_only"):
@@ -482,7 +486,8 @@ def _job_tick(job, plan, config, registry_bytes, state, inbox, now, can_run):
     if not fit:
         if moment >= start:
             return "MISSED_DEVELOPMENT_WINDOW", False
-        stage, output, phases = fit_stage, fit_path, ("fit", "calibration")
+        phases = ("calibration",) if job.kind == "flip_qualification" else ("fit", "calibration")
+        stage, output = fit_stage, fit_path
     elif not job.freezes:
         return "DIAGNOSTIC_COMPLETE", False
     elif moment < end:

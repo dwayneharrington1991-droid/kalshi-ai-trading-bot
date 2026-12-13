@@ -134,3 +134,13 @@ verification all exist. "Software complete" and "validated" are separate columns
   mostly at lag 0. Simultaneous co-movement is strong; no venue leads another by a detectable whole-second lag.
 - Sub-second leadership cannot be measured from 1-second rows and is not claimed either way.
 - Result file: ~/.kalshi-research/leadlag_20min.json (local). Kraken pairs included; Kraken overlap is short.
+
+## Venue-only predictive test, first run (90225) — Bitcoin price only, NOT Kalshi accuracy
+- Pre-registered e708420. Fit on 8–12 Oct (dev); scored once on 13–14 Oct (validation). Momentum baseline = sign of the 15 s return.
+- Result file: ~/.kalshi-research/venue_pred/venue_pred_1797120815.json (local).
+- 5 s: candidate 0.575 vs baseline 0.561, diff +0.014, Bonferroni CI [+0.009, +0.021] → adds value on these days.
+- 10 s: candidate 0.567 vs baseline 0.559, diff +0.008, Bonferroni CI [+0.001, +0.015] → adds value on these days.
+- 15, 20, 30 s: no demonstrated incremental value.
+- 60 s: diff −0.010, Bonferroni CI [−0.019, +0.000] → worse than baseline. 120 s: diff −0.014, CI [−0.026, −0.000] → worse.
+- CAVEATS: two validation days only; no fees, spreads or execution; Bitcoin, not Kalshi; the validation days are now USED and
+  cannot serve as untouched validation again. Any advantage requires a fresh untouched test (next pre-registration).

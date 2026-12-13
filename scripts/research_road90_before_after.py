@@ -1,6 +1,6 @@
 """Before-and-after table from the outcome ledger ONLY (DEVELOPMENT ONLY).
 
-Inputs: (1) a digest-bearing target-hit ledger (legacy JSONL) and (2) baseline definitions, a JSON list of
+Inputs: (1) a digest-bearing target-hit ledger (legacy or current v2 JSONL) and (2) baseline definitions, a JSON list of
 {"name", "before_model_id", "after_model_id"}. Nothing else is read: no dataset, bundle or market data.
 
 Matching: a prediction from `before_model_id` is paired with one from `after_model_id` only when both share the same
@@ -40,8 +40,10 @@ def _verified_records(path: Path) -> list:
         predictions, outcomes = {}, set()
         for record in records:
             body = {key: value for key, value in record.items() if key != "sha256"}
-            digest = hashlib.sha256(json.dumps(body, sort_keys=True, allow_nan=False).encode("utf-8")).hexdigest()
-            if digest != record.get("sha256"):
+            digest = record.get("sha256")
+            encodings = ({}, {"separators": (",", ":")})
+            if not any(hashlib.sha256(json.dumps(body, sort_keys=True, allow_nan=False, **options)
+                                      .encode("utf-8")).hexdigest() == digest for options in encodings):
                 raise ValueError("digest mismatch")
             if record.get("kind") == "prediction":
                 if digest in predictions:
@@ -81,7 +83,10 @@ def _key(p):
     market, side = p["market"], p["side"]
     if not isinstance(market, str) or not market or not isinstance(side, str) or not side:
         raise ValueError("invalid market or side")
-    return (market, side, p["decision_t"], p["horizon_s"], p["entry_ask"], p["target"])
+    scope = tuple(p.get(field, "") for field in ("protocol_sha256", "outcome_id", "target_mode"))
+    if any(not isinstance(value, str) for value in scope):
+        raise ValueError("invalid prediction scope")
+    return (market, side, p["decision_t"], p["horizon_s"], p["entry_ask"], p["target"], *scope)
 
 
 def _rate(counts, n):
@@ -96,6 +101,7 @@ def build(ledger_path: Path, baselines: list) -> dict:
     for b in baselines:
         before = {}
         after = {}
+        versions = {}
         for p in preds:
             if p["model_id"] == b["before_model_id"]:
                 destination = before
@@ -103,6 +109,10 @@ def build(ledger_path: Path, baselines: list) -> dict:
                 destination = after
             else:
                 continue
+            version = p.get("model_digest")
+            model_id = p["model_id"]
+            if versions.setdefault(model_id, version) != version:
+                raise ValueError("multiple model digests reuse one model id")
             key = _key(p)
             if key in destination:
                 raise ValueError("ambiguous predictions for one model and opportunity")

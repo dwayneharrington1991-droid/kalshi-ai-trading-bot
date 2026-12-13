@@ -115,3 +115,40 @@ def test_digest_alone_does_not_validate_a_premature_outcome(tmp_path):
     _out(path, _pred(path, "before", 100.), "hit", seconds=179)
     with pytest.raises(ValueError, match="horizon"):
         BA.build(path, [])
+
+
+def test_current_writer_records_can_be_verified_and_paired(tmp_path):
+    import research_road90_ledger as ledger
+
+    path = tmp_path / "v2.jsonl"
+    fields = dict(market="M1", side="yes", decision_t=100., horizon_s=180,
+                  entry_ask=.40, target=.65, probability=.60)
+    first = ledger.record_prediction(path, {**fields, "model_id": "before"})
+    ledger.record_prediction(path, {**fields, "model_id": "after"})
+    ledger.record_outcome(path, first["sha256"], {"status": "hit", "observed_through": 280.})
+    row = BA.build(path, [dict(name="x", before_model_id="before", after_model_id="after")])["rows"][0]
+    assert row["pairs"] == 1
+    assert row["status_counts"]["before"]["hit"] == row["status_counts"]["after"]["unresolved"] == 1
+
+
+def test_current_report_does_not_match_incompatible_protocol_targets(tmp_path):
+    import research_road90_ledger as ledger
+
+    path = tmp_path / "scoped.jsonl"
+    fields = dict(market="M1", side="yes", decision_t=100., horizon_s=180,
+                  entry_ask=.40, target=.65, probability=.60, protocol_sha256="a" * 64)
+    ledger.record_prediction(path, {**fields, "model_id": "before", "outcome_id": "target_touch"})
+    ledger.record_prediction(path, {**fields, "model_id": "after", "outcome_id": "settlement"})
+    row = BA.build(path, [dict(name="x", before_model_id="before", after_model_id="after")])["rows"][0]
+    assert row["pairs"] == 0
+
+
+def test_current_report_refuses_a_model_id_reused_for_multiple_weights(tmp_path):
+    import research_road90_ledger as ledger
+
+    path = tmp_path / "scoped.jsonl"
+    fields = dict(market="M1", side="yes", horizon_s=180, entry_ask=.40, target=.65, probability=.60)
+    ledger.record_prediction(path, {**fields, "decision_t": 100., "model_id": "before", "model_digest": "a" * 64})
+    ledger.record_prediction(path, {**fields, "decision_t": 101., "model_id": "before", "model_digest": "b" * 64})
+    with pytest.raises(ValueError, match="multiple model digests"):
+        BA.build(path, [dict(name="x", before_model_id="before", after_model_id="after")])

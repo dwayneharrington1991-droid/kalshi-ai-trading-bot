@@ -83,7 +83,10 @@ def _key(p):
     market, side = p["market"], p["side"]
     if not isinstance(market, str) or not market or not isinstance(side, str) or not side:
         raise ValueError("invalid market or side")
-    return (market, side, p["decision_t"], p["horizon_s"], p["entry_ask"], p["target"])
+    scope = tuple(p.get(field, "") for field in ("protocol_sha256", "outcome_id", "target_mode"))
+    if any(not isinstance(value, str) for value in scope):
+        raise ValueError("invalid prediction scope")
+    return (market, side, p["decision_t"], p["horizon_s"], p["entry_ask"], p["target"], *scope)
 
 
 def _rate(counts, n):
@@ -98,6 +101,7 @@ def build(ledger_path: Path, baselines: list) -> dict:
     for b in baselines:
         before = {}
         after = {}
+        versions = {}
         for p in preds:
             if p["model_id"] == b["before_model_id"]:
                 destination = before
@@ -105,6 +109,10 @@ def build(ledger_path: Path, baselines: list) -> dict:
                 destination = after
             else:
                 continue
+            version = p.get("model_digest")
+            model_id = p["model_id"]
+            if versions.setdefault(model_id, version) != version:
+                raise ValueError("multiple model digests reuse one model id")
             key = _key(p)
             if key in destination:
                 raise ValueError("ambiguous predictions for one model and opportunity")

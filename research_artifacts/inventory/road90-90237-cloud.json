@@ -1,0 +1,441 @@
+{
+  "data": [
+    {
+      "additional_exclusions": [
+        "previously examined archive",
+        "no verified quote-clock metadata"
+      ],
+      "admitted": false,
+      "duplicate_copies_verified": 2,
+      "existing_guard": "coordination study overlaps a reserved cohort",
+      "file_metadata_verified": {
+        "books.csv.gz": {
+          "bytes": 7241238,
+          "sha256": "d19a8985c2e7c5642a17f3a15339d7ebf17f5386dd7348d895f61744c1104773"
+        },
+        "cross.csv.gz": {
+          "bytes": 8770805,
+          "sha256": "c4c10d0a7ed25589b3f0862728fb23ae9f6b036ca5241da34d5315705b2cfec1"
+        },
+        "kalshi.jsonl.gz": {
+          "bytes": 8215538,
+          "sha256": "69ad0f41be42a3ff6ef64a6a2ba856f9748c1344ad87d5310a4d1838c1b40739"
+        }
+      },
+      "id": "dec01-02-107-market-exploratory-export",
+      "kalshi_quote_rows_declared": 62801,
+      "manifest_sha256": "2ca21eab6b5c2ce04dfa2648157287536de34579f3c389abd5e2baf3826d978d",
+      "market_count_declared": 107,
+      "range": [
+        "2026-12-01T00:00:00+00:00",
+        "2026-12-02T03:30:00+00:00"
+      ],
+      "sections_declared": {
+        "books": {
+          "rows": 170895,
+          "scan_complete": true
+        },
+        "cross": {
+          "rows": 499795,
+          "scan_complete": true
+        },
+        "kalshi": {
+          "rows": 107,
+          "scan_complete": true
+        }
+      },
+      "source_feature_types_declared": [
+        "Kalshi quotes",
+        "order-book export",
+        "cross-market export"
+      ],
+      "verified_quote_clock": null
+    }
+  ],
+  "evidence_mode": "pinned_metadata_and_raw_byte_digests_no_outcome_decoding",
+  "is_eligibility_registry": false,
+  "known_protection_sources_verified": [
+    {
+      "path": "research_artifacts/cohorts/sledgehammer-cohort-20261208-r3.json",
+      "sha256": "63e32d7379bb0cf06b84f7f4bbba5b7c114e656d98995b073211ee7668ef47eb",
+      "windows": {
+        "protected/BIDSHADOW_1_prospective": [
+          "2026-12-05T22:00:00Z",
+          "2026-12-08T00:00:00Z"
+        ],
+        "protected/FLIP1_prospective": [
+          "2026-11-30T00:00:00Z",
+          "2026-12-03T06:00:00Z"
+        ],
+        "protected/MASTER_v0_prospective": [
+          "2026-12-05T07:15:00Z",
+          "2026-12-07T00:00:00Z"
+        ],
+        "protected/XEX_CHART2_prospective_100_markets": [
+          "2026-12-02T16:30:00Z",
+          "2026-12-03T17:30:00Z"
+        ],
+        "protected/XEX_TOX_prospective_100_markets": [
+          "2026-12-02T03:30:00Z",
+          "2026-12-03T04:30:00Z"
+        ],
+        "protected/dec3_4_forward_protected": [
+          "2026-12-03T00:00:00Z",
+          "2026-12-05T00:00:00Z"
+        ],
+        "protected/explored_dec1_7_bundle_and_forward": [
+          "2026-12-01T00:00:00Z",
+          "2026-12-07T00:00:00Z"
+        ],
+        "registered/calibration": [
+          "2026-12-09T04:00:00Z",
+          "2026-12-10T04:00:00Z"
+        ],
+        "registered/fit": [
+          "2026-12-08T00:00:00Z",
+          "2026-12-09T04:00:00Z"
+        ],
+        "registered/prospective": [
+          "2026-12-10T10:00:00Z",
+          "2026-12-11T14:00:00Z"
+        ]
+      }
+    },
+    {
+      "path": "research_artifacts/cohorts/master-v1-executable-20261214-proposal-a078c34.json",
+      "sha256": "8ec8e06adfd3f0e2f29e8deb3a76cee7891fed91007b15f8fc9b5838abe448cb",
+      "windows": {
+        "protected/BIDSHADOW_1_prospective": [
+          "2026-12-05T22:00:00Z",
+          "2026-12-08T00:00:00Z"
+        ],
+        "protected/BIDSHADOW_2_prospective": [
+          "2026-12-12T00:00:00+00:00",
+          "2026-12-14T00:00:00+00:00"
+        ],
+        "protected/FLIP1_prospective": [
+          "2026-11-30T00:00:00Z",
+          "2026-12-03T06:00:00Z"
+        ],
+        "protected/MASTER_v0_prospective": [
+          "2026-12-05T07:15:00Z",
+          "2026-12-07T00:00:00Z"
+        ],
+        "protected/XEX_CHART2_prospective_100_markets": [
+          "2026-12-02T16:30:00Z",
+          "2026-12-03T17:30:00Z"
+        ],
+        "protected/XEX_TOX_prospective_100_markets": [
+          "2026-12-02T03:30:00Z",
+          "2026-12-03T04:30:00Z"
+        ],
+        "protected/dec3_4_forward_protected": [
+          "2026-12-03T00:00:00Z",
+          "2026-12-05T00:00:00Z"
+        ],
+        "protected/explored_dec1_7_bundle_and_forward": [
+          "2026-12-01T00:00:00Z",
+          "2026-12-07T00:00:00Z"
+        ],
+        "protected/r3_calibration": [
+          "2026-12-09T04:00:00Z",
+          "2026-12-10T04:00:00Z"
+        ],
+        "protected/r3_fit": [
+          "2026-12-08T00:00:00Z",
+          "2026-12-09T04:00:00Z"
+        ],
+        "protected/r3_prospective": [
+          "2026-12-10T10:00:00Z",
+          "2026-12-11T14:00:00Z"
+        ],
+        "registered/calibration": [
+          "2026-12-15T08:00:00Z",
+          "2026-12-16T08:00:00Z"
+        ],
+        "registered/fit": [
+          "2026-12-14T04:00:00Z",
+          "2026-12-15T08:00:00Z"
+        ],
+        "registered/prospective": [
+          "2026-12-16T14:00:00Z",
+          "2026-12-17T18:00:00Z"
+        ]
+      }
+    },
+    {
+      "path": "research_artifacts/cohorts/joint-temporal-20261218-proposal.json",
+      "sha256": "7c7daeb042924f4083a50c4417492698bd32026e1d0564a7abe829349c52f456",
+      "windows": {
+        "protected/BIDSHADOW_1_prospective": [
+          "2026-12-05T22:00:00Z",
+          "2026-12-08T00:00:00Z"
+        ],
+        "protected/BIDSHADOW_2_prospective": [
+          "2026-12-12T00:00:00+00:00",
+          "2026-12-14T00:00:00+00:00"
+        ],
+        "protected/FLIP1_prospective": [
+          "2026-11-30T00:00:00Z",
+          "2026-12-03T06:00:00Z"
+        ],
+        "protected/MASTER_v0_prospective": [
+          "2026-12-05T07:15:00Z",
+          "2026-12-07T00:00:00Z"
+        ],
+        "protected/XEX_CHART2_prospective_100_markets": [
+          "2026-12-02T16:30:00Z",
+          "2026-12-03T17:30:00Z"
+        ],
+        "protected/XEX_TOX_prospective_100_markets": [
+          "2026-12-02T03:30:00Z",
+          "2026-12-03T04:30:00Z"
+        ],
+        "protected/dec3_4_forward_protected": [
+          "2026-12-03T00:00:00Z",
+          "2026-12-05T00:00:00Z"
+        ],
+        "protected/explored_dec1_7_bundle_and_forward": [
+          "2026-12-01T00:00:00Z",
+          "2026-12-07T00:00:00Z"
+        ],
+        "protected/master_v1_calibration": [
+          "2026-12-15T08:00:00Z",
+          "2026-12-16T08:00:00Z"
+        ],
+        "protected/master_v1_fit": [
+          "2026-12-14T04:00:00Z",
+          "2026-12-15T08:00:00Z"
+        ],
+        "protected/master_v1_prospective": [
+          "2026-12-16T14:00:00Z",
+          "2026-12-17T18:00:00Z"
+        ],
+        "protected/r3_calibration": [
+          "2026-12-09T04:00:00Z",
+          "2026-12-10T04:00:00Z"
+        ],
+        "protected/r3_fit": [
+          "2026-12-08T00:00:00Z",
+          "2026-12-09T04:00:00Z"
+        ],
+        "protected/r3_prospective": [
+          "2026-12-10T10:00:00Z",
+          "2026-12-11T14:00:00Z"
+        ],
+        "registered/calibration": [
+          "2026-12-19T08:00:00Z",
+          "2026-12-20T08:00:00Z"
+        ],
+        "registered/fit": [
+          "2026-12-18T04:00:00Z",
+          "2026-12-19T08:00:00Z"
+        ],
+        "registered/prospective": [
+          "2026-12-20T14:00:00Z",
+          "2026-12-21T18:00:00Z"
+        ]
+      }
+    },
+    {
+      "path": "research_artifacts/cohorts/liquidity-tail-20261222-proposal.json",
+      "sha256": "8363783ffe4ac5adcf9d5a6512c2c9da001e7f88b0de515ea37b519666c528d5",
+      "windows": {
+        "protected/BIDSHADOW_1_prospective": [
+          "2026-12-05T22:00:00Z",
+          "2026-12-08T00:00:00Z"
+        ],
+        "protected/BIDSHADOW_2_prospective": [
+          "2026-12-12T00:00:00+00:00",
+          "2026-12-14T00:00:00+00:00"
+        ],
+        "protected/FLIP1_prospective": [
+          "2026-11-30T00:00:00Z",
+          "2026-12-03T06:00:00Z"
+        ],
+        "protected/MASTER_v0_prospective": [
+          "2026-12-05T07:15:00Z",
+          "2026-12-07T00:00:00Z"
+        ],
+        "protected/XEX_CHART2_prospective_100_markets": [
+          "2026-12-02T16:30:00Z",
+          "2026-12-03T17:30:00Z"
+        ],
+        "protected/XEX_TOX_prospective_100_markets": [
+          "2026-12-02T03:30:00Z",
+          "2026-12-03T04:30:00Z"
+        ],
+        "protected/dec3_4_forward_protected": [
+          "2026-12-03T00:00:00Z",
+          "2026-12-05T00:00:00Z"
+        ],
+        "protected/explored_dec1_7_bundle_and_forward": [
+          "2026-12-01T00:00:00Z",
+          "2026-12-07T00:00:00Z"
+        ],
+        "protected/joint_temporal_calibration": [
+          "2026-12-19T08:00:00Z",
+          "2026-12-20T08:00:00Z"
+        ],
+        "protected/joint_temporal_fit": [
+          "2026-12-18T04:00:00Z",
+          "2026-12-19T08:00:00Z"
+        ],
+        "protected/joint_temporal_prospective": [
+          "2026-12-20T14:00:00Z",
+          "2026-12-21T18:00:00Z"
+        ],
+        "protected/master_v1_calibration": [
+          "2026-12-15T08:00:00Z",
+          "2026-12-16T08:00:00Z"
+        ],
+        "protected/master_v1_fit": [
+          "2026-12-14T04:00:00Z",
+          "2026-12-15T08:00:00Z"
+        ],
+        "protected/master_v1_prospective": [
+          "2026-12-16T14:00:00Z",
+          "2026-12-17T18:00:00Z"
+        ],
+        "protected/r3_calibration": [
+          "2026-12-09T04:00:00Z",
+          "2026-12-10T04:00:00Z"
+        ],
+        "protected/r3_fit": [
+          "2026-12-08T00:00:00Z",
+          "2026-12-09T04:00:00Z"
+        ],
+        "protected/r3_prospective": [
+          "2026-12-10T10:00:00Z",
+          "2026-12-11T14:00:00Z"
+        ],
+        "registered/calibration": [
+          "2026-12-22T01:00:00Z",
+          "2026-12-22T02:00:00Z"
+        ],
+        "registered/fit": [
+          "2026-12-22T00:00:00Z",
+          "2026-12-22T01:00:00Z"
+        ],
+        "registered/prospective": [
+          "2026-12-22T08:00:00Z",
+          "2026-12-23T12:00:00Z"
+        ]
+      }
+    },
+    {
+      "path": "research_artifacts/bidshadow2/bidshadow2-study-20261212.json",
+      "sha256": "f758b867d191534f973801134a344cb6af050b7630a298d5a19fc32944aba07e",
+      "windows": {
+        "protected/BIDSHADOW_1_prospective": [
+          "2026-12-05T22:00:00+00:00",
+          "2026-12-08T00:00:00+00:00"
+        ],
+        "protected/FLIP1_prospective": [
+          "2026-11-30T00:00:00+00:00",
+          "2026-12-03T06:00:00+00:00"
+        ],
+        "protected/MASTER_v0_prospective": [
+          "2026-12-05T07:15:00+00:00",
+          "2026-12-07T00:00:00+00:00"
+        ],
+        "protected/SCALP1_TEST": [
+          "2026-11-24T09:45:00+00:00",
+          "2026-11-30T00:00:00+00:00"
+        ],
+        "protected/XEX_CHART2_prospective_100_markets": [
+          "2026-12-02T16:30:00+00:00",
+          "2026-12-03T17:30:00+00:00"
+        ],
+        "protected/XEX_TOX_prospective_100_markets": [
+          "2026-12-02T03:30:00+00:00",
+          "2026-12-03T04:30:00+00:00"
+        ],
+        "protected/dec3_4_forward_protected": [
+          "2026-12-03T00:00:00+00:00",
+          "2026-12-05T00:00:00+00:00"
+        ],
+        "protected/explored_dec1_7_bundle_and_forward": [
+          "2026-12-01T00:00:00+00:00",
+          "2026-12-07T00:00:00+00:00"
+        ],
+        "protected/r3_calibration": [
+          "2026-12-09T04:00:00+00:00",
+          "2026-12-10T04:00:00+00:00"
+        ],
+        "protected/r3_fit": [
+          "2026-12-08T00:00:00+00:00",
+          "2026-12-09T04:00:00+00:00"
+        ],
+        "protected/r3_prospective": [
+          "2026-12-10T10:00:00+00:00",
+          "2026-12-11T14:00:00+00:00"
+        ],
+        "registered/bidshadow2": [
+          "2026-12-12T00:00:00+00:00",
+          "2026-12-14T00:00:00+00:00"
+        ]
+      }
+    }
+  ],
+  "observed_at_utc": "2026-12-15T00:23:14.676478+00:00",
+  "reported_other_worker_history": [
+    {
+      "range_utc": [
+        "2026-10-01",
+        "2026-10-08"
+      ],
+      "scope": "venue_only",
+      "status": "assessed_elsewhere_raw_not_present_here"
+    },
+    {
+      "range_utc": [
+        "2026-10-08",
+        "2026-10-15"
+      ],
+      "scope": "venue_only",
+      "status": "used_elsewhere_raw_not_present_here"
+    },
+    {
+      "range_utc": [
+        "2026-10-15",
+        "2026-10-17"
+      ],
+      "scope": "venue_only",
+      "status": "assessed_elsewhere_raw_not_present_here"
+    },
+    {
+      "range_utc": [
+        "2026-10-17",
+        "2026-10-24"
+      ],
+      "scope": "venue_only",
+      "status": "reserved_to_90234_latest_published_note_reports_running"
+    }
+  ],
+  "results": {
+    "admitted_markets": 0,
+    "executed_configurations": 0,
+    "leaderboard": null
+  },
+  "schema": "road90-90237-worker-inventory/1",
+  "scope": "selected_codex_cloud_workspace_only",
+  "separate_code_exclusions": {
+    "cohort_known_exclusions": [
+      [
+        "2026-12-01T00:00:00Z",
+        "2026-12-07T00:00:00Z"
+      ]
+    ],
+    "receipt_clock_study_earliest_start_utc": "2026-12-17T18:00:00+00:00",
+    "scalp1_test_range": [
+      "2026-11-24T09:45:00+00:00",
+      "2026-11-30T00:00:00+00:00"
+    ]
+  },
+  "sources": {
+    "cloud_base_commit": "94ecb97d0c424d427569d87d6cf18afcdfac2125",
+    "last_claude_integration_observed": "13324c8b6453bc8ffc2c4ef0c1944a22658dc58b"
+  },
+  "status": "BLOCKED_NO_ADMITTED_DATA_OR_PUBLISHED_90236_RUNNER"
+}

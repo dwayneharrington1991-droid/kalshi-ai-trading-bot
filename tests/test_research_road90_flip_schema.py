@@ -36,6 +36,6 @@ def test_sub_cent_price_is_allowed_for_extreme_reversals():
 
 def test_text_names_side_price_size_window_and_rule():
     text = F.format_text(F.build(GOOD))
-    for part in ("YES", "0.4200", "35", "120s", "fractional-cent"):
+    for part in ("YES", "42%", "35", "120s", "fractional-cent"):
         assert part in text
     assert F.LABEL in text

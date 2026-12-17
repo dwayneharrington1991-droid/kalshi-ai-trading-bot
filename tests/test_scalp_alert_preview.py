@@ -17,7 +17,7 @@ def test_unvalidated_buy_is_no_trade_without_any_probability():
 def test_validated_buy_shows_executable_ask_and_expiry():
     txt = ap.buy_alert("KXBTC15M-26DEC010015-15", "DOWN", 0.20, 40, 0.35, 0.50, (60, 240), 0.08,
                        "2026-12-01T00:06:30+00:00", V)
-    assert "ACTION: BUY DOWN NOW" in txt and "ask: 20¢" in txt and "Signal expiry: 00:06:30 UTC" in txt
+    assert "ACTION: BUY DOWN NOW" in txt and "ask: 20%" in txt and "Signal expiry: 00:06:30 UTC" in txt
     assert "41%" in txt and "+$0.02" in txt
 
 

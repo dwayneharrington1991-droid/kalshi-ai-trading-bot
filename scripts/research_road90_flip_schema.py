@@ -48,5 +48,7 @@ def build(fields: dict) -> dict:
 
 
 def format_text(rec: dict) -> str:
+    from scalp_alert_preview import contract_percent
+
     return (f"{rec['label']} | FLIP WARNING {rec['window_s']}s | {rec['side']} at "
-            f"{rec['current_price']:.4f} | executable {rec['executable_size']:g} | rule: {rec['reversal_condition']}")
+            f"{contract_percent(rec['current_price'])} | executable {rec['executable_size']:g} | rule: {rec['reversal_condition']}")

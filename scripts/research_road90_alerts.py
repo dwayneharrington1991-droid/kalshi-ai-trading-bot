@@ -5,6 +5,8 @@ probability. Inputs must be observed executable prices; missing inputs raise ins
 """
 from __future__ import annotations
 
+from scalp_alert_preview import contract_percent
+
 
 def _cents(p: float) -> int:
     return round(p * 100)
@@ -26,8 +28,8 @@ def scalp_call(*, time_label, side, entry, target, probability, window, fee_cent
     return (
         "SCALP CALL — TESTING\n\n"
         f"Time: {time_label} | {side}\n"
-        f"Buy-in: {_cents(entry)}¢ ({_cents(entry)}%)\n"
-        f"Exit target: {_cents(target)}¢\n"
+        f"Buy-in: {contract_percent(entry)}\n"
+        f"Exit target: {contract_percent(target)}\n"
         f"Potential profit: {gross:+d}¢ gross, {net:+d}¢ after estimated fees per contract\n"
         f"Potential return: {ret:+.1f}% gross\n"
         f"Estimated sell window: {window[0]}–{window[1]} minutes\n"
@@ -42,8 +44,8 @@ def sell_watch(*, time_label, side, entry, current_bid, status, fee_cents_round_
     return (
         "SELL WATCH — TESTING\n\n"
         f"Time: {time_label} | {side}\n"
-        f"Original entry: {_cents(entry)}¢\n"
-        f"Current executable bid: {_cents(current_bid)}¢\n"
+        f"Original entry: {contract_percent(entry)}\n"
+        f"Current executable bid: {contract_percent(current_bid)}\n"
         f"Potential profit: {gross:+d}¢ gross, {gross - fee_cents_round_trip:+d}¢ after estimated fees per contract\n"
         f"Potential return: {ret:+.1f}% gross\n"
         f"Status: {status}\n"

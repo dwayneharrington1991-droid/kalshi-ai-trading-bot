@@ -35,6 +35,8 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from urllib.parse import urlencode
 
+from scalp_alert_preview import contract_percent
+
 HOME = Path(os.environ.get("SCALP_HOME", str(Path.home() / "dual-ai-alerts" / "scalp")))
 ENV_FILE = Path(os.path.expanduser(os.environ.get("KALSHI_READONLY_ENV", "~/.config/kalshi-scalp-readonly.env")))
 API_HOST = "api.elections.kalshi.com"
@@ -549,7 +551,7 @@ class Store:
 
 # ---------------------------------------------------------------------------------------------- messages
 def _c(p):
-    return "—" if p is None else f"{float(p) * 100:.1f}¢".replace(".0¢", "¢")
+    return contract_percent(None if p is None else float(p))
 
 
 def _m(x):

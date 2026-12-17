@@ -33,7 +33,7 @@ def test_scalp_call_format_is_dynamic_and_labels_testing():
     msg = a.scalp_call(time_label="20:40 MST", side="UP", entry=0.36, target=0.66, probability=None,
                        window=("3", "5"), fee_cents_round_trip=4)
     assert msg.startswith("SCALP CALL — TESTING")
-    assert "Buy-in: 36¢" in msg and "Exit target: 66¢" in msg
+    assert "Buy-in: 36%" in msg and "Exit target: 66%" in msg
     assert "+30¢" in msg or "+26¢" in msg or "+30" in msg
     assert "probability" not in msg.lower()  # never shown as confidence without a calibrated value
 
@@ -48,5 +48,5 @@ def test_sell_watch_reports_status_and_net():
     msg = a.sell_watch(time_label="20:44 MST", side="DOWN", entry=0.40, current_bid=0.68,
                        status="Target zone reached", fee_cents_round_trip=4)
     assert msg.startswith("SELL WATCH — TESTING")
-    assert "Original entry: 40¢" in msg and "Current executable bid: 68¢" in msg
+    assert "Original entry: 40%" in msg and "Current executable bid: 68%" in msg
     assert "Target zone reached" in msg

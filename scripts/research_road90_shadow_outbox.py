@@ -9,6 +9,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from research_road90_delivery import MockTransport
+from scalp_alert_preview import contract_percent
 from research_road90_shadow_scanner import HORIZONS, MAX_ASK, SHA, SIDES, ScanRecord, digest, encode, finite, price, token
 
 KINDS = {"SCALP_CALL": "SCALP CALL", "SELL_WATCH": "SELL WATCH", "FLIP_WARNING": "FLIP WARNING"}
@@ -85,28 +86,24 @@ class Notice:
         return min(self.close_t, self.decision_t + EXPIRY_S[self.kind], self.quote_at + fresh_s)
 
 
-def _pennies(price_):
-    return f"{100 * price_:g}¢"
-
-
 def format_notice(notice):
     notice.validate()
     lines = [f"{KINDS[notice.kind]} — TESTING"]
     if notice.kind == "SCALP_CALL":
-        target = (_pennies(notice.target_bid) if notice.target_bid is not None
-                  else f"+{_pennies(notice.target)} after fees")
-        lines.append(f"{notice.market_ticker} {notice.side} · Ask {_pennies(notice.ask)} · "
-                     f"{notice.horizon_s}s bid forecast {_pennies(notice.future_bid)}")
+        target = (contract_percent(notice.target_bid) if notice.target_bid is not None
+                  else f"+{100 * notice.target:g} percentage points after fees")
+        lines.append(f"{notice.market_ticker} {notice.side} · Ask {contract_percent(notice.ask)} · "
+                     f"{notice.horizon_s}s bid forecast {contract_percent(notice.future_bid)}")
         timing = f" · hit ETA {notice.estimated_seconds:g}s" if notice.estimated_seconds is not None else ""
         lines.append(f"Target {target} · P(hit) {notice.probability:.1%}{timing} · "
                      f"est. net ${notice.expected_net:+.2f}/contract")
     elif notice.kind == "SELL_WATCH":
-        lines.append(f"{notice.market_ticker} {notice.side} · Bid {_pennies(notice.bid)} · "
+        lines.append(f"{notice.market_ticker} {notice.side} · Bid {contract_percent(notice.bid)} · "
                      f"visible size {notice.bid_size:g}")
         if notice.conditional_net is not None:
             lines.append(f"If filled · est. net ${notice.conditional_net:+.2f}")
     else:
-        lines.append(f"{notice.market_ticker} {notice.side} · Bid {_pennies(notice.bid)} · "
+        lines.append(f"{notice.market_ticker} {notice.side} · Bid {contract_percent(notice.bid)} · "
                      f"{notice.horizon_s}s warning window")
         lines.append(f"P(rebound onset) {notice.probability:.1%}")
     return "\n".join(lines)

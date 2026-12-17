@@ -81,7 +81,7 @@ def test_scalp_refresh_recovers_and_clears_stale_quotes(path, expected):
         })().catch(e=>{console.error(e);process.exitCode=1});
     """)
     assert result["requestPaths"] == [expected] * 4
-    assert (result["live"], result["quote"]) == ("BUY UP NOW", "42¢ / 43¢")
+    assert (result["live"], result["quote"]) == ("BUY UP NOW", "42% / 43%")
     assert (result["failure"], result["afterFailure"], result["afterStale"]) == ("SYSTEM INACTIVE", "— / —", "— / —")
     assert result["expired"] == ["WAIT", "Paper signal expired. Waiting for a new signal."]
     assert result["command"].startswith("BUY UP ")

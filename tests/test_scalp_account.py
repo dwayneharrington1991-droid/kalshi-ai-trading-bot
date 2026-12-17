@@ -270,7 +270,7 @@ def test_buy_is_detected_alerted_once_and_survives_restart(tmp_path):
     n = notices(ob)
     assert [k for k, _, _ in n] == ["REAL_FILL"]
     assert n[0][2].splitlines() == ["📍 POSITION CONFIRMED", f"BOUGHT: DOWN · TIME: {sa.local_time(T0)}",
-                                    "ENTRY: 22¢ · CONTRACTS: 5 · INVESTED: $1.19",   # 5 x .22 + .09 fee
+                                    "ENTRY: 22% · CONTRACTS: 5 · INVESTED: $1.19",   # 5 x .22 + .09 fee
                                     "BTC 15M closes 1:30:00 PM MST · MONITORING FOR EXIT"]
     assert all(u.split("?")[0] in sa.ALLOWED_GET for _, u, _ in rec.calls)
     # restart: a new process on the same files rebuilds the same position and queues nothing new
@@ -300,10 +300,10 @@ def test_partial_sell_then_close_alerts_with_actual_net(tmp_path):
     n = notices(ob)
     assert [k for k, _, _ in n] == ["REAL_FILL", "REAL_FILL", "REAL_CLOSED"]
     assert n[1][2].splitlines() == [f"💵 SOLD: DOWN · TIME: {sa.local_time(T0 + 60)}",
-                                    "PRICE: 36¢ × 2 · NET +$0.22 (PROFIT, after fees)",   # 2*(.36-.22)-.02-.036
+                                    "PRICE: 36% × 2 · NET +$0.22 (PROFIT, after fees)",   # 2*(.36-.22)-.02-.036
                                     "BTC 15M closes 1:30:00 PM MST · 3 left"]
     assert n[2][2].splitlines() == [f"💵 SOLD: DOWN · TIME: {sa.local_time(T0 + 80)}",
-                                    "PRICE: 36¢ × 3 · NET +$0.34 (PROFIT, after fees)",
+                                    "PRICE: 36% × 3 · NET +$0.34 (PROFIT, after fees)",
                                     "BTC 15M closes 1:30:00 PM MST · POSITION CLOSED · total +$0.56"]
     st = sy.state(clock.t)
     assert st["open"] == [] and st["closed"][0]["realized"] == pytest.approx(5 * 0.14 - 0.09 - 0.05)
@@ -741,7 +741,7 @@ def test_backfill_that_changes_cycle_id_does_not_reannounce_the_same_fill(tmp_pa
     [position] = sync.state(clock.t)["open"]
     assert position["avg_entry"] == .45
     assert len(notices(outbox)) == 2
-    assert sum("BOUGHT: UP" in text and "ENTRY: 40¢" in text for _, _, text in notices(outbox)) == 1
+    assert sum("BOUGHT: UP" in text and "ENTRY: 40%" in text for _, _, text in notices(outbox)) == 1
 
 
 def test_mountain_time_follows_daylight_saving_and_differs_from_market_elapsed():
@@ -897,7 +897,7 @@ def test_partial_fills_of_one_order_send_one_notice(tmp_path):
     sy.tick()
     n = notices(ob)
     assert [k for k, _, _ in n] == ["REAL_FILL"]
-    assert n[0][2].splitlines()[2].startswith("ENTRY: 22.4¢ avg · CONTRACTS: 8 (2 fills) · INVESTED: $1.93")
+    assert n[0][2].splitlines()[2].startswith("ENTRY: 22.375% avg · CONTRACTS: 8 (2 fills) · INVESTED: $1.93")
     # one closing order executed as two fills -> ONE sale notice with the total net after fees
     fl += [fill("s1", "yes", 6, 0.64, 0.05, T0 + 60, order_id="sell-1"),
            fill("s2", "yes", 2, 0.63, 0.02, T0 + 60, order_id="sell-1")]
@@ -910,7 +910,7 @@ def test_partial_fills_of_one_order_send_one_notice(tmp_path):
     assert [k for k, _, _ in n] == ["REAL_FILL", "REAL_CLOSED"]
     lines = n[1][2].splitlines()
     assert lines[0].startswith("💵 SOLD: DOWN · TIME:")
-    assert lines[1].startswith("PRICE: 36.2¢ avg × 8 (2 fills) · NET +$") and "(PROFIT, after fees)" in lines[1]
+    assert lines[1].startswith("PRICE: 36.25% avg × 8 (2 fills) · NET +$") and "(PROFIT, after fees)" in lines[1]
     assert lines[2].endswith("POSITION CLOSED")
     st = sy.state(clock.t)
     assert st["open"] == [] and float(st["closed"][-1]["realized"]) == pytest.approx(
@@ -954,7 +954,7 @@ def test_partial_fills_of_one_order_across_two_polls_send_one_notice(tmp_path):
         sy.tick()
     n = notices(ob)
     assert [k for k, _, _ in n] == ["REAL_FILL", "REAL_CLOSED"]
-    assert "36¢ avg × 5 (2 fills)" in n[1][2] and "POSITION CLOSED" in n[1][2]
+    assert "36% avg × 5 (2 fills)" in n[1][2] and "POSITION CLOSED" in n[1][2]
     for k in range(10):                                                          # no duplicates afterwards
         clock.t += 1
         sy.tick()

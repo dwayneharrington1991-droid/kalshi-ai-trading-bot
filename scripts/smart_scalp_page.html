@@ -63,9 +63,9 @@ details summary{cursor:pointer;color:var(--muted);font-size:13px;min-height:44px
 <div><div class="lbl">BTC vs strike</div><div id="dist" class="big">—</div></div><div><div class="lbl">Fair UP (model)</div><div id="fair" class="big">—</div></div></div></section>
 <section class="card"><details id="manualbox"><summary>MANUAL FALLBACK — only if the auto-sync above is unavailable (positions typed here are tracked separately)</summary><div class="lbl">MY OPEN MANUAL POSITIONS · HOLD / EXIT</div><div id="manual">None confirmed.</div>
 <form id="buy"><label>Side<select name="side"><option>UP</option><option>DOWN</option></select></label>
-<label>Fill price ¢<input name="price" type="number" min="1" max="99" step="1" required></label>
+<label>Fill price (%)<input name="price" type="number" min="1" max="99" step="1" required></label>
 <label>Contracts<input name="qty" type="number" min="1" step="1" value="1" required></label>
-<label>Risk limit ¢<input name="risk" type="number" min="1" max="99" step="1" value="10"></label>
+<label>Risk limit (%)<input name="risk" type="number" min="1" max="99" step="1" value="10"></label>
 <label>Fill time UTC (optional)<input name="filled_at" type="time" step="1"></label>
 <button>I BOUGHT — track it</button></form><div id="msg"></div></details></section>
 <section class="card"><div class="lbl">TELEGRAM</div><div id="tg" class="lbl">—</div><div id="openings" class="lbl" style="margin-top:6px"></div><div class="scroll"><table id="notices"></table></div></section>
@@ -82,7 +82,7 @@ details summary{cursor:pointer;color:var(--muted);font-size:13px;min-height:44px
 <section class="card research-card"><div class="lbl">OPEN PAPER POSITIONS</div><div class="scroll"><table id="paper"></table></div><div id="err" class="lbl"></div></section>
 </main><script>
 const base=location.pathname.replace(/\/+$/,'')==='/scalp'?'/scalp':'';const $=id=>document.getElementById(id);
-const c=p=>p==null?'—':Math.round(p*100)+'¢';const m=x=>x==null?'—':(x>=0?'+':'-')+'$'+Math.abs(x).toFixed(2);
+const c=p=>p==null||!Number.isFinite(p)||p<0||p>1?'—':Number((p*100).toFixed(4))+'%';const m=x=>x==null?'—':(x>=0?'+':'-')+'$'+Math.abs(x).toFixed(2);
 async function post(path,body){const r=await fetch(base+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j}
 let activeConfirmation=false, retryConfirmation=null, displayedTicker=null;
 function confirmationId(){
@@ -116,7 +116,7 @@ $('buy').onsubmit=e=>{
 };
 function sell(id){
   if(activeConfirmation)return;
-  const price=prompt('Your actual SELL fill price in cents?');
+  const price=prompt('Your actual SELL fill price as a percentage (for example, 42.5)?');
   if(price==null||!price.trim())return;
   confirmFill('/api/manual/sell',{id,price:Number(price)/100},
     j=>'Closed #'+id+' net after modeled fees '+m(j.net_after_fees));
@@ -177,14 +177,14 @@ function renderScan(o,elId,logId){
   if(o.status==='SCANNING')t+=' · P(bid rises in 5 min) UP '+Math.round(100*(p.UP||0))+'% / DOWN '+Math.round(100*(p.DOWN||0))+'% · shadow entry above '+Math.round(100*o.call_above)+'%';
   t+=' · open '+((o.open||[]).length||0)+' · signals '+(o.signals||0)+' · scored '+(o.scored||0)+' · net '+(o.net_total==null?'—':(o.net_total>=0?'+$':'-$')+Math.abs(o.net_total).toFixed(2));
   el.textContent=t;
-  $(logId||'scanlog').textContent=(o.recent||[]).slice(-5).map(r=>r.side+' '+Math.round(100*r.entry)+'¢→'+(r.exit==null?'no bid':Math.round(100*r.exit)+'¢')+(r.net==null?'':' '+(r.net>=0?'+':'')+r.net.toFixed(2))).join(' · ');
+  $(logId||'scanlog').textContent=(o.recent||[]).slice(-5).map(r=>r.side+' '+c(r.entry)+'→'+(r.exit==null?'no bid':c(r.exit))+(r.net==null?'':' '+(r.net>=0?'+':'')+r.net.toFixed(2))).join(' · ');
 }
 function renderFlip(f){
   const el=$('flip');
   if(!f){el.textContent='No live market.';return}
   if(!f.active){el.textContent='Monitoring starts in the final 120 s ('+f.seconds_left+' s left).';return}
   if(f.status!=='SHADOW'){el.textContent=f.seconds_left+' s left · '+f.status;return}
-  el.textContent=f.seconds_left+' s left · leader '+f.leader+' · trailing '+f.trailing+' ask '+Math.round(100*f.trailing_ask)+'¢ × '+fmtNum(f.trailing_ask_size,0)
+  el.textContent=f.seconds_left+' s left · leader '+f.leader+' · trailing '+f.trailing+' ask '+c(f.trailing_ask)+' × '+fmtNum(f.trailing_ask_size,0)
     +' · Kalshi-implied flip '+Math.round(100*f.kalshi_implied_flip)+'% (market price, not an AI forecast)';
 }
 function renderHorizons(){

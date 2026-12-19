@@ -81,6 +81,17 @@ def _lock_owner_alive(path: Path) -> bool:
         pid = int(path.read_text(encoding="utf-8").strip())
     except (OSError, ValueError):
         return True  # cannot prove stale: keep the lock (fail closed)
+    if os.name == "posix":
+        # Signal 0 only tests existence; it never terminates the target. ESRCH = no such process.
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except PermissionError:
+            return True   # exists but owned by another user: alive
+        except (OSError, OverflowError, ValueError):
+            return True   # cannot check: fail closed
+        return True
     try:
         out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH", "/FO", "CSV"],
                              capture_output=True, text=True, timeout=20).stdout

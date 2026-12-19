@@ -97,7 +97,18 @@ def _lock_owner_alive(path: Path) -> bool:
                              capture_output=True, text=True, timeout=20).stdout
     except (OSError, subprocess.SubprocessError):
         return True  # cannot check: fail closed
-    return f'"{pid}"' in out
+    return _is_python_pid_line(out, pid)
+
+
+def _is_python_pid_line(tasklist_csv: str, pid: int) -> bool:
+    """A recorded PID is the lock owner only if that PID is a Python interpreter. A PID reused by an unrelated
+    process (for example a service) is stale, so the lock is recoverable (90276)."""
+    import csv
+    import io
+    for row in csv.reader(io.StringIO(tasklist_csv)):
+        if len(row) >= 2 and row[1].strip() == str(pid):
+            return row[0].lower().startswith("python")
+    return False
 
 
 def release_lock(fd: int, path: Path | None = None) -> None:

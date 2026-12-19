@@ -44,3 +44,18 @@ def test_unreadable_lock_fails_closed(tmp_path):
     lock = tmp_path / "l.lock"
     lock.write_bytes(b"\xff\xfe")
     assert EL._lock_owner_alive(lock) is True
+
+
+def test_windows_reused_pid_by_unrelated_process_is_stale():
+    csv_out = '"Okta.Coordinator.Service.exe","5936","Services","0","2,132 K"\n'
+    assert EL._is_python_pid_line(csv_out, 5936) is False
+
+
+def test_windows_python_owner_is_alive():
+    csv_out = '"python.exe","5936","Console","1","30,000 K"\n'
+    assert EL._is_python_pid_line(csv_out, 5936) is True
+    assert EL._is_python_pid_line('"pythonw.exe","5936","Console","1","30,000 K"\n', 5936) is True
+
+
+def test_windows_absent_pid_is_not_alive():
+    assert EL._is_python_pid_line('INFO: No tasks are running which match the specified criteria.\n', 5936) is False

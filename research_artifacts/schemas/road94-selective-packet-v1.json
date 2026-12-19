@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Road to 94 selective replay descriptor",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "registry", "registry_sha256", "packets"],
+  "properties": {
+    "schema": {"const": "road94-selective-packet/1"},
+    "registry": {"type": "string", "minLength": 1},
+    "registry_sha256": {"$ref": "#/$defs/sha256"},
+    "packets": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Freeze uses fit and calibration. Assessment uses prospective.",
+      "properties": {
+        "fit": {"$ref": "#/$defs/phase"},
+        "calibration": {"$ref": "#/$defs/phase"},
+        "prospective": {"$ref": "#/$defs/phase"}
+      }
+    }
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+    "phase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["quotes", "quotes_sha256", "evidence", "evidence_sha256"],
+      "properties": {
+        "quotes": {"type": "string", "minLength": 1, "description": "Directory containing manifest.json and kalshi.jsonl.gz"},
+        "quotes_sha256": {"$ref": "#/$defs/sha256", "description": "Digest of manifest.json"},
+        "evidence": {"type": "string", "minLength": 1, "description": "Path to the road94-kalshi-evidence/1 sidecar"},
+        "evidence_sha256": {"$ref": "#/$defs/sha256"}
+      }
+    }
+  }
+}

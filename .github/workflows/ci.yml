@@ -27,6 +27,14 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e ".[dev,dashboard]"
 
+      # Research forecasting dependencies, CPU-only (approved, command 90155). Pinned to the versions the local
+      # research venv was verified with. Needed by the research engine tests; tests needing local-only resources
+      # are skipped with a reason (requires_local marker), not failed.
+      - name: Install CPU research forecasting dependencies
+        run: |
+          pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install chronos-forecasting==3.0.0
+
       # No API keys are configured in CI. Tests marked `live` are skipped
       # automatically (tests/conftest.py) — a plain pytest run never touches
       # the real Kalshi API or places orders.

@@ -86,6 +86,22 @@ async def feed(st):
         await asyncio.sleep(delay); delay = min(delay * 2, 60)
 
 
+def write_status_safely(status: dict, attempts: int = 5) -> bool:
+    """Replace the status file atomically. A transient Windows sharing lock (readers holding the file)
+    must not kill the collector: retry briefly, then skip this status write and keep collecting."""
+    tmp = STATUS.with_suffix(".tmp")
+    for i in range(attempts):
+        try:
+            tmp.write_text(json.dumps(status))
+            os.replace(tmp, STATUS)
+            return True
+        except PermissionError:
+            time.sleep(0.05 * (2 ** i))
+        except OSError:
+            break
+    return False
+
+
 async def writer(st):
     db, last_prune = open_db(), 0.0
     while True:
@@ -94,9 +110,7 @@ async def writer(st):
         flush(db, st, int(now) - 1)
         status = {"generated_at": now, "messages": st.messages, "rejected": st.rejected, "last_error": st.error,
                   "products": {p: {"price": v[0], "age_s": round(now - v[1], 3)} for p, v in st.last.items()}}
-        tmp = STATUS.with_suffix(".tmp")
-        tmp.write_text(json.dumps(status))
-        os.replace(tmp, STATUS)
+        write_status_safely(status)
         if now - last_prune > 3600:
             for p in xm.PRODUCTS:                          # per product: uses the (product, ts) key, no scan
                 db.execute("DELETE FROM cross_seconds WHERE product=? AND ts < ?", (p, now - RETENTION_DAYS * 86400))

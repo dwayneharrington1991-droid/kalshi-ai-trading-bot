@@ -27,6 +27,7 @@ ROSTER = (*tuple("ABCDEFGHIJK"), "MASTER")
 MODEL_CUTOFF = .94
 ENTRY_REACTION = 5
 CERTIFIED_LEAD = 10
+SPECIALISTS = ("quote_momentum", "two_book_spike", "queue_specialist", "low_price_late")
 
 
 def protocol_sha256():
@@ -91,7 +92,7 @@ def primary_strata(rows, scores):
             for group, classify in filters.items()}
 
 
-def evaluate(candidates, ledger, horizon, target_spec, slippage, target_type):
+def evaluate(candidates, ledger, horizon, target_spec, slippage, target_type, lanes=ROSTER):
     from research_road94_horizon_kalshi import high_upside
     from research_road94_selective_kalshi import target_for
 
@@ -102,7 +103,7 @@ def evaluate(candidates, ledger, horizon, target_spec, slippage, target_type):
         identity = sample.market, sample.side, sample.opened + sample.t
         target = target_for(sample, target_spec)
         probabilities = {}
-        for name in ROSTER:
+        for name in lanes:
             key = (*identity, name)
             if key in ledger:
                 remaining.remove(key)
@@ -120,7 +121,7 @@ def evaluate(candidates, ledger, horizon, target_spec, slippage, target_type):
     if not admitted:
         return {"status": "NO_ADMITTED_DECISIONS", "scanned_rows": len(requested),
                 "all_observed_price_bands_percent": scanned_prices}
-    alpha = .05 / (len(ROSTER) * len(LEADS) * len(MANUAL))
+    alpha = .05 / (len(lanes) * len(LEADS) * len(MANUAL))
     result = {}
     for d in MANUAL:
         score = classify_appreciation if target_type == APPRECIATION else classify
@@ -129,10 +130,10 @@ def evaluate(candidates, ledger, horizon, target_spec, slippage, target_type):
         for lead in LEADS:
             observations = [with_lead(r, lead) for r in outcomes]
             by_lead[lead] = {name: compare(observations, [r[-1].get(name) for r in admitted], name, alpha)
-                             for name in ROSTER}
+                             for name in lanes}
         # Probabilities have a single registered target. Other timing assumptions are stress scenarios.
         base = [with_lead(r, CERTIFIED_LEAD) for r in outcomes]
-        present = [name for name in ROSTER if any(r[-1].get(name) is not None for r in admitted)]
+        present = [name for name in lanes if any(r[-1].get(name) is not None for r in admitted)]
         complete = [i for i, row in enumerate(admitted) if all(row[-1].get(name) is not None for name in present)]
         common = {}
         stratified = {name: primary_strata(base, [r[-1].get(name) for r in admitted]) for name in present} \
@@ -160,12 +161,34 @@ def preview(side, entry, target, onset_seconds, time_to_target):
             f"Estimated onset {onset_seconds:g}s | Time to target {time_to_target:g}s")
 
 
+def frozen_model_ids(spec, plan, target_digest, path, digest):
+    if path is None and digest is None:
+        if "planned_models" in spec:
+            raise ValueError("planned lanes require a separately pinned model roster")
+        return spec["models"], ROSTER
+    if path is None or digest is None or "models" in spec:
+        raise ValueError("provide the detached roster and its independent digest")
+    lanes = (*ROSTER, *SPECIALISTS)
+    planned = spec["planned_models"]
+    frozen = json.loads(_pinned(path, digest, 128_000))
+    at = frozen.get("frozen_at")
+    if (not isinstance(planned, list) or len(planned) != len(set(planned)) or not set(planned) <= set(lanes)
+            or frozen.get("schema") != "road94-flip-model-roster/1" or frozen.get("registry_sha256") != plan.digest
+            or frozen.get("target_freeze_sha256") != target_digest or not _num(at)
+            or not plan.spans["calibration"][1] <= at < plan.spans["prospective"][0]
+            or set(frozen["models"]) != set(planned)):
+        raise ValueError("detached model roster must freeze every planned lane before prospective opening")
+    return frozen["models"], lanes
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     for name in ("config", "freeze", "ledger", "out"):
         p.add_argument("--" + name, required=True, type=Path)
         if name != "out":
             p.add_argument("--" + name + "-sha256", required=True)
+    p.add_argument("--model-roster", type=Path)
+    p.add_argument("--model-roster-sha256")
     a = p.parse_args()
     preflight()
     if a.out.exists():
@@ -176,10 +199,11 @@ def main():
     path = Path(config["registry"])
     plan = registry(path, config["registry_sha256"])
     spec = json.loads(_pinned(path, plan.digest, 128_000))["road94_flip_roster"]
-    horizon, ids, target_type = spec["horizon_s"], spec["models"], spec["target"]
+    horizon, target_type = spec["horizon_s"], spec["target"]
+    ids, lanes = frozen_model_ids(spec, plan, a.freeze_sha256, a.model_roster, a.model_roster_sha256)
     now = utc_now()
     if (spec["protocol_sha256"] != protocol_sha256() or horizon not in HORIZONS or target_type not in (TARGET, APPRECIATION)
-            or not ids or any(k not in ROSTER or not isinstance(v, str) or not DIGEST.fullmatch(v) for k, v in ids.items())
+            or not ids or any(k not in lanes or not isinstance(v, str) or not DIGEST.fullmatch(v) for k, v in ids.items())
             or now < plan.spans["prospective"][1]):
         raise ValueError("invalid registered FLIP roster or prospective maturity")
     frozen = json.loads(_pinned(a.freeze, a.freeze_sha256, 5_000_000))
@@ -192,10 +216,11 @@ def main():
     candidate_source = cases(load_phase(config, plan, "prospective", now))
     ledger = parse_ledger(a.ledger, a.ledger_sha256, plan, ids, horizon, a.freeze_sha256, target_type)
     target = frozen["models"][str(horizon)]["peak_model"]
-    report = evaluate(candidate_source, ledger, horizon, target, slippage, target_type)
+    report = evaluate(candidate_source, ledger, horizon, target, slippage, target_type, lanes)
     blob = _json_bytes({"scope": "OFFLINE_FLIP_RESEARCH_ONLY_NO_DELIVERY",
                        "registry_sha256": plan.digest, "freeze_sha256": a.freeze_sha256,
-                       "ledger_sha256": a.ledger_sha256, "unregistered_engines": sorted(set(ROSTER) - ids.keys()),
+                       "ledger_sha256": a.ledger_sha256, "model_roster_sha256": a.model_roster_sha256,
+                       "unregistered_engines": sorted(set(lanes) - ids.keys()),
                        "target": target_type, "results": report})
     _new_file(a.out, blob)
     print(sha256(blob).hexdigest())

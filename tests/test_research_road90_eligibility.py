@@ -1,6 +1,7 @@
 """Software-correctness tests for the eligibility check. Synthetic recordings in tmp dirs only."""
 import gzip
 import json
+import os
 import subprocess
 
 import pytest
@@ -203,7 +204,17 @@ def test_active_file_is_never_cached(tmp_path, monkeypatch):
     assert calls == ["ws_a.jsonl", "ws_a.jsonl"]
 
 
-def test_lock_is_preserved_when_process_lookup_fails(tmp_path, monkeypatch):
+def _as_windows(monkeypatch):
+    monkeypatch.setattr(E.os, "name", "nt")
+
+
+def _as_posix(monkeypatch):
+    monkeypatch.setattr(E.os, "name", "posix")
+
+
+def test_windows_lookup_failure_preserves_lock(tmp_path, monkeypatch):
+    """Windows: tasklist cannot run -> cannot prove stale -> keep the lock (fail closed)."""
+    _as_windows(monkeypatch)
     lock = tmp_path / "eligibility.lock"
     lock.write_text("999999", encoding="utf-8")
 
@@ -214,3 +225,75 @@ def test_lock_is_preserved_when_process_lookup_fails(tmp_path, monkeypatch):
     with pytest.raises(E.Stopped):
         E.acquire_lock(lock)
     assert lock.read_text(encoding="utf-8") == "999999"
+
+
+def test_windows_tasklist_listing_absent_pid_permits_recovery(tmp_path, monkeypatch):
+    _as_windows(monkeypatch)
+    lock = tmp_path / "eligibility.lock"
+    lock.write_text("999999", encoding="utf-8")
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: type("R", (), {"stdout": "INFO: No tasks"})())
+    fd = E.acquire_lock(lock)
+    os.close(fd)
+    assert lock.read_text(encoding="utf-8") == str(os.getpid())
+    lock.unlink()
+
+
+def _posix_kill(monkeypatch, behaviour):
+    _as_posix(monkeypatch)
+
+    def kill(pid, sig):
+        assert sig == 0                      # existence probe only, never a termination signal
+        behaviour(pid)
+    monkeypatch.setattr(E.os, "kill", kill)
+
+
+def test_posix_dead_pid_permits_stale_lock_recovery(tmp_path, monkeypatch):
+    def gone(pid):
+        raise ProcessLookupError()
+    _posix_kill(monkeypatch, gone)
+    lock = tmp_path / "eligibility.lock"
+    lock.write_text("999999", encoding="utf-8")
+    fd = E.acquire_lock(lock)
+    os.close(fd)
+    assert lock.read_text(encoding="utf-8") == str(os.getpid())
+    lock.unlink()
+
+
+def test_posix_live_pid_preserves_lock(tmp_path, monkeypatch):
+    _posix_kill(monkeypatch, lambda pid: None)          # signal delivered: process exists
+    lock = tmp_path / "eligibility.lock"
+    lock.write_text("4242", encoding="utf-8")
+    with pytest.raises(E.Stopped):
+        E.acquire_lock(lock)
+    assert lock.read_text(encoding="utf-8") == "4242"
+
+
+def test_posix_permission_denied_preserves_lock(tmp_path, monkeypatch):
+    def denied(pid):
+        raise PermissionError()
+    _posix_kill(monkeypatch, denied)                    # exists, owned by another user
+    lock = tmp_path / "eligibility.lock"
+    lock.write_text("4242", encoding="utf-8")
+    with pytest.raises(E.Stopped):
+        E.acquire_lock(lock)
+    assert lock.read_text(encoding="utf-8") == "4242"
+
+
+def test_posix_unexpected_lookup_failure_preserves_lock(tmp_path, monkeypatch):
+    def odd(pid):
+        raise OSError("unexpected")
+    _posix_kill(monkeypatch, odd)
+    lock = tmp_path / "eligibility.lock"
+    lock.write_text("4242", encoding="utf-8")
+    with pytest.raises(E.Stopped):
+        E.acquire_lock(lock)
+    assert lock.read_text(encoding="utf-8") == "4242"
+
+
+def test_invalid_pid_in_lock_fails_closed(tmp_path, monkeypatch):
+    _as_posix(monkeypatch)
+    lock = tmp_path / "eligibility.lock"
+    lock.write_text("not-a-pid", encoding="utf-8")
+    with pytest.raises(E.Stopped):
+        E.acquire_lock(lock)
+    assert lock.read_text(encoding="utf-8") == "not-a-pid"

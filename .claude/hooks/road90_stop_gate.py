@@ -135,6 +135,11 @@ def main() -> int:
         log("allow: emergency stop file present")
         return 0
 
+    if payload.get("stop_hook_active") is True:
+        # Re-entry after a block in this same turn: never block the same turn twice (90271).
+        log("allow: stop_hook_active already set; not re-blocking this turn")
+        return 0
+
     import time
     now = time.time()
     waiting = read_waiting()

@@ -49,13 +49,16 @@ def test_a_failed_forecaster_load_is_reported_and_does_not_stop_others():
 
 
 def test_older_market_with_enough_history_is_used_when_newest_is_too_new(tmp_path):
+    # Real KXBTC15M tickers (fail-closed close check, 90276); timestamps shifted to before both closes.
+    B = 1797105000.0
+    old_t, new_t = "KXBTC15M-26DEC121515-15", "KXBTC15M-26DEC121530-30"
     rec = tmp_path / "ws_2.jsonl.gz"
     snap = {"yes_dollars_fp": [["0.4", "1"]], "no_dollars_fp": [["0.5", "1"]]}
     with gzip.open(rec, "wt", encoding="utf-8") as fh:
-        fh.write(json.dumps({"type": "orderbook_snapshot", "received_at": 100.0,
-                             "msg": {**snap, "market_ticker": "KX-OLD"}}) + "\n")
-        fh.write(json.dumps({"type": "orderbook_snapshot", "received_at": 400.0,
-                             "msg": {**snap, "market_ticker": "KX-NEW"}}) + "\n")
-        fh.write(json.dumps({"type": "ticker", "received_at": 420.0, "msg": {}}) + "\n")
+        fh.write(json.dumps({"type": "orderbook_snapshot", "received_at": B + 100.0,
+                             "msg": {**snap, "market_ticker": old_t}}) + "\n")
+        fh.write(json.dumps({"type": "orderbook_snapshot", "received_at": B + 400.0,
+                             "msg": {**snap, "market_ticker": new_t}}) + "\n")
+        fh.write(json.dumps({"type": "ticker", "received_at": B + 420.0, "msg": {}}) + "\n")
     ticker, ticks = SPASS._select_ticks(rec)
-    assert ticker == "KX-OLD" and ticks and all(t >= 230.0 for t in ticks)
+    assert ticker == old_t and ticks and all(t >= B + 230.0 for t in ticks)

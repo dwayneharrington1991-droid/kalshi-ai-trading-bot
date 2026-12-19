@@ -11,6 +11,7 @@ No orders, no alerts, no Telegram. Outputs are research records only.
 """
 from __future__ import annotations
 
+import re
 import datetime
 import json
 import os
@@ -45,8 +46,28 @@ def _newest_recording() -> Path | None:
     return max(files, key=lambda p: p.stat().st_mtime) if files else None
 
 
+_TICKER_CLOSE = re.compile(r"^KXBTC15M-26([A-Z]{3})(\d{2})(\d{2})(\d{2})-")
+_MONTHS = {m: i for i, m in enumerate(["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"], 1)}
+
+
+def market_close_epoch(ticker):
+    """Close time encoded in a KXBTC15M ticker (Eastern wall clock). None when it cannot be read: fail closed (90276)."""
+    m = _TICKER_CLOSE.match(ticker or "")
+    if not m or m.group(1) not in _MONTHS:
+        return None
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+    try:
+        dt = datetime(2026, _MONTHS[m.group(1)], int(m.group(2)), int(m.group(3)), int(m.group(4)),
+                      tzinfo=ZoneInfo("America/New_York"))
+    except ValueError:
+        return None
+    return dt.timestamp()
+
+
 def _select_ticks(rec: Path):
-    """Most recent market whose history covers 130 s before the decision times (the newest snapshot may be too new)."""
+    """Most recent OPEN market whose history covers 130 s before the decision times (the newest snapshot may be too new).
+    A decision time at or after the market's close is never prospective, so such markets are skipped (90276)."""
     last_t = None
     snaps = []                      # (snapshot_time, ticker) in file order
     for r in BK.iter_records(rec):
@@ -58,6 +79,10 @@ def _select_ticks(rec: Path):
     for snap_t, ticker in reversed(snaps):
         ticks = [last_t - s for s in (5.0, 15.0, 25.0)]
         ticks = [t for t in ticks if t >= snap_t + 130.0]
+        close = market_close_epoch(ticker)
+        if close is None:
+            continue                               # cannot prove the market is open: skip (fail closed)
+        ticks = [t for t in ticks if t < close]
         if ticks:
             return ticker, ticks
     return snaps[-1][1], []

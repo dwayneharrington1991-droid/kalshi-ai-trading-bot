@@ -96,3 +96,18 @@ def test_tail_reads_only_new_bytes(tmp_path):
     with open(rec, "ab") as fh:
         fh.write(second)
     assert [r["type"] for r in tail.read_new_lines()] == ["connected"]
+
+
+def test_tail_follows_rotation_rename_without_losing_offset(tmp_path):
+    import zlib
+    part = tmp_path / "ws_5.jsonl.gz.partial"
+    comp = zlib.compressobj(wbits=16 + zlib.MAX_WBITS)
+    part.write_bytes(comp.compress(b'{"type": "ticker", "received_at": 1.0, "msg": {}}\n') + comp.flush(zlib.Z_SYNC_FLUSH))
+    tail = FM.Tail(part)
+    assert [r["type"] for r in tail.read_new_lines()] == ["ticker"]
+    done = comp.compress(b'{"type": "connected", "received_at": 2.0, "msg": {}}\n') + comp.flush(zlib.Z_FINISH)
+    with open(part, "ab") as fh:
+        fh.write(done)
+    part.rename(tmp_path / "ws_5.jsonl.gz")          # the recorder's rotation
+    assert [r["type"] for r in tail.read_new_lines()] == ["connected"]
+    assert tail.path.name == "ws_5.jsonl.gz"

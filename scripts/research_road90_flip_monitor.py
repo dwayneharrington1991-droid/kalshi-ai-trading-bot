@@ -41,7 +41,18 @@ class Tail:
         self.dec = zlib.decompressobj(16 + zlib.MAX_WBITS)
         self.buf = ""
 
-    def read_new_lines(self):
+    def _resolve(self):
+        """The recorder renames ws_<epoch>.jsonl.gz.partial to ws_<epoch>.jsonl.gz when it rotates. Follow the rename
+        (same bytes, same offset) instead of failing forever (90286)."""
+        if self.path.exists():
+            return
+        stem = self.path.name.split(".jsonl")[0]
+        for cand in sorted(self.path.parent.glob(stem + ".jsonl*")):
+            self.path = cand
+            return
+
+    def read_new_lines(self, discard: bool = False):
+        self._resolve()
         with open(self.path, "rb") as fh:
             fh.seek(self.offset)
             raw = fh.read()
@@ -52,6 +63,9 @@ class Tail:
             text = self.dec.decompress(raw).decode("utf-8", "replace")
         except zlib.error:
             return []                      # corrupt tail: skip this chunk, never guess
+        if discard:                        # startup: skip existing content without evaluating it
+            self.buf = ""
+            return []
         self.buf += text
         *complete, self.buf = self.buf.split("\n")
         out = []
@@ -73,6 +87,7 @@ class Monitor:
         self.cooldown_s = cooldown_s
         self.last_candidate: dict = {}
         self.tail = None
+        self.first = True
         self.counts = {"records": 0, "rejected_expired": 0, "candidates": 0, "refused_lag": 0}
 
     def _newest(self):
@@ -84,11 +99,17 @@ class Monitor:
         newest = self._newest()
         if newest is None:
             return
+        if self.tail is not None and self.tail.path.name.split(".jsonl")[0] == newest.name.split(".jsonl")[0]:
+            newest = self.tail.path                     # same recording (renamed on rotation): keep following it
         if self.tail is None or self.tail.path != newest:
             if self.tail is not None:
                 for rec in self.tail.read_new_lines():     # finish the rotated file
                     self._apply(rec, now)
+                self.books = {}                             # new file: books re-initialize from its snapshots
             self.tail = Tail(newest)
+            if self.first:                                   # startup: skip backlog, wait for fresh snapshots
+                self.tail.read_new_lines(discard=True)
+                self.first = False
         for rec in self.tail.read_new_lines():
             self._apply(rec, now)
 
@@ -144,10 +165,16 @@ def run(poll_s: float, max_steps: int | None, record_dir: Path, ledger: Path):
     mon = Monitor(record_dir, ledger)
     _beat(event="start", pid=os.getpid(), record_dir=str(record_dir))
     n = 0
+    last_beat = 0.0
     while True:
-        mon.step()
+        try:
+            mon.step()
+        except Exception as exc:                    # recover from ordinary failures: log, keep running
+            _beat(event="error", pid=os.getpid(), reason=f"{type(exc).__name__}: {str(exc)[:160]}")
+            time.sleep(max(poll_s, 5.0))
         n += 1
-        if n % 12 == 0:
+        if time.time() - last_beat >= 60.0:
+            last_beat = time.time()
             _beat(event="heartbeat", pid=os.getpid(), **mon.counts,
                   file=(mon.tail.path.name if mon.tail else None))
         if max_steps is not None and n >= max_steps:

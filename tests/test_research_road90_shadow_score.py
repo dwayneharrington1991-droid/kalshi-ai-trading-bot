@@ -75,3 +75,10 @@ def test_select_recordings_keeps_files_from_lead_before_first_decision():
     got = SS.select_recordings(paths, forecasts, lead_s=1000.0)   # floor 8500
     assert got == ["/r/ws_9000.jsonl.gz"]
     assert SS.select_recordings(paths, [{"decision_t": None, "abstain": False}]) == []
+
+
+def test_stream_records_matches_full_read_across_chunk_boundaries(tmp_path):
+    rows = [{"type": "ticker", "received_at": float(i), "msg": {"k": "x" * 37, "i": i}} for i in range(500)]
+    rec = tmp_path / "ws_9.jsonl.gz"
+    _write(rec, rows)
+    assert list(SS.stream_records(rec, chunk=64)) == rows

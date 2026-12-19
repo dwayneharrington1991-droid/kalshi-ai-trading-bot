@@ -132,6 +132,31 @@ def select_recordings(paths, forecasts, lead_s: float = 7200.0):
     return sorted(keep)
 
 
+def stream_records(path: Path, chunk: int = 1 << 20):
+    """Yield records one at a time with bounded memory (90286): read and decompress in 1 MiB chunks; a truncated
+    final gzip member or partial last line is dropped, never guessed."""
+    import zlib
+    dec = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    carry = ""
+    with open(path, "rb") as fh:
+        while True:
+            raw = fh.read(chunk)
+            if not raw:
+                break
+            try:
+                text = dec.decompress(raw).decode("utf-8", "replace")
+            except zlib.error:
+                break
+            parts = (carry + text).split("\n")
+            carry = parts.pop()
+            for line in parts:
+                if line.strip():
+                    try:
+                        yield json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+
+
 def books_lookup(recordings, queries):
     """One time-ordered pass. queries: dict ticker -> list of times. Each query is answered with the top-of-book
     state as of its time, i.e. before any record received after that time is applied. Queries after the last record
@@ -145,7 +170,7 @@ def books_lookup(recordings, queries):
     last_top = {}
     books = {}
     for path in recordings:
-        for rec in BK.iter_records(Path(path)):
+        for rec in stream_records(Path(path)):
             rtype = rec.get("type")
             received = float(rec.get("received_at", 0.0))
             while heap and heap[0][0] <= received:           # state so far is the state at those times

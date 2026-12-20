@@ -8,6 +8,7 @@ cooldown suppresses duplicate episodes. Heartbeats go to ~/.kalshi-research/flip
 from __future__ import annotations
 
 import argparse
+import gc
 import glob
 import json
 import os
@@ -24,6 +25,43 @@ import research_road90_shadow_score as SS  # noqa: E402  (market_close_epoch: fa
 RECORD_DIR = Path(os.path.expanduser("~/.kalshi-research/recordings"))
 LEDGER = Path(os.path.expanduser("~/.kalshi-research/prospective/flip_v0.jsonl"))
 HEARTBEAT = Path(os.path.expanduser("~/.kalshi-research/flip_monitor_heartbeat.jsonl"))
+
+
+CHUNK_BYTES = 1 << 20            # compressed bytes read per step of the tail (bounded memory, 90286)
+MEMORY_BUDGET_MB = float(os.environ.get("ROAD90_MEMORY_BUDGET_MB", "256"))
+PRUNE_AFTER_CLOSE_S = 120.0      # expired-market state is dropped this long after the market closes
+
+
+def rss_mb():
+    """Resident (working) set of this process in MB, or None if it cannot be read. Windows and Linux only."""
+    try:
+        if os.name == "nt":
+            import ctypes
+            from ctypes import wintypes
+
+            class _PMC(ctypes.Structure):          # PROCESS_MEMORY_COUNTERS_EX
+                _fields_ = [("cb", wintypes.DWORD), ("PageFaultCount", wintypes.DWORD),
+                            ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+                            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+                            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+                            ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t),
+                            ("PrivateUsage", ctypes.c_size_t)]
+            k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            psapi = ctypes.WinDLL("psapi", use_last_error=True)
+            k32.GetCurrentProcess.restype = wintypes.HANDLE
+            psapi.GetProcessMemoryInfo.argtypes = [wintypes.HANDLE, ctypes.POINTER(_PMC), wintypes.DWORD]
+            psapi.GetProcessMemoryInfo.restype = wintypes.BOOL
+            counters = _PMC()
+            counters.cb = ctypes.sizeof(_PMC)
+            ok = psapi.GetProcessMemoryInfo(k32.GetCurrentProcess(), ctypes.byref(counters), counters.cb)
+            return round(counters.WorkingSetSize / 2 ** 20, 1) if ok else None
+        with open("/proc/self/status", encoding="utf-8") as fh:
+            for line in fh:
+                if line.startswith("VmRSS:"):
+                    return round(int(line.split()[1]) / 1024, 1)
+    except Exception:
+        return None
+    return None
 
 
 def _beat(**fields):
@@ -51,31 +89,45 @@ class Tail:
             self.path = cand
             return
 
-    def read_new_lines(self, discard: bool = False):
+    def iter_new_records(self, discard: bool = False):
+        """Yield parsed records of the not-yet-read bytes, reading CHUNK_BYTES of compressed input at a time (90286).
+
+        Memory is bounded by one chunk, never by the size of the backlog: a rotated or restarted reader used to
+        decompress and parse a whole hour of recording in one call. Multi-member gzip is followed, not dropped."""
         self._resolve()
         with open(self.path, "rb") as fh:
             fh.seek(self.offset)
-            raw = fh.read()
-        self.offset += len(raw)
-        if not raw:
-            return []
-        try:
-            text = self.dec.decompress(raw).decode("utf-8", "replace")
-        except zlib.error:
-            return []                      # corrupt tail: skip this chunk, never guess
-        if discard:                        # startup: skip existing content without evaluating it
-            self.buf = ""
-            return []
-        self.buf += text
-        *complete, self.buf = self.buf.split("\n")
-        out = []
-        for x in complete:
-            if x.strip():
-                try:
-                    out.append(json.loads(x))
-                except json.JSONDecodeError:
-                    continue
-        return out
+            while True:
+                raw = fh.read(CHUNK_BYTES)
+                if not raw:
+                    break
+                self.offset += len(raw)
+                data = raw
+                while data:
+                    try:
+                        text = self.dec.decompress(data).decode("utf-8", "replace")
+                    except zlib.error:
+                        self.dec = zlib.decompressobj(16 + zlib.MAX_WBITS)   # corrupt: restart the stream, never guess
+                        self.buf = ""
+                        break
+                    data = self.dec.unused_data if self.dec.eof else b""
+                    if self.dec.eof:
+                        self.dec = zlib.decompressobj(16 + zlib.MAX_WBITS)   # next gzip member
+                    if discard:                    # startup: skip existing content without evaluating it
+                        self.buf = ""
+                        continue
+                    self.buf += text
+                    *complete, self.buf = self.buf.split("\n")
+                    for x in complete:
+                        if x.strip():
+                            try:
+                                yield json.loads(x)
+                            except json.JSONDecodeError:
+                                continue
+
+    def read_new_lines(self, discard: bool = False):
+        """List form kept for callers and tests. Production code uses iter_new_records (bounded memory)."""
+        return list(self.iter_new_records(discard))
 
 
 class Monitor:
@@ -89,6 +141,7 @@ class Monitor:
         self.tail = None
         self.first = True
         self.counts = {"records": 0, "rejected_expired": 0, "candidates": 0, "refused_lag": 0}
+        self._last_prune = 0.0
 
     def _newest(self):
         files = glob.glob(str(self.record_dir / "ws_*.jsonl*"))
@@ -103,15 +156,30 @@ class Monitor:
             newest = self.tail.path                     # same recording (renamed on rotation): keep following it
         if self.tail is None or self.tail.path != newest:
             if self.tail is not None:
-                for rec in self.tail.read_new_lines():     # finish the rotated file
+                for rec in self.tail.iter_new_records():     # finish the rotated file, one record at a time
                     self._apply(rec, now)
                 self.books = {}                             # new file: books re-initialize from its snapshots
             self.tail = Tail(newest)
             if self.first:                                   # startup: skip backlog, wait for fresh snapshots
-                self.tail.read_new_lines(discard=True)
+                for _ in self.tail.iter_new_records(discard=True):
+                    pass
                 self.first = False
-        for rec in self.tail.read_new_lines():
+        for rec in self.tail.iter_new_records():
             self._apply(rec, now)
+        if now - self._last_prune >= 60.0:
+            self.prune(now)
+
+    def prune(self, now: float):
+        """Drop state for markets that closed more than PRUNE_AFTER_CLOSE_S ago. Bounded by live markets (90286)."""
+        self._last_prune = now
+        for tk in list(self.books):
+            close = SS.market_close_epoch(tk)
+            if close is None or now > close + PRUNE_AFTER_CLOSE_S:
+                del self.books[tk]
+        for key in list(self.last_candidate):
+            close = SS.market_close_epoch(key[0])
+            if close is None or now > close + PRUNE_AFTER_CLOSE_S:
+                del self.last_candidate[key]
 
     def _apply(self, rec: dict, now: float):
         self.counts["records"] += 1
@@ -173,9 +241,16 @@ def run(poll_s: float, max_steps: int | None, record_dir: Path, ledger: Path):
             _beat(event="error", pid=os.getpid(), reason=f"{type(exc).__name__}: {str(exc)[:160]}")
             time.sleep(max(poll_s, 5.0))
         n += 1
+        rss = rss_mb()
+        if rss is not None and rss > MEMORY_BUDGET_MB:   # over budget: shed state, collect, and say so (90286)
+            mon.prune(time.time())                 # sheds expired markets only; live books stay
+            gc.collect()
+            rss_after = rss_mb()
+            _beat(event="memory_over_budget", pid=os.getpid(), rss_mb=rss, rss_after_mb=rss_after,
+                  budget_mb=MEMORY_BUDGET_MB)
         if time.time() - last_beat >= 60.0:
             last_beat = time.time()
-            _beat(event="heartbeat", pid=os.getpid(), **mon.counts,
+            _beat(event="heartbeat", pid=os.getpid(), rss_mb=rss, **mon.counts,
                   file=(mon.tail.path.name if mon.tail else None))
         if max_steps is not None and n >= max_steps:
             break

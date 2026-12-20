@@ -13,6 +13,7 @@ File: research_artifacts/cohorts/flip-specialists-90287-windows.json (sha256 in 
 | freeze gap | 2026-12-19T18:00Z | 2026-12-20T06:30Z | no use |
 | prospective | 2026-12-20T06:30Z | 2026-12-21T06:30Z | not yet elapsed; sealed |
 
+- Eligible market counts (distinct KXBTC15M tickers with any record received in window; regex count over recordings, scratchpad count2_90287.py; both windows had a recorded orderbook for every market counted): fit 59 markets, calibration 49 markets. These counts exclude the recording gaps. Two-sided low-price eligibility was NOT counted, so these are upper bounds for fit eligibility.
 - No window overlaps the protected windows (asserted in code; protected boundary Dec 17 18:00Z).
 - Known recording gaps (no file): Dec 18 01:00–17:00Z; Dec 19 01:00–03:00Z; Dec 19 23:00Z–Dec 20 01:00Z. Any state
   bridging a gap must be excluded.

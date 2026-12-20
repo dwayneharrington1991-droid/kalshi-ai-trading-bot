@@ -1,0 +1,70 @@
+{
+  "authority": "owner decision 90301 (primary_horizon_s = 15); windows unchanged from 90287",
+  "code_commit": "6c8ed61207e76b33c7024462f650b56481f3cd91",
+  "features": "research_road94_flip_feature_recorder v2: 15 causal features (causal_features minus constant target-minus-ask index)",
+  "fee_status": "UNVERIFIED: official Kalshi fee schedule not retrieved (HTTP 429 on 2026-12-20); no fee value used",
+  "fit_inputs_must_be_causal": true,
+  "fit_inputs_source": "offline point-in-time replay of recordings for fit and calibration (features and labels computed causally), live ledger for prospective",
+  "freeze_gap_utc": {
+    "end": "2026-12-20T06:30:00Z",
+    "start": "2026-12-19T18:00:00Z"
+  },
+  "horizons_s": [
+    5,
+    10,
+    15,
+    20,
+    30,
+    60,
+    120
+  ],
+  "label": {
+    "definition": "bid_h - ask - 2*0.005 > 0 at h = 15 s is the PRIMARY label; h in {5,10,20,30,60,120} reported independently",
+    "name": "round_trip_appreciation_positive",
+    "positive_class": 1,
+    "primary_horizon_s": 15
+  },
+  "lead_time_measurement_s": [
+    5,
+    10,
+    15,
+    20,
+    30,
+    45,
+    60,
+    120
+  ],
+  "lead_time_note": "Lead time is measured separately from the 15 s outcome horizon (owner 90301).",
+  "limits": [
+    "Not a sledgehammer-cohort.v1 registry: no dependency fingerprints; the PR #46 packet runner cannot consume it.",
+    "Prospective window not yet elapsed: no validation possible until 2026-12-21T06:30Z."
+  ],
+  "min_class_markets": 5,
+  "no_overlap_with_protected_windows": true,
+  "protected_boundary_utc": "2026-12-17T18:00:00Z (protected windows file end 1797530400, exclusive)",
+  "recording_gaps_utc_known": [
+    "2026-12-18T01:00Z to 2026-12-18T17:00Z (no recording file)",
+    "2026-12-19T01:00Z to 2026-12-19T03:00Z (no recording file)",
+    "2026-12-19T23:00Z to 2026-12-20T01:00Z (no recording file)"
+  ],
+  "registered_at_epoch": 1797750304.369,
+  "registered_at_utc": "2026-12-20T07:05:04Z",
+  "schema": "road90-flip-window-registration/2",
+  "slippage_per_fill": 0.005,
+  "status": "REGISTERED_BEFORE_FIT_RESEARCH_ONLY",
+  "supersedes_sha256": "acbbb17db9757f9cf0eb61c1d94a95498d37fbc2d09f84d9caed43257482c4f6",
+  "windows_utc": {
+    "calibration": {
+      "end": "2026-12-19T18:00:00Z",
+      "start": "2026-12-19T06:00:00Z"
+    },
+    "fit": {
+      "end": "2026-12-19T06:00:00Z",
+      "start": "2026-12-17T18:00:00Z"
+    },
+    "prospective": {
+      "end": "2026-12-21T06:30:00Z",
+      "start": "2026-12-20T06:30:00Z"
+    }
+  }
+}

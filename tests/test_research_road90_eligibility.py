@@ -297,3 +297,14 @@ def test_invalid_pid_in_lock_fails_closed(tmp_path, monkeypatch):
     with pytest.raises(E.Stopped):
         E.acquire_lock(lock)
     assert lock.read_text(encoding="utf-8") == "not-a-pid"
+
+
+def test_dec14_gap_in_verified_list_is_still_protected(tmp_path):
+    # 90300: the verified list has an unlisted gap Dec 14 00:00-04:00; the owner rule protects Dec 12-17 as one span.
+    import json as _json
+    from research_road90_eligibility import load_protected
+    p = tmp_path / "protected.json"
+    p.write_text(_json.dumps([[1797033600.0, 1797206400.0], [1797220800.0, 1797530400.0]]), encoding="utf-8")
+    spans = load_protected(p)
+    hour = 1797215068.0  # 2026-12-14T02:24:28Z, the file that was marked eligible
+    assert any(a <= hour < b for a, b in spans)

@@ -181,7 +181,15 @@ def load_protected(path: Path | None = None):
     if not path.exists():
         return None
     data = json.loads(path.read_text(encoding="utf-8"))
-    return [(float(a), float(b)) for a, b in data]
+    spans = [(float(a), float(b)) for a, b in data]
+    # 90300: the owner's standing rule protects Dec 12 00:00 to Dec 17 18:00 as one span. The verified list has an
+    # unlisted gap (Dec 14 00:00-04:00), which let a Dec 14 recording be marked eligible. Add the conservative span.
+    spans.append((CONSERVATIVE_PROTECTED_START, CONSERVATIVE_PROTECTED_END))
+    return spans
+
+
+CONSERVATIVE_PROTECTED_START = 1797033600.0   # 2026-12-12T00:00:00Z
+CONSERVATIVE_PROTECTED_END = 1797530400.0     # 2026-12-17T18:00:00Z (evaluation boundary, exclusive)
 
 
 CACHE = Path.home() / ".kalshi-research" / "eligibility_check_cache.json"

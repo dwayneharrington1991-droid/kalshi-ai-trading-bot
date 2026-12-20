@@ -238,13 +238,24 @@ def run(recordings: Path | None = None, state_path: Path | None = None, protecte
         cache = _load_cache(cache_path or CACHE)
         pdig = _protected_digest(protected)
         for p in files:
-            fp = _fingerprint(p, pdig)
+            try:
+                fp = _fingerprint(p, pdig)
+            except FileNotFoundError:
+                # The recorder renames .partial to .gz on rotation: a file listed a moment ago can be gone now.
+                # Not eligible this run; the next run lists it again (90286: this race crashed the scheduler).
+                results.append({"file": p.name, "eligible": False, "reasons": ["renamed or removed during scan; re-checked next run"]})
+                continue
             cached = cache.get(p.name)
             if cached and cached.get("fp") == fp:
                 res = dict(cached["result"])
             else:
-                res = check_file(p, protected)
-                if _is_finalized(p):
+                try:
+                    res = check_file(p, protected)
+                    finalized = _is_finalized(p)
+                except FileNotFoundError:
+                    results.append({"file": p.name, "eligible": False, "reasons": ["renamed or removed during scan; re-checked next run"]})
+                    continue
+                if finalized:
                     cache[p.name] = {"fp": fp, "result": res}
                     _save_cache(cache_path or CACHE, cache)  # save per file, so a cut-short run keeps its progress
             if p.name not in seen:

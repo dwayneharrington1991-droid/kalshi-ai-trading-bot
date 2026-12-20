@@ -61,11 +61,23 @@ MIN_GAP_S = 1.0                                             # at most one record
 HORIZONS = (5, 10, 15, 20, 30, 60, 120)                     # seconds after decision (owner 90286 Appendix C)
 MAX_LAG_S = 5.0                                             # a bid later than horizon + this is a data gap, not a score
 SLIPPAGE_MODELED = 0.005                                    # owner-authorized primary slippage per fill (90281)
+ROUND_TRIP_SLIPPAGE = 2 * SLIPPAGE_MODELED                  # entry fill and exit fill each pay the slippage (90287)
+FEE_STATUS = "unverified_official_schedule_not_retrieved"  # no fee value is invented; net-after-fee is left null
 BAND_EDGES = (0.01, 0.02, 0.03, 0.05, 0.10, 0.15, 0.20, 1.0)  # ask bands for the observed-price histogram
 MEMORY_BUDGET_MB = FM.MEMORY_BUDGET_MB
 PROSPECTIVE = Path(os.path.expanduser("~/.kalshi-research/prospective"))
-LEDGER = PROSPECTIVE / "flip_specialist_features.jsonl"
-OUTCOMES = PROSPECTIVE / "flip_specialist_outcomes.jsonl"
+# v2 (90287): the constant target-minus-ask feature is removed, and outcomes carry round-trip slippage. v1 files are
+# kept unchanged as evidence of the earlier definitions and are not mixed with v2 rows.
+LEDGER = PROSPECTIVE / "flip_specialist_features_v2.jsonl"
+OUTCOMES = PROSPECTIVE / "flip_specialist_outcomes_v2.jsonl"
+# causal_features() returns 16 values in this order; index 3 was target - ask, which equals 0 for every row because the
+# target was the current ask. It is not a feature, so it is dropped here (15 kept). The label lives in the outcome ledger.
+TARGET_INDEX = 3
+FEATURE_NAMES = ("ask", "spread", "time_remaining", "own_bid_move_5s", "own_bid_move_since_open", "opp_bid_move_5s",
+                 "opp_bid_move_prev", "own_ask_move_5s", "opp_ask_move_5s", "opp_spread", "opp_ask",
+                 "opp_moved_own_static", "depth_imbalance", "bid_depth_add_minus_remove",
+                 "ask_depth_add_minus_remove")
+LABEL_DEFINITION = "round_trip_appreciation: bid_h - ask - 2*slippage - fees (fees unverified; see outcome rows)"
 HEARTBEAT = Path(os.path.expanduser("~/.kalshi-research/flip_feature_recorder_heartbeat.jsonl"))
 
 
@@ -172,9 +184,10 @@ class FeatureMonitor(FM.Monitor):
     # ---- feature ledger --------------------------------------------------------------------------------------------
     def _write(self, tk, side, t, ask, bid, feats, now):
         self.features_path.parent.mkdir(parents=True, exist_ok=True)
+        kept = [float(x) for i, x in enumerate(feats) if i != TARGET_INDEX]
         rec = {"market": tk, "side": side, "decision_t": t, "recorded_at": now, "ask": ask, "bid": bid,
-               "features": [float(x) for x in feats], "feature_target": "current_ask_constant",
-               "status_note": "feature_recording_unvalidated", "model_id": "flip_specialist_features_v1"}
+               "features": kept, "feature_names": list(FEATURE_NAMES), "label_definition": LABEL_DEFINITION,
+               "status_note": "feature_recording_unvalidated", "model_id": "flip_specialist_features_v2"}
         with open(self.features_path, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(rec, sort_keys=True) + "\n")
         self.feature_counts["recorded"] += 1
@@ -214,9 +227,14 @@ class FeatureMonitor(FM.Monitor):
                "lag_s": None if lag is None else round(lag, 3),
                "bid": bid if observed_t is not None else None,
                "appreciation_gross": round(bid - ask, 4) if scored else None,
-               "appreciation_after_modeled_slippage": round(bid - ask - SLIPPAGE_MODELED, 4) if scored else None,
-               "slippage_modeled": SLIPPAGE_MODELED, "fee_status": "not_included_multiplier_unverified",
-               "recorded_at": time.time(), "model_id": "flip_specialist_outcomes_v1",
+               # entry fill at ask + slippage, exit fill at bid - slippage (both fills pay the slippage)
+               "entry_fill_modeled": round(ask + SLIPPAGE_MODELED, 4) if scored else None,
+               "exit_fill_modeled": round(bid - SLIPPAGE_MODELED, 4) if scored else None,
+               "round_trip_slippage": ROUND_TRIP_SLIPPAGE,
+               "appreciation_round_trip_after_slippage": round(bid - ask - ROUND_TRIP_SLIPPAGE, 4) if scored else None,
+               "fee_status": FEE_STATUS, "fee_entry": None, "fee_exit": None,
+               "appreciation_after_fees": None,
+               "recorded_at": time.time(), "model_id": "flip_specialist_outcomes_v2",
                "status_note": "outcome_unvalidated"}
         self.outcomes_path.parent.mkdir(parents=True, exist_ok=True)
         with open(self.outcomes_path, "a", encoding="utf-8") as fh:

@@ -52,8 +52,14 @@ def test_bid_gross_and_modeled_slippage(mon):
     r = rows[0]
     assert r["status"] == "scored"
     assert r["appreciation_gross"] == pytest.approx(0.02)
-    assert r["appreciation_after_modeled_slippage"] == pytest.approx(0.015)
-    assert r["fee_status"] == "not_included_multiplier_unverified"
+    # 90287: both fills pay the slippage (entry at ask + s, exit at bid - s), so the round trip costs 2 * s
+    assert r["appreciation_round_trip_after_slippage"] == pytest.approx(0.02 - 0.010)
+    assert r["entry_fill_modeled"] == pytest.approx(0.105)
+    assert r["exit_fill_modeled"] == pytest.approx(0.115)
+    assert r["round_trip_slippage"] == pytest.approx(0.010)
+    assert r["fee_status"] == "unverified_official_schedule_not_retrieved"
+    assert r["fee_entry"] is None and r["fee_exit"] is None and r["appreciation_after_fees"] is None
+    assert r["model_id"] == "flip_specialist_outcomes_v2"
     assert r["lag_s"] == pytest.approx(0.0, abs=1e-6)
 
 
@@ -113,3 +119,16 @@ def test_pending_state_is_bounded_by_decisions_not_history(mon):
     assert mon.pending_outcomes() == 50 * len(FR.HORIZONS)
     mon._advance_outcomes(TK, t0 + 1000.0, {"ub": 0.1, "db": 0.0})    # all horizons reached
     assert mon.pending_outcomes() == 0
+
+
+def test_constant_target_feature_is_removed_from_recorded_vector(mon):
+    # 90287: causal_features index 3 was target - ask (always 0). The recorded vector must not contain it.
+    t0 = CLOSE - 900 + 100.0
+    vec = [float(i) for i in range(16)]
+    mon._write(TK, "UP", t0, 0.10, 0.09, vec, now=t0)
+    rec = _rows(mon.features_path)[0]
+    assert len(rec["features"]) == 15
+    assert 3.0 not in rec["features"]
+    assert rec["features"] == [0.0, 1.0, 2.0] + [float(i) for i in range(4, 16)]
+    assert len(rec["feature_names"]) == len(rec["features"])
+    assert rec["model_id"] == "flip_specialist_features_v2"

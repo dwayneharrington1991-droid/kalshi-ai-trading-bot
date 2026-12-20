@@ -96,9 +96,14 @@ def test_catch_up_low_price_state_is_refused_not_recorded(mon):
                          "no_dollars_fp": [["0.88", "100"]], "clock": 1}, t)   # UP ask 0.12: a low-price state
     mon.books[TK] = book
     mon._evaluate(TK, t, now=t + 100.0)                                       # 100 s late: catch-up, not prospective
-    assert mon.feature_counts.get("refused_lag") == 1
+    assert mon.feature_counts.get("refused_catchup") == 1
     assert mon.feature_counts["recorded"] == 0
     assert not mon.features_path.exists()
+
+
+def test_heartbeat_counter_names_do_not_collide(mon):
+    # A duplicate key once raised TypeError inside the heartbeat and stopped the recorder (90286).
+    assert not (set(mon.counts) & set(mon.feature_counts))
 
 
 def test_pending_state_is_bounded_by_decisions_not_history(mon):

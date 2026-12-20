@@ -139,7 +139,7 @@ class FeatureMonitor(FM.Monitor):
         if now - t > FM.FR.MAX_RECORD_LAG_S:
             # Catch-up or a stalled reader: these states are history, not prospective decisions. Never recorded
             # (same rule as the V0 ledger). The tape is dropped so later rows never bridge the lagged gap.
-            self.feature_counts["refused_lag"] = self.feature_counts.get("refused_lag", 0) + 1
+            self.feature_counts["refused_catchup"] = self.feature_counts.get("refused_catchup", 0) + 1
             self.tape.rows.pop(tk, None)
             return
         for side, ask_key in (("UP", "ua"), ("DOWN", "da")):
@@ -268,10 +268,13 @@ def run(poll_s: float, max_steps, record_dir: Path, ledger: Path, outcomes: Path
                   budget_mb=MEMORY_BUDGET_MB)
         if time.time() - last >= 60.0:
             last = time.time()
-            _beat(event="heartbeat", pid=os.getpid(), rss_mb=rss, **mon.counts, **mon.feature_counts,
-                  pending_outcomes=mon.pending_outcomes(), markets_with_pending=len({k[0] for k in mon.waiting}),
-                  file=(mon.tail.path.name if mon.tail else None),
-                  bands={f"{s}:{b}": c for (s, b), c in sorted(mon.band_counts.items())})
+            try:                                  # a heartbeat failure must never stop the recorder (90286)
+                _beat(event="heartbeat", pid=os.getpid(), rss_mb=rss, **mon.counts, **mon.feature_counts,
+                      pending_outcomes=mon.pending_outcomes(), markets_with_pending=len({k[0] for k in mon.waiting}),
+                      file=(mon.tail.path.name if mon.tail else None),
+                      bands={f"{s}:{b}": c for (s, b), c in sorted(mon.band_counts.items())})
+            except Exception as exc:
+                _beat(event="heartbeat_error", pid=os.getpid(), reason=f"{type(exc).__name__}: {str(exc)[:160]}")
         if max_steps is not None and n >= max_steps:
             break
         if not more:

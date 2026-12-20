@@ -40,6 +40,21 @@ def test_resume_from_offset_after_append(tmp_path):
     assert list(tail.iter_new_records()) == []
 
 
+def test_capped_steps_resume_exactly_where_they_stopped(tmp_path, monkeypatch):
+    path = tmp_path / "ws_5.jsonl.gz.partial"
+    path.write_bytes(gzip.compress(("\n".join(_lines(4000)) + "\n").encode()))
+    monkeypatch.setattr(M, "CHUNK_BYTES", 64)
+    tail = M.Tail(path)
+    got, calls = [], 0
+    while True:
+        got += [r["i"] for r in tail.iter_new_records(max_bytes=200)]
+        calls += 1
+        if not tail.more:
+            break
+    assert got == list(range(4000))
+    assert calls > 1                                    # the cap really split the backlog
+
+
 def test_discard_skips_backlog_without_yielding(tmp_path):
     path = tmp_path / "ws_4.jsonl.gz"
     path.write_bytes(gzip.compress(("\n".join(_lines(50)) + "\n").encode()))

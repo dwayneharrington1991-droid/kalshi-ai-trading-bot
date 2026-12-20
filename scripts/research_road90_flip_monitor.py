@@ -27,7 +27,8 @@ LEDGER = Path(os.path.expanduser("~/.kalshi-research/prospective/flip_v0.jsonl")
 HEARTBEAT = Path(os.path.expanduser("~/.kalshi-research/flip_monitor_heartbeat.jsonl"))
 
 
-CHUNK_BYTES = 1 << 20            # compressed bytes read per step of the tail (bounded memory, 90286)
+CHUNK_BYTES = 1 << 20            # compressed bytes read per read call of the tail (bounded memory, 90286)
+MAX_BYTES_PER_STEP = 4 << 20     # compressed bytes processed per step, so heartbeats and pruning always run (90286)
 MEMORY_BUDGET_MB = float(os.environ.get("ROAD90_MEMORY_BUDGET_MB", "256"))
 PRUNE_AFTER_CLOSE_S = 120.0      # expired-market state is dropped this long after the market closes
 
@@ -89,18 +90,26 @@ class Tail:
             self.path = cand
             return
 
-    def iter_new_records(self, discard: bool = False):
+    def iter_new_records(self, discard: bool = False, max_bytes: int | None = None):
         """Yield parsed records of the not-yet-read bytes, reading CHUNK_BYTES of compressed input at a time (90286).
 
-        Memory is bounded by one chunk, never by the size of the backlog: a rotated or restarted reader used to
-        decompress and parse a whole hour of recording in one call. Multi-member gzip is followed, not dropped."""
+        Memory is bounded by one chunk, never by the size of the backlog. With max_bytes, at most that many compressed
+        bytes are read in this call and self.more says whether unread bytes remain; the offset, decompressor and line
+        buffer persist, so the next call resumes exactly where this one stopped. The file is closed between calls, so the
+        recorder can still rename it on rotation (Windows refuses to rename an open file)."""
         self._resolve()
+        self.more = False
+        read = 0
         with open(self.path, "rb") as fh:
             fh.seek(self.offset)
             while True:
+                if max_bytes is not None and read >= max_bytes:
+                    self.more = True
+                    break
                 raw = fh.read(CHUNK_BYTES)
                 if not raw:
                     break
+                read += len(raw)
                 self.offset += len(raw)
                 data = raw
                 while data:
@@ -156,18 +165,27 @@ class Monitor:
             newest = self.tail.path                     # same recording (renamed on rotation): keep following it
         if self.tail is None or self.tail.path != newest:
             if self.tail is not None:
-                for rec in self.tail.iter_new_records():     # finish the rotated file, one record at a time
-                    self._apply(rec, now)
+                self._drain_old(now)                         # finish the rotated file (all of it, in bounded pieces)
                 self.books = {}                             # new file: books re-initialize from its snapshots
             self.tail = Tail(newest)
             if self.first:                                   # startup: skip backlog, wait for fresh snapshots
                 for _ in self.tail.iter_new_records(discard=True):
                     pass
                 self.first = False
-        for rec in self.tail.iter_new_records():
+        # Bounded work per step: a large backlog is worked off over several steps, so heartbeats and pruning keep running
+        # (90286). A step that hit the cap reports more=True and the caller does not sleep before the next one.
+        for rec in self.tail.iter_new_records(max_bytes=MAX_BYTES_PER_STEP):
             self._apply(rec, now)
         if now - self._last_prune >= 60.0:
             self.prune(now)
+        return self.tail.more
+
+    def _drain_old(self, now: float):
+        while True:
+            for rec in self.tail.iter_new_records(max_bytes=MAX_BYTES_PER_STEP):
+                self._apply(rec, now)
+            if not self.tail.more:
+                return
 
     def prune(self, now: float):
         """Drop state for markets that closed more than PRUNE_AFTER_CLOSE_S ago. Bounded by live markets (90286)."""
@@ -235,8 +253,9 @@ def run(poll_s: float, max_steps: int | None, record_dir: Path, ledger: Path):
     n = 0
     last_beat = 0.0
     while True:
+        more = False
         try:
-            mon.step()
+            more = bool(mon.step())
         except Exception as exc:                    # recover from ordinary failures: log, keep running
             _beat(event="error", pid=os.getpid(), reason=f"{type(exc).__name__}: {str(exc)[:160]}")
             time.sleep(max(poll_s, 5.0))
@@ -254,7 +273,8 @@ def run(poll_s: float, max_steps: int | None, record_dir: Path, ledger: Path):
                   file=(mon.tail.path.name if mon.tail else None))
         if max_steps is not None and n >= max_steps:
             break
-        time.sleep(poll_s)
+        if not more:
+            time.sleep(poll_s)
     _beat(event="stop", pid=os.getpid(), **mon.counts)
 
 

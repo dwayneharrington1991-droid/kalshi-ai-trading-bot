@@ -58,7 +58,7 @@ from research_road94_flip_intelligence import causal_features  # noqa: E402
 
 LOW_PRICE_MAX = 0.20
 MIN_GAP_S = 1.0                                             # at most one record per market, side and second
-HORIZONS = (5, 10, 15, 20, 30, 60, 120)                     # seconds after decision (owner 90286 Appendix C)
+HORIZONS = (5, 10, 15, 20, 30, 45, 60, 120)                     # seconds after decision (owner 90286 Appendix C)
 MAX_LAG_S = 5.0                                             # a bid later than horizon + this is a data gap, not a score
 SLIPPAGE_MODELED = 0.005                                    # owner-authorized primary slippage per fill (90281)
 ROUND_TRIP_SLIPPAGE = 2 * SLIPPAGE_MODELED                  # entry fill and exit fill each pay the slippage (90287)

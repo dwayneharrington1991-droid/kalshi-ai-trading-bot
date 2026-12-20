@@ -88,6 +88,19 @@ def test_expiry_settles_pending_with_reason_and_keeps_them_unresolved(mon):
     assert mon.pending_outcomes() == 0
 
 
+def test_catch_up_low_price_state_is_refused_not_recorded(mon):
+    import research_road90_book as BK
+    t = CLOSE - 900 + 100.0
+    book = BK.Book(TK)
+    book.apply_snapshot({"market_ticker": TK, "yes_dollars_fp": [["0.10", "100"]],
+                         "no_dollars_fp": [["0.88", "100"]], "clock": 1}, t)   # UP ask 0.12: a low-price state
+    mon.books[TK] = book
+    mon._evaluate(TK, t, now=t + 100.0)                                       # 100 s late: catch-up, not prospective
+    assert mon.feature_counts.get("refused_lag") == 1
+    assert mon.feature_counts["recorded"] == 0
+    assert not mon.features_path.exists()
+
+
 def test_pending_state_is_bounded_by_decisions_not_history(mon):
     t0 = CLOSE - 900 + 100.0
     for i in range(50):

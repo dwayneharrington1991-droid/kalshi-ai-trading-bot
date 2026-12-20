@@ -96,6 +96,9 @@ class FeatureMonitor(FM.Monitor):
 
     def __init__(self, record_dir, ledger, features=LEDGER, outcomes=OUTCOMES, **kw):
         super().__init__(record_dir=record_dir, ledger=ledger, **kw)
+        # No startup discard: the newest file is read from its beginning so that live books are rebuilt from the earlier
+        # snapshots at once. Catch-up states are history and are refused by the lag rule in _evaluate (90286).
+        self.first = False
         self.tape = LT.RollingTape()
         self.last_rec: dict = {}
         self.features_path = Path(features)
@@ -105,11 +108,18 @@ class FeatureMonitor(FM.Monitor):
         self.feature_counts = {"rows": 0, "low_price_obs": 0, "recorded": 0, "none_features": 0,
                                "scored": 0, "late_gap": 0, "beyond_expiry": 0, "no_observation_before_close": 0}
         self.band_counts: Counter = Counter()
+        self._closes: dict = {}
 
     # ---- ingestion -------------------------------------------------------------------------------------------------
+    def _close(self, tk: str):
+        """Market close epoch, cached per ticker (the parse is pure; the cache is pruned with the market)."""
+        if tk not in self._closes:
+            self._closes[tk] = FM.SS.market_close_epoch(tk)
+        return self._closes[tk]
+
     def _evaluate(self, tk: str, t: float, now: float):
         book = self.books.get(tk)
-        close = FM.SS.market_close_epoch(tk)
+        close = self._close(tk)
         if close is not None and t >= close:
             self._finalize_market(tk, close)
             self.counts["rejected_expired"] += 1
@@ -126,20 +136,31 @@ class FeatureMonitor(FM.Monitor):
             return
         self.feature_counts["rows"] += 1
         self._advance_outcomes(tk, t, row)
+        if now - t > FM.FR.MAX_RECORD_LAG_S:
+            # Catch-up or a stalled reader: these states are history, not prospective decisions. Never recorded
+            # (same rule as the V0 ledger). The tape is dropped so later rows never bridge the lagged gap.
+            self.feature_counts["refused_lag"] = self.feature_counts.get("refused_lag", 0) + 1
+            self.tape.rows.pop(tk, None)
+            return
         for side, ask_key in (("UP", "ua"), ("DOWN", "da")):
             self.band_counts[(side, _band(row[ask_key]))] += 1          # observed price histogram (every valid state)
         self.tape.add(tk, row)
+        low = [(side, ask_key, bid_key) for side, ask_key, bid_key in (("UP", "ua", "ub"), ("DOWN", "da", "db"))
+               if row[ask_key] <= LOW_PRICE_MAX]
+        if not low:
+            return
+        self.feature_counts["low_price_obs"] += len(low)
+        due = [x for x in low if not ((tk, x[0]) in self.last_rec and t - self.last_rec[(tk, x[0])] < MIN_GAP_S)]
+        if not due:
+            return
+        # The tape copy is built only for states that will be recorded. Building it on every event made ingestion
+        # quadratic in the tape length and fell behind the live feed (90286).
         tape = self.tape.tape(tk)
         if len(tape) < 2:
             return
         times = [r["t"] for r in tape]
-        for side, ask_key, bid_key in (("UP", "ua", "ub"), ("DOWN", "da", "db")):
+        for side, ask_key, bid_key in due:
             ask = row[ask_key]
-            if ask > LOW_PRICE_MAX:
-                continue
-            self.feature_counts["low_price_obs"] += 1
-            if (tk, side) in self.last_rec and t - self.last_rec[(tk, side)] < MIN_GAP_S:
-                continue
             s = _Sample(t=row["t"], side=side, ask=ask, bid=row[bid_key])
             feats = causal_features(s, tape, times, ask)
             if feats is None:
@@ -220,6 +241,10 @@ class FeatureMonitor(FM.Monitor):
             close = FM.SS.market_close_epoch(tk)
             if close is None or now > close + FM.PRUNE_AFTER_CLOSE_S:
                 del self.tape.rows[tk]
+        for tk in list(self._closes):
+            close = self._closes[tk]
+            if close is None or now > close + FM.PRUNE_AFTER_CLOSE_S:
+                del self._closes[tk]
 
 
 def run(poll_s: float, max_steps, record_dir: Path, ledger: Path, outcomes: Path):
@@ -228,8 +253,9 @@ def run(poll_s: float, max_steps, record_dir: Path, ledger: Path, outcomes: Path
     _beat(event="start", pid=os.getpid())
     n, last = 0, 0.0
     while True:
+        more = False
         try:
-            mon.step()
+            more = bool(mon.step())
         except Exception as exc:
             _beat(event="error", pid=os.getpid(), reason=f"{type(exc).__name__}: {str(exc)[:160]}")
             time.sleep(max(poll_s, 5.0))
@@ -248,7 +274,8 @@ def run(poll_s: float, max_steps, record_dir: Path, ledger: Path, outcomes: Path
                   bands={f"{s}:{b}": c for (s, b), c in sorted(mon.band_counts.items())})
         if max_steps is not None and n >= max_steps:
             break
-        time.sleep(poll_s)
+        if not more:
+            time.sleep(poll_s)
 
 
 def main(argv=None):

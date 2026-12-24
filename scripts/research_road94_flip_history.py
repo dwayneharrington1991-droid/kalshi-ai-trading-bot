@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import argparse
+from bisect import bisect_left
+from collections import defaultdict
 from contextlib import closing
 from hashlib import sha256
 import json
@@ -14,15 +16,19 @@ from registry_fingerprints import closure
 from research_engine_c_streamed import preflight
 from research_road90_phase2_master_runner import _json_bytes, _new_file, _num, _pinned
 from research_road94_flip_appreciation import TARGET, classify_appreciation, economic_target
+from research_road94_dynamic_horizon import PRICE_BANDS, PRICE_EDGES
 from research_road94_flip_intelligence import FAMILIES, MIN_CLASS_MARKETS, causal_features, fit_family, in_scope, raw_scores
-from research_road94_flip_roster import CERTIFIED_LEAD, ENTRY_REACTION, MODEL_CUTOFF, with_lead
+from research_road94_flip_roster import ENTRY_REACTION, with_lead
 from research_road94_recorded_labels import FEATURE_NAMES
-from research_road94_selective import (MANUAL, Row, brier_diagnostics, first_warnings, fit_diagnostics,
+from research_road94_selective import (MANUAL, MIN_DAYS, MIN_MARKETS, Row, brier_diagnostics, first_warnings, fit_diagnostics,
                                       metrics, score_diagnostics)
 from research_road94_selective_kalshi import cases, load_phase, protocol_sha256 as target_protocol, target_for
 from research_sledgehammer_cohort import registry, utc_now
+from research_xex import cluster_ci
 
-SCHEMA = "road94-flip-history/1"
+SCHEMA = "road94-flip-history/2"
+SCORE_CUTS = (.80, .85, .90, .94)
+V0_ABLATION = "two_book_without_v0_threshold"
 MAX_FIT_ROWS = 150_000
 MAX_MARKET_QUOTES = 100_000
 
@@ -38,7 +44,7 @@ def open_cache(path, binding):
             CREATE TABLE IF NOT EXISTS binding (id INTEGER PRIMARY KEY CHECK (id=1), value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS markets (opened REAL PRIMARY KEY, ticker TEXT NOT NULL UNIQUE, sampled INTEGER);
             CREATE TABLE IF NOT EXISTS decisions (opened REAL, side TEXT, t INTEGER, vector TEXT, outcomes TEXT,
-                bid REAL, peak REAL,
+                bid REAL, peak REAL, ask REAL NOT NULL,
                 PRIMARY KEY (opened, side, t), FOREIGN KEY (opened) REFERENCES markets(opened));
         """)
         encoded = _json_bytes(binding).decode()
@@ -65,7 +71,7 @@ def replay_market(market, horizon, peak, slippage):
         outcomes = [classify_appreciation(sample, tape, times, target, d, slippage) for d in MANUAL]
         rows.append((sample.opened, sample.side, sample.t, json.dumps(vector, allow_nan=False),
                      json.dumps([list((r.target, r.labels, r.adverse, r.eta, r.net, r.lead)) for r in outcomes],
-                                allow_nan=False), sample.bid, sample.peak))
+                                allow_nan=False), sample.bid, sample.peak, sample.ask))
     return bool(candidates), rows
 
 
@@ -82,13 +88,13 @@ def checkpoint(db, markets, horizon, peak, slippage):
         sampled, rows = replay_market(market, horizon, peak, slippage)
         with db:
             db.execute("INSERT INTO markets VALUES (?, ?, ?)", (opened, ticker, sampled))
-            db.executemany("INSERT INTO decisions VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
+            db.executemany("INSERT INTO decisions VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
 
 
 def read_rows(db, *, minimum=None, maximum=MAX_FIT_ROWS):
-    sql = """SELECT d.opened, m.ticker, d.side, d.t, d.vector, d.outcomes FROM decisions d
+    sql = """SELECT d.opened, m.ticker, d.side, d.t, d.vector, d.outcomes, d.ask FROM decisions d
              JOIN markets m USING (opened) WHERE d.opened>=? ORDER BY d.opened, d.t, d.side"""
-    for i, (opened, ticker, side, t, features, raw) in enumerate(db.execute(sql, (minimum or 0,)), 1):
+    for i, (opened, ticker, side, t, features, raw, ask) in enumerate(db.execute(sql, (minimum or 0,)), 1):
         if i > maximum:
             raise ValueError("decision cap exceeded; register a smaller cohort")
         vector = json.loads(features)
@@ -97,7 +103,8 @@ def read_rows(db, *, minimum=None, maximum=MAX_FIT_ROWS):
         outcomes = json.loads(raw)
         if len(outcomes) != len(MANUAL):
             raise ValueError("invalid checkpoint delay schema")
-        yield vector, [Row(ticker, opened, t, side, tuple(vector or ()), value[0], tuple(value[1]), *value[2:])
+        yield vector, [Row(ticker, opened, t, side, tuple(vector) if vector is not None else (ask,),
+                           value[0], tuple(value[1]), *value[2:])
                        for value in outcomes]
 
 
@@ -118,9 +125,51 @@ def fit_models(fit, calibration):
 def probability(vector, name, model):
     if vector is None or not in_scope(name, vector):
         return None
-    raw = float(raw_scores(np.asarray(vector[:FAMILIES[name]]), model))
+    width = 11 if name == V0_ABLATION else FAMILIES[name]
+    raw = float(raw_scores(np.asarray(vector[:width]), model))
     cal = model["calibrator"]
     return float(np.interp(raw, cal["raw"], cal["probability"])) if cal["raw"][0] <= raw <= cal["raw"][-1] else None
+
+
+def price_band(row):
+    return PRICE_BANDS[bisect_left(PRICE_EDGES, row.features[0])]
+
+
+def operating_points(rows, scores, comparisons, *, include_price_bands=False):
+    available = [(row, score) for row, score in zip(rows, scores, strict=True) if score is not None]
+    output = {}
+    by_price = defaultdict(list)
+    if include_price_bands:
+        for row in rows:
+            by_price[price_band(row)].append(row)
+    for cut in SCORE_CUTS:
+        warnings = first_warnings([r for r, _ in available], [p for _, p in available], cut)
+        result = metrics(rows, warnings, .05 / comparisons)
+        days = defaultdict(lambda: [0, 0])
+        for warning in warnings:
+            day = days[int(warning.opened) // 86400]
+            day[0] += int(warning.usable == 1)
+            day[1] += 1
+        day_interval = cluster_ci(dict(sorted(days.items())))
+        result["utc_day_block_precision_ci95_diagnostic"] = day_interval
+        bounds_available = len(warnings) >= MIN_MARKETS and len(days) >= MIN_DAYS and day_interval is not None
+        result["precision_goal_diagnostics"] = {
+            f"{goal:.2f}": (min(result["one_sided_lower_diagnostic"], day_interval[0]) >= goal
+                             if bounds_available else None) for goal in SCORE_CUTS}
+        result["false_warning_rate_all_warnings"] = (result["wrong_or_late_warnings"] / len(warnings)
+                                                      if warnings else None)
+        if include_price_bands:
+            result["price_bands"] = {band: metrics(group, [r for r in warnings if price_band(r) == band],
+                                                   .05 / (comparisons * len(PRICE_BANDS)))
+                                     for band, group in sorted(by_price.items())}
+        output[f"{cut:.2f}"] = result
+    return output
+
+
+def matched_brier(rows, entries, names):
+    common = [(r, v[2]) for r, v in zip(rows, entries, strict=True) if all(v[2][name] is not None for name in names)]
+    return {name: brier_diagnostics([r for r, _ in common], np.asarray([p[name] for _, p in common]))
+            for name in names} if common else {}
 
 
 def assess(db, models, diagnostics=None):
@@ -139,24 +188,32 @@ def assess(db, models, diagnostics=None):
             cohort = [with_lead(row, lead) for row in rows]
             lanes = {}
             for name in models:
-                valid = [(row, v[2][name]) for row, v in zip(cohort, entries, strict=True) if v[2][name] is not None]
-                warnings = first_warnings([r for r, _ in valid], [p for _, p in valid], MODEL_CUTOFF)
-                lanes[name] = {"predictable_rows": len(valid), "metrics": metrics(
-                    cohort, warnings, .05 / (len(models) * len(MANUAL) * 3))}
+                scores = [v[2][name] for v in entries]
+                comparisons = (len(FAMILIES) + 1) * len(MANUAL) * 3 * len(SCORE_CUTS)
+                cutoffs = operating_points(cohort, scores, comparisons, include_price_bands=delay == ENTRY_REACTION)
+                lanes[name] = {"predictable_rows": sum(s is not None for s in scores),
+                               "metrics": cutoffs["0.94"], "score_cutoffs": cutoffs}
             cases_by_lead[str(lead)] = lanes
-        common = [(r, v[2]) for r, v in zip(rows, entries, strict=True) if models and all(
-            x is not None for x in v[2].values())]
+        baseline = ("quote_momentum", "two_book_spike")
         report[str(delay)] = {"leads": cases_by_lead, "eligible_rows": len(rows),
-                              "matched_brier": {name: brier_diagnostics([r for r, _ in common],
-                                np.asarray([p[name] for _, p in common])) for name in models} if common
-                              and delay == ENTRY_REACTION else {}}
+                              "matched_brier": matched_brier(rows, entries, tuple(models))
+                              if models and delay == ENTRY_REACTION else {},
+                              "v0_threshold_ablation_matched_brier": matched_brier(rows, entries, (*baseline, V0_ABLATION))
+                              if delay == ENTRY_REACTION and all(k in models for k in (*baseline, V0_ABLATION)) else {}}
     price = db.execute("""SELECT COUNT(*), COUNT(peak), COUNT(DISTINCT CASE WHEN peak IS NOT NULL THEN opened END),
                          AVG(ABS(peak-bid)), AVG(ABS(peak-json_extract(outcomes, '$[0][0]')))
                          FROM decisions""").fetchone()
     primary = MANUAL.index(ENTRY_REACTION)
     timed = [outcomes[primary] for vector, outcomes, _ in entries if vector is not None]
     timing_report = score_diagnostics(timed, "book_direct", diagnostics) if timed and diagnostics else {}
-    return {"execution": report, "conditional_timing_and_downside": timing_report,
+    price_rows = defaultdict(lambda: {"decisions": 0, "missing_features": 0})
+    for vector, outcomes, _ in entries:
+        row = outcomes[primary]
+        key = price_band(row)
+        cell = price_rows[key]
+        cell["decisions"] += 1
+        cell["missing_features"] += int(vector is None)
+    return {"execution": report, "conditional_timing_and_downside": timing_report, "entry_price_coverage": dict(price_rows),
             "peak_budget": {"eligible_rows": price[0], "observed_rows": price[1],
             "observed_markets": price[2], "bid_persistence_mae": price[3], "dynamic_target_mae": price[4]}}
 
@@ -183,7 +240,7 @@ def main():
     cal_end, pros_start = plan.spans["calibration"][1], plan.spans["prospective"][0]
     protocol = protocol_sha256()
     slippage, horizon = spec["slippage_fraction_per_fill"], spec["horizon_s"]
-    if (spec["protocol_sha256"] != protocol or spec["target"] != TARGET
+    if (spec["protocol_sha256"] != protocol or spec["target"] != TARGET or spec.get("score_cutoffs") != list(SCORE_CUTS)
             or not _num(slippage) or not 0 <= slippage <= .05):
         raise ValueError("invalid historical replay registration")
     frozen = json.loads(_pinned(a.target_freeze, a.target_freeze_sha256, 5_000_000))
@@ -195,7 +252,7 @@ def main():
         raise ValueError("target freeze does not match development packet and registered clocks")
     peak = frozen["models"][str(horizon)]["peak_model"]
     binding = {"config": a.config_sha256, "protocol": protocol, "target_freeze": a.target_freeze_sha256,
-               "registry": plan.digest, "horizon": horizon, "features": list(FEATURE_NAMES)}
+               "registry": plan.digest, "horizon": horizon, "features": list(FEATURE_NAMES), "score_cutoffs": list(SCORE_CUTS)}
 
     def prepare(phase):
         cache = a.checkpoint_dir / (phase+".sqlite")
@@ -216,6 +273,7 @@ def main():
         with closing(sqlite3.connect(prepare("calibration"))) as cal:
             calibration = fit_rows(cal)
         models = fit_models(training, calibration)
+        ablation = fit_family(training, calibration, 11) if "two_book_spike" in models else None
         training_rows = [row for row, _ in training]
         diagnostics = fit_diagnostics(training_rows, "book_direct") if training_rows else {}
         if len({row.market for row in training_rows if row.eta is not None}) < MIN_CLASS_MARKETS:
@@ -226,7 +284,7 @@ def main():
         if finished >= pros_start:
             raise ValueError("training finished after prospective opening")
         report = dict(binding, schema=SCHEMA, artifact="frozen_specialists", frozen_at=finished, families=models,
-                      peak_model=peak, horizon_s=horizon, slippage=slippage, diagnostics=diagnostics,
+                      peak_model=peak, horizon_s=horizon, slippage=slippage, diagnostics=diagnostics, v0_ablation=ablation,
                       unfitted_families=sorted(set(FAMILIES)-models.keys()),
                       fit_rows=len(training), calibration_rows=len(calibration))
     else:
@@ -240,7 +298,10 @@ def main():
             raise ValueError("incompatible or late model freeze")
         a.checkpoint_dir.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(prepare("prospective"))) as db:
-            result = assess(db, artifact["families"], artifact["diagnostics"])
+            models = dict(artifact["families"])
+            if artifact["v0_ablation"] is not None:
+                models[V0_ABLATION] = artifact["v0_ablation"]
+            result = assess(db, models, artifact["diagnostics"])
         report = dict(binding, schema=SCHEMA, artifact="historical_assessment", model_sha256=a.model_sha256,
                       scope="REPLAY_ONLY_NO_MEASURED_LIVE_DELIVERY_OR_FILLS", results=result)
     raw = _json_bytes(report)

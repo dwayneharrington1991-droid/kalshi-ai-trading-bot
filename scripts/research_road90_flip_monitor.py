@@ -148,6 +148,7 @@ class Monitor:
         self.cooldown_s = cooldown_s
         self.last_candidate: dict = {}
         self.tail = None
+        self.old_tails: list = []        # 90310: rotated files still being drained, oldest first, in bounded steps
         self.first = True
         self.counts = {"records": 0, "rejected_expired": 0, "candidates": 0, "refused_lag": 0}
         self._last_prune = 0.0
@@ -165,13 +166,26 @@ class Monitor:
             newest = self.tail.path                     # same recording (renamed on rotation): keep following it
         if self.tail is None or self.tail.path != newest:
             if self.tail is not None:
-                self._drain_old(now)                         # finish the rotated file (all of it, in bounded pieces)
-                self.books = {}                             # new file: books re-initialize from its snapshots
+                # 90310: the rotated file is queued and finished in bounded steps. Draining it inside one call (as
+                # before) blocked heartbeats for minutes on a multi-million-record backlog, and the supervisor then
+                # took the worker for stale.
+                self.old_tails.append(self.tail)
             self.tail = Tail(newest)
             if self.first:                                   # startup: skip backlog, wait for fresh snapshots
                 for _ in self.tail.iter_new_records(discard=True):
                     pass
                 self.first = False
+        if self.old_tails:
+            old = self.old_tails[0]
+            for rec in old.iter_new_records(max_bytes=MAX_BYTES_PER_STEP):
+                self._apply(rec, now)
+            if not old.more:
+                self.old_tails.pop(0)
+                if not self.old_tails:
+                    self.books = {}                         # new file: books re-initialize from its snapshots
+            if now - self._last_prune >= 60.0:
+                self.prune(now)
+            return True                                      # more work pending: the caller must not sleep
         # Bounded work per step: a large backlog is worked off over several steps, so heartbeats and pruning keep running
         # (90286). A step that hit the cap reports more=True and the caller does not sleep before the next one.
         for rec in self.tail.iter_new_records(max_bytes=MAX_BYTES_PER_STEP):

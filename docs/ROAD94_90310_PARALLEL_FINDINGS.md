@@ -151,3 +151,26 @@ category was restored, and no test message was sent in this pass.
 - Bounded loader integration and the memory fix: the Road90TrainingRun 20-minute limit is still a stopgap.
 - Scoring BUY, SELL, FLIP, FINAL 1 MIN, MASTER AI and Engines A–K.
 - Applying the corrected labeller to the production ledger.
+
+## Follow-up: stall fix and PR #52 / #53 verification (commands 90313–90317)
+
+- **Stall root cause and fix:** `Monitor.step` drained a rotated recording in one call (`_drain_old`, unbounded loop).
+  Heartbeats stopped while the backlog was drained, so the supervisor marked the recorder stale. Rotated files are now
+  queued in `old_tails` and drained in `MAX_BYTES_PER_STEP` chunks; each step returns with heartbeats and pruning intact.
+  Test: `tests/test_road90_monitor_rotation_90310.py`. Existing monitor tests (9) and recorder tests (9, against the
+  changed monitor through `ROAD90_MAIN_SCRIPTS`) pass.
+- **Workers restarted** (only the two supervised worker processes stopped; the supervisor relaunched them at 18:31:04
+  with the fixed code). Both heartbeat; supervised error logs are empty. The feature recorder hit the supervisor's
+  3-relaunches-in-900-s limit during this restart. It was relaunched and is running.
+- **PR #52** (`codex/road94-90314-flip-verification`, 9a58eeb), isolated worktree `wt-pr52-90314`:
+  `test_research_road94_flip_qualification`, `_horizon_hit_audit`, `_flip_specialist`, `_flip_history`: 17 passed.
+- **PR #53** (`codex/road94-90316-flip-thresholds`, 82cfd50), isolated worktree `wt-pr53-90316`: the same qualification
+  and horizon-audit tests: 20 passed. Both use synthetic tests only.
+- Running the whole test suite in these worktrees fails at collection on Windows (`fcntl` is Unix-only in
+  `test_watchdog_8768.py` and related modules). That is a platform limit, not a regression. Tests run with
+  `PYTHONPATH=scripts;.`.
+- **Fee evidence folder** `C:\Users\dj_he\.kalshi-research\fee_evidence_90309\` is empty. No fee document has been
+  supplied, so fee-aware validation and PR #51's exporter remain blocked.
+- **Not done:** training the four specialists on the 231-market packet (blocked on fee evidence and on PR #46
+  descriptor assembly); the PR #50 pipeline on those markets; any qualified FLIP Telegram delivery (no model has passed
+  its registered gates on verified data); scoring of MASTER AI, Engines A–K and FINAL 1 MIN.

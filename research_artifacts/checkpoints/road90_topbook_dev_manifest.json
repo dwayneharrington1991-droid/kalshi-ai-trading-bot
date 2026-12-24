@@ -1,0 +1,67 @@
+{
+  "fingerprint": {
+    "bundle_sha256": "69ad0f41be42a3ff6ef64a6a2ba856f9748c1344ad87d5310a4d1838c1b40739",
+    "horizon_s": 180,
+    "target_c": 25,
+    "window": 100,
+    "epochs": 6,
+    "lr": 0.001,
+    "batch": 64,
+    "seed": 0,
+    "torch": "2.15.0+cpu",
+    "side": "yes",
+    "variant": "top_of_book_1level_padded_to_10"
+  },
+  "fingerprint_sha256": "757ef62f4e1c936e07a4c4116ed667457c9b3091e7bd05ff8d30dd79b9867db4",
+  "architectures": {
+    "deeplob_lite": {
+      "file_sha256": "36af4321693b46d59a7725b26313393c3287a07ddbdd1732d012e5c039d42d96",
+      "bytes": 47129,
+      "reference_prob": 0.24928142958220148,
+      "reference_t": 1796152608.205,
+      "reference_ticker": "KXBTC15M-26DEC011430-30"
+    },
+    "tlob_lite": {
+      "file_sha256": "2d3ceafea39220132eff8f9a43fefb2c338195642319dddae2d71beb553fadbf",
+      "bytes": 79379,
+      "reference_prob": 0.24574791206360544,
+      "reference_t": 1796152608.205,
+      "reference_ticker": "KXBTC15M-26DEC011430-30"
+    },
+    "causal_tcn": {
+      "file_sha256": "63074d13939f49fcd48f64667298caa28aecc398a989af5a7b856a5e311e184c",
+      "bytes": 61493,
+      "reference_prob": 0.2584628907955523,
+      "reference_t": 1796152608.205,
+      "reference_ticker": "KXBTC15M-26DEC011430-30"
+    },
+    "lit_lite": {
+      "file_sha256": "bcf5031622cfa99f98ba33277f46c49234fa3fedfa8a9d806c72feac32573a24",
+      "bytes": 89535,
+      "reference_prob": 0.2777754209611479,
+      "reference_t": 1796152608.205,
+      "reference_ticker": "KXBTC15M-26DEC011430-30"
+    },
+    "lobert_lite": {
+      "file_sha256": "0fa90e86270954012f8583462f81424ad4e835d59530f7b2677b78d5dbd59fbb",
+      "bytes": 87259,
+      "reference_prob": 0.23010825993145576,
+      "reference_t": 1796152608.205,
+      "reference_ticker": "KXBTC15M-26DEC011430-30"
+    },
+    "gated_gru": {
+      "file_sha256": "e57a2488c06aaed635106f85efa8c4c4c6b9f50e07f000d6bb68c33e150e607b",
+      "bytes": 23017,
+      "reference_prob": 0.22626820926840194,
+      "reference_t": 1796152608.205,
+      "reference_ticker": "KXBTC15M-26DEC011430-30"
+    },
+    "causal_attn": {
+      "file_sha256": "3d6bab14b9669de7219c1f309def9c51876744703deda1d4b0abe79ee1fe7e91",
+      "bytes": 25420,
+      "reference_prob": 0.22359682660398947,
+      "reference_t": 1796152608.205,
+      "reference_ticker": "KXBTC15M-26DEC011430-30"
+    }
+  }
+}

@@ -1,0 +1,2104 @@
+{
+ "status": "development_only",
+ "assumption": "close time = last sample of each market",
+ "significant_move": 0.02,
+ "horizon_s": 300.0,
+ "summary": {
+  "120": {
+   "events": 124,
+   "moved": 98,
+   "censored": 26,
+   "no_data_after_warning": 0,
+   "lead_s_median": 6.506,
+   "lead_s_quartiles": [
+    2.333,
+    6.506,
+    17.875
+   ]
+  },
+  "60": {
+   "events": 83,
+   "moved": 49,
+   "censored": 34,
+   "no_data_after_warning": 0,
+   "lead_s_median": 2.872,
+   "lead_s_quartiles": [
+    1.567,
+    2.872,
+    5.879
+   ]
+  }
+ },
+ "events": [
+  {
+   "market": "KXBTC15M-26NOV301915-15",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 798.577,
+   "warn_price": 0.048,
+   "status": "MOVED",
+   "lead_s": 16.456,
+   "move_dollars": 0.082
+  },
+  {
+   "market": "KXBTC15M-26NOV301915-15",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 798.577,
+   "warn_price": 0.048,
+   "status": "MOVED",
+   "lead_s": 16.456,
+   "move_dollars": 0.082
+  },
+  {
+   "market": "KXBTC15M-26NOV301915-15",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 831.106,
+   "warn_price": 0.986,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26NOV301915-15",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 841.63,
+   "warn_price": 0.987,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26NOV302000-00",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 787.398,
+   "warn_price": 0.956,
+   "status": "MOVED",
+   "lead_s": 6.572,
+   "move_dollars": 0.021
+  },
+  {
+   "market": "KXBTC15M-26NOV302015-15",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 827.425,
+   "warn_price": 0.33,
+   "status": "MOVED",
+   "lead_s": 1.732,
+   "move_dollars": 0.04
+  },
+  {
+   "market": "KXBTC15M-26NOV302015-15",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 839.963,
+   "warn_price": 0.43,
+   "status": "MOVED",
+   "lead_s": 1.534,
+   "move_dollars": 0.12
+  },
+  {
+   "market": "KXBTC15M-26NOV302015-15",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 772.459,
+   "warn_price": 0.94,
+   "status": "MOVED",
+   "lead_s": 15.185,
+   "move_dollars": 0.023
+  },
+  {
+   "market": "KXBTC15M-26NOV302015-15",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 848.629,
+   "warn_price": 0.46,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26NOV302100-00",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 752.495,
+   "warn_price": 0.37,
+   "status": "MOVED",
+   "lead_s": 2.567,
+   "move_dollars": 0.03
+  },
+  {
+   "market": "KXBTC15M-26NOV302100-00",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 828.119,
+   "warn_price": 0.49,
+   "status": "MOVED",
+   "lead_s": 5.387,
+   "move_dollars": 0.14
+  },
+  {
+   "market": "KXBTC15M-26NOV302100-00",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 779.842,
+   "warn_price": 0.47,
+   "status": "MOVED",
+   "lead_s": 2.194,
+   "move_dollars": 0.05
+  },
+  {
+   "market": "KXBTC15M-26NOV302100-00",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 842.252,
+   "warn_price": 0.84,
+   "status": "MOVED",
+   "lead_s": 1.622,
+   "move_dollars": 0.05
+  },
+  {
+   "market": "KXBTC15M-26NOV302145-45",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 762.671,
+   "warn_price": 0.64,
+   "status": "MOVED",
+   "lead_s": 43.318,
+   "move_dollars": 0.04
+  },
+  {
+   "market": "KXBTC15M-26NOV302145-45",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 780.033,
+   "warn_price": 0.44,
+   "status": "MOVED",
+   "lead_s": 3.934,
+   "move_dollars": 0.03
+  },
+  {
+   "market": "KXBTC15M-26NOV302145-45",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 840.378,
+   "warn_price": 0.75,
+   "status": "MOVED",
+   "lead_s": 1.451,
+   "move_dollars": 0.08
+  },
+  {
+   "market": "KXBTC15M-26NOV302200-00",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 703.903,
+   "warn_price": 0.048,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26NOV302230-30",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 809.053,
+   "warn_price": 0.62,
+   "status": "MOVED",
+   "lead_s": 1.321,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26NOV302230-30",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 840.053,
+   "warn_price": 0.954,
+   "status": "MOVED",
+   "lead_s": 1.9,
+   "move_dollars": 0.025
+  },
+  {
+   "market": "KXBTC15M-26NOV302230-30",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 743.566,
+   "warn_price": 0.4,
+   "status": "MOVED",
+   "lead_s": 50.144,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26NOV302230-30",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 805.892,
+   "warn_price": 0.43,
+   "status": "MOVED",
+   "lead_s": 1.599,
+   "move_dollars": 0.03
+  },
+  {
+   "market": "KXBTC15M-26NOV302300-00",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 792.996,
+   "warn_price": 0.13,
+   "status": "MOVED",
+   "lead_s": 10.796,
+   "move_dollars": 0.07
+  },
+  {
+   "market": "KXBTC15M-26NOV302300-00",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 840.469,
+   "warn_price": 0.7,
+   "status": "MOVED",
+   "lead_s": 1.309,
+   "move_dollars": 0.06
+  },
+  {
+   "market": "KXBTC15M-26NOV302300-00",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 753.977,
+   "warn_price": 0.79,
+   "status": "MOVED",
+   "lead_s": 1.312,
+   "move_dollars": 0.05
+  },
+  {
+   "market": "KXBTC15M-26NOV302300-00",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 819.171,
+   "warn_price": 0.84,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26NOV302315-15",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 767.393,
+   "warn_price": 0.21,
+   "status": "MOVED",
+   "lead_s": 4.692,
+   "move_dollars": 0.06
+  },
+  {
+   "market": "KXBTC15M-26NOV302315-15",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 831.391,
+   "warn_price": 0.098,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26NOV302315-15",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 787.265,
+   "warn_price": 0.8,
+   "status": "MOVED",
+   "lead_s": 5.01,
+   "move_dollars": 0.06
+  },
+  {
+   "market": "KXBTC15M-26NOV302315-15",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 846.494,
+   "warn_price": 0.97,
+   "status": "MOVED",
+   "lead_s": 11.624,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26NOV302330-30",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 741.218,
+   "warn_price": 0.064,
+   "status": "MOVED",
+   "lead_s": 9.034,
+   "move_dollars": 0.022
+  },
+  {
+   "market": "KXBTC15M-26NOV302330-30",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 803.422,
+   "warn_price": 0.14,
+   "status": "MOVED",
+   "lead_s": 1.29,
+   "move_dollars": 0.06
+  },
+  {
+   "market": "KXBTC15M-26NOV302330-30",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 780.17,
+   "warn_price": 0.9,
+   "status": "MOVED",
+   "lead_s": 46.833,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26NOV302330-30",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 840.081,
+   "warn_price": 0.981,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26NOV302345-45",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 779.722,
+   "warn_price": 0.3,
+   "status": "MOVED",
+   "lead_s": 20.157,
+   "move_dollars": 0.04
+  },
+  {
+   "market": "KXBTC15M-26NOV302345-45",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 803.623,
+   "warn_price": 0.29,
+   "status": "MOVED",
+   "lead_s": 6.263,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26NOV302345-45",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 795.633,
+   "warn_price": 0.89,
+   "status": "MOVED",
+   "lead_s": 1.025,
+   "move_dollars": 0.035
+  },
+  {
+   "market": "KXBTC15M-26NOV302345-45",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 841.749,
+   "warn_price": 0.971,
+   "status": "MOVED",
+   "lead_s": 4.891,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26DEC010015-15",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 780.723,
+   "warn_price": 0.35,
+   "status": "MOVED",
+   "lead_s": 4.847,
+   "move_dollars": 0.04
+  },
+  {
+   "market": "KXBTC15M-26DEC010015-15",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 840.093,
+   "warn_price": 0.34,
+   "status": "MOVED",
+   "lead_s": 12.355,
+   "move_dollars": 0.24
+  },
+  {
+   "market": "KXBTC15M-26DEC010015-15",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 799.706,
+   "warn_price": 0.67,
+   "status": "MOVED",
+   "lead_s": 2.2,
+   "move_dollars": 0.09
+  },
+  {
+   "market": "KXBTC15M-26DEC010015-15",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 843.23,
+   "warn_price": 0.68,
+   "status": "MOVED",
+   "lead_s": 1.097,
+   "move_dollars": 0.05
+  },
+  {
+   "market": "KXBTC15M-26DEC010030-30",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 758.462,
+   "warn_price": 0.62,
+   "status": "MOVED",
+   "lead_s": 1.821,
+   "move_dollars": 0.03
+  },
+  {
+   "market": "KXBTC15M-26DEC010030-30",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 818.533,
+   "warn_price": 0.42,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC010030-30",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 792.817,
+   "warn_price": 0.47,
+   "status": "MOVED",
+   "lead_s": 7.454,
+   "move_dollars": 0.09
+  },
+  {
+   "market": "KXBTC15M-26DEC010030-30",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 839.813,
+   "warn_price": 0.75,
+   "status": "MOVED",
+   "lead_s": 3.064,
+   "move_dollars": 0.09
+  },
+  {
+   "market": "KXBTC15M-26DEC010045-45",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 781.681,
+   "warn_price": 0.901,
+   "status": "MOVED",
+   "lead_s": 20.523,
+   "move_dollars": 0.038
+  },
+  {
+   "market": "KXBTC15M-26DEC010045-45",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 840.902,
+   "warn_price": 0.996,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC010045-45",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 739.066,
+   "warn_price": 0.49,
+   "status": "MOVED",
+   "lead_s": 2.565,
+   "move_dollars": 0.04
+  },
+  {
+   "market": "KXBTC15M-26DEC010045-45",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 818.923,
+   "warn_price": 0.083,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC010115-15",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 729.904,
+   "warn_price": 0.32,
+   "status": "MOVED",
+   "lead_s": 1.399,
+   "move_dollars": 0.03
+  },
+  {
+   "market": "KXBTC15M-26DEC010115-15",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 786.026,
+   "warn_price": 0.22,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC010115-15",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 779.994,
+   "warn_price": 0.86,
+   "status": "MOVED",
+   "lead_s": 19.456,
+   "move_dollars": 0.03
+  },
+  {
+   "market": "KXBTC15M-26DEC010130-30",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 785.134,
+   "warn_price": 0.53,
+   "status": "MOVED",
+   "lead_s": 5.716,
+   "move_dollars": 0.03
+  },
+  {
+   "market": "KXBTC15M-26DEC010130-30",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 841.05,
+   "warn_price": 0.33,
+   "status": "MOVED",
+   "lead_s": 1.617,
+   "move_dollars": 0.19
+  },
+  {
+   "market": "KXBTC15M-26DEC010130-30",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 779.116,
+   "warn_price": 0.58,
+   "status": "MOVED",
+   "lead_s": 27.446,
+   "move_dollars": 0.11
+  },
+  {
+   "market": "KXBTC15M-26DEC010130-30",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 839.97,
+   "warn_price": 0.82,
+   "status": "MOVED",
+   "lead_s": 17.22,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26DEC010145-45",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 786.428,
+   "warn_price": 0.993,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC010215-15",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 780.154,
+   "warn_price": 0.8,
+   "status": "MOVED",
+   "lead_s": 7.906,
+   "move_dollars": 0.03
+  },
+  {
+   "market": "KXBTC15M-26DEC010215-15",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 742.975,
+   "warn_price": 0.69,
+   "status": "MOVED",
+   "lead_s": 6.445,
+   "move_dollars": 0.03
+  },
+  {
+   "market": "KXBTC15M-26DEC010215-15",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 782.9,
+   "warn_price": 0.21,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC010230-30",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 716.76,
+   "warn_price": 0.044,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC010230-30",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 789.389,
+   "warn_price": 0.978,
+   "status": "MOVED",
+   "lead_s": 18.388,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26DEC010245-45",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 779.384,
+   "warn_price": 0.983,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC010300-00",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 788.453,
+   "warn_price": 0.3,
+   "status": "MOVED",
+   "lead_s": 46.164,
+   "move_dollars": 0.11
+  },
+  {
+   "market": "KXBTC15M-26DEC010300-00",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 840.163,
+   "warn_price": 0.28,
+   "status": "MOVED",
+   "lead_s": 2.547,
+   "move_dollars": 0.56
+  },
+  {
+   "market": "KXBTC15M-26DEC010300-00",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 767.049,
+   "warn_price": 0.83,
+   "status": "MOVED",
+   "lead_s": 3.043,
+   "move_dollars": 0.03
+  },
+  {
+   "market": "KXBTC15M-26DEC010300-00",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 824.406,
+   "warn_price": 0.975,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC010315-15",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 780.357,
+   "warn_price": 0.086,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC010315-15",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 784.215,
+   "warn_price": 0.96,
+   "status": "MOVED",
+   "lead_s": 11.5,
+   "move_dollars": 0.026
+  },
+  {
+   "market": "KXBTC15M-26DEC010330-30",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 778.73,
+   "warn_price": 0.86,
+   "status": "MOVED",
+   "lead_s": 11.01,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26DEC010330-30",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 839.385,
+   "warn_price": 0.936,
+   "status": "MOVED",
+   "lead_s": 20.918,
+   "move_dollars": 0.035
+  },
+  {
+   "market": "KXBTC15M-26DEC010330-30",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 762.539,
+   "warn_price": 0.19,
+   "status": "MOVED",
+   "lead_s": 5.531,
+   "move_dollars": 0.03
+  },
+  {
+   "market": "KXBTC15M-26DEC010330-30",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 822.053,
+   "warn_price": 0.15,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC010400-00",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 783.725,
+   "warn_price": 0.977,
+   "status": "MOVED",
+   "lead_s": 15.745,
+   "move_dollars": 0.021
+  },
+  {
+   "market": "KXBTC15M-26DEC010400-00",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 723.76,
+   "warn_price": 0.058,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC010400-00",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 765.39,
+   "warn_price": 0.06,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC010415-15",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 793.474,
+   "warn_price": 0.8,
+   "status": "MOVED",
+   "lead_s": 7.868,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26DEC010415-15",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 842.759,
+   "warn_price": 0.941,
+   "status": "MOVED",
+   "lead_s": 5.703,
+   "move_dollars": 0.025
+  },
+  {
+   "market": "KXBTC15M-26DEC010415-15",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 742.265,
+   "warn_price": 0.28,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC010415-15",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 813.246,
+   "warn_price": 0.24,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC010430-30",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 809.449,
+   "warn_price": 0.35,
+   "status": "MOVED",
+   "lead_s": 1.856,
+   "move_dollars": 0.09
+  },
+  {
+   "market": "KXBTC15M-26DEC010430-30",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 841.133,
+   "warn_price": 0.82,
+   "status": "MOVED",
+   "lead_s": 25.765,
+   "move_dollars": 0.04
+  },
+  {
+   "market": "KXBTC15M-26DEC010430-30",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 760.041,
+   "warn_price": 0.8,
+   "status": "MOVED",
+   "lead_s": 8.633,
+   "move_dollars": 0.03
+  },
+  {
+   "market": "KXBTC15M-26DEC010430-30",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 848.6,
+   "warn_price": 0.25,
+   "status": "MOVED",
+   "lead_s": 1.677,
+   "move_dollars": 0.35
+  },
+  {
+   "market": "KXBTC15M-26DEC010515-15",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 778.481,
+   "warn_price": 0.929,
+   "status": "MOVED",
+   "lead_s": 1.856,
+   "move_dollars": 0.031
+  },
+  {
+   "market": "KXBTC15M-26DEC010515-15",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 845.341,
+   "warn_price": 0.986,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC010515-15",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 829.189,
+   "warn_price": 0.035,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC010515-15",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 829.189,
+   "warn_price": 0.035,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC010530-30",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 780.375,
+   "warn_price": 0.957,
+   "status": "MOVED",
+   "lead_s": 5.851,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26DEC010530-30",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 731.503,
+   "warn_price": 0.056,
+   "status": "MOVED",
+   "lead_s": 4.05,
+   "move_dollars": 0.022
+  },
+  {
+   "market": "KXBTC15M-26DEC010600-00",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 780.032,
+   "warn_price": 0.9,
+   "status": "MOVED",
+   "lead_s": 4.043,
+   "move_dollars": 0.044
+  },
+  {
+   "market": "KXBTC15M-26DEC010600-00",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 853.415,
+   "warn_price": 0.999,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC010615-15",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 784.132,
+   "warn_price": 0.75,
+   "status": "MOVED",
+   "lead_s": 6.132,
+   "move_dollars": 0.04
+  },
+  {
+   "market": "KXBTC15M-26DEC010615-15",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 839.353,
+   "warn_price": 0.984,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC010615-15",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 772.636,
+   "warn_price": 0.27,
+   "status": "MOVED",
+   "lead_s": 6.567,
+   "move_dollars": 0.1
+  },
+  {
+   "market": "KXBTC15M-26DEC010615-15",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 850.495,
+   "warn_price": 0.13,
+   "status": "MOVED",
+   "lead_s": 6.055,
+   "move_dollars": 0.04
+  },
+  {
+   "market": "KXBTC15M-26DEC010630-30",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 780.979,
+   "warn_price": 0.8,
+   "status": "MOVED",
+   "lead_s": 60.909,
+   "move_dollars": 0.1
+  },
+  {
+   "market": "KXBTC15M-26DEC010630-30",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 840.205,
+   "warn_price": 0.77,
+   "status": "MOVED",
+   "lead_s": 1.683,
+   "move_dollars": 0.13
+  },
+  {
+   "market": "KXBTC15M-26DEC010630-30",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 792.491,
+   "warn_price": 0.35,
+   "status": "MOVED",
+   "lead_s": 2.109,
+   "move_dollars": 0.06
+  },
+  {
+   "market": "KXBTC15M-26DEC010630-30",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 838.979,
+   "warn_price": 0.25,
+   "status": "MOVED",
+   "lead_s": 15.452,
+   "move_dollars": 0.33
+  },
+  {
+   "market": "KXBTC15M-26DEC010645-45",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 784.412,
+   "warn_price": 0.35,
+   "status": "MOVED",
+   "lead_s": 50.322,
+   "move_dollars": 0.08
+  },
+  {
+   "market": "KXBTC15M-26DEC010645-45",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 862.86,
+   "warn_price": 0.35,
+   "status": "MOVED",
+   "lead_s": 5.165,
+   "move_dollars": 0.13
+  },
+  {
+   "market": "KXBTC15M-26DEC010645-45",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 788.445,
+   "warn_price": 0.77,
+   "status": "MOVED",
+   "lead_s": 14.928,
+   "move_dollars": 0.05
+  },
+  {
+   "market": "KXBTC15M-26DEC010645-45",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 839.83,
+   "warn_price": 0.8,
+   "status": "MOVED",
+   "lead_s": 4.748,
+   "move_dollars": 0.04
+  },
+  {
+   "market": "KXBTC15M-26DEC010700-00",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 723.846,
+   "warn_price": 0.16,
+   "status": "MOVED",
+   "lead_s": 20.728,
+   "move_dollars": 0.07
+  },
+  {
+   "market": "KXBTC15M-26DEC010700-00",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 795.712,
+   "warn_price": 0.081,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC010700-00",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 783.223,
+   "warn_price": 0.962,
+   "status": "MOVED",
+   "lead_s": 31.172,
+   "move_dollars": 0.021
+  },
+  {
+   "market": "KXBTC15M-26DEC010715-15",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 816.922,
+   "warn_price": 0.959,
+   "status": "MOVED",
+   "lead_s": 4.504,
+   "move_dollars": 0.029
+  },
+  {
+   "market": "KXBTC15M-26DEC010715-15",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 745.922,
+   "warn_price": 0.055,
+   "status": "MOVED",
+   "lead_s": 55.724,
+   "move_dollars": 0.175
+  },
+  {
+   "market": "KXBTC15M-26DEC010715-15",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 796.22,
+   "warn_price": 0.037,
+   "status": "MOVED",
+   "lead_s": 4.395,
+   "move_dollars": 0.026
+  },
+  {
+   "market": "KXBTC15M-26DEC010730-30",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 784.325,
+   "warn_price": 0.11,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC010730-30",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 803.086,
+   "warn_price": 0.065,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC010730-30",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 789.161,
+   "warn_price": 0.966,
+   "status": "MOVED",
+   "lead_s": 42.013,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26DEC010730-30",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 841.217,
+   "warn_price": 0.999,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC010745-45",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 788.295,
+   "warn_price": 0.85,
+   "status": "MOVED",
+   "lead_s": 3.663,
+   "move_dollars": 0.067
+  },
+  {
+   "market": "KXBTC15M-26DEC010745-45",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 839.99,
+   "warn_price": 0.975,
+   "status": "MOVED",
+   "lead_s": 29.708,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26DEC010745-45",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 756.901,
+   "warn_price": 0.14,
+   "status": "MOVED",
+   "lead_s": 12.666,
+   "move_dollars": 0.08
+  },
+  {
+   "market": "KXBTC15M-26DEC010745-45",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 816.393,
+   "warn_price": 0.13,
+   "status": "MOVED",
+   "lead_s": 1.332,
+   "move_dollars": 0.05
+  },
+  {
+   "market": "KXBTC15M-26DEC010800-00",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 750.992,
+   "warn_price": 0.89,
+   "status": "MOVED",
+   "lead_s": 8.407,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26DEC010800-00",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 825.606,
+   "warn_price": 0.32,
+   "status": "MOVED",
+   "lead_s": 4.122,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26DEC010800-00",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 792.088,
+   "warn_price": 0.18,
+   "status": "MOVED",
+   "lead_s": 3.207,
+   "move_dollars": 0.14
+  },
+  {
+   "market": "KXBTC15M-26DEC010800-00",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 840.124,
+   "warn_price": 0.75,
+   "status": "MOVED",
+   "lead_s": 1.234,
+   "move_dollars": 0.03
+  },
+  {
+   "market": "KXBTC15M-26DEC010815-15",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 726.728,
+   "warn_price": 0.14,
+   "status": "MOVED",
+   "lead_s": 2.563,
+   "move_dollars": 0.04
+  },
+  {
+   "market": "KXBTC15M-26DEC010815-15",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 793.218,
+   "warn_price": 0.978,
+   "status": "MOVED",
+   "lead_s": 17.792,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26DEC010900-00",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 744.304,
+   "warn_price": 0.46,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC010900-00",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 804.702,
+   "warn_price": 0.3,
+   "status": "MOVED",
+   "lead_s": 2.706,
+   "move_dollars": 0.03
+  },
+  {
+   "market": "KXBTC15M-26DEC010900-00",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 780.187,
+   "warn_price": 0.82,
+   "status": "MOVED",
+   "lead_s": 2.011,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26DEC010900-00",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 839.442,
+   "warn_price": 0.968,
+   "status": "MOVED",
+   "lead_s": 4.682,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26DEC010930-30",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 764.058,
+   "warn_price": 0.78,
+   "status": "MOVED",
+   "lead_s": 1.015,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26DEC010930-30",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 779.939,
+   "warn_price": 0.44,
+   "status": "MOVED",
+   "lead_s": 1.556,
+   "move_dollars": 0.07
+  },
+  {
+   "market": "KXBTC15M-26DEC010930-30",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 840.277,
+   "warn_price": 0.923,
+   "status": "MOVED",
+   "lead_s": 1.143,
+   "move_dollars": 0.026
+  },
+  {
+   "market": "KXBTC15M-26DEC010945-45",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 778.458,
+   "warn_price": 0.9,
+   "status": "MOVED",
+   "lead_s": 33.551,
+   "move_dollars": 0.03
+  },
+  {
+   "market": "KXBTC15M-26DEC010945-45",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 840.916,
+   "warn_price": 0.993,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC010945-45",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 743.217,
+   "warn_price": 0.23,
+   "status": "MOVED",
+   "lead_s": 1.372,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26DEC010945-45",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 797.533,
+   "warn_price": 0.19,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC011045-45",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 736.099,
+   "warn_price": 0.24,
+   "status": "MOVED",
+   "lead_s": 7.485,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26DEC011045-45",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 780.616,
+   "warn_price": 0.89,
+   "status": "MOVED",
+   "lead_s": 5.663,
+   "move_dollars": 0.034
+  },
+  {
+   "market": "KXBTC15M-26DEC011045-45",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 840.09,
+   "warn_price": 0.991,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC011145-45",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 760.427,
+   "warn_price": 0.75,
+   "status": "MOVED",
+   "lead_s": 1.897,
+   "move_dollars": 0.04
+  },
+  {
+   "market": "KXBTC15M-26DEC011145-45",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 816.968,
+   "warn_price": 0.18,
+   "status": "MOVED",
+   "lead_s": 1.088,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26DEC011145-45",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 840.172,
+   "warn_price": 0.33,
+   "status": "MOVED",
+   "lead_s": 2.208,
+   "move_dollars": 0.18
+  },
+  {
+   "market": "KXBTC15M-26DEC011200-00",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 866.924,
+   "warn_price": 0.996,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC011200-00",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 866.924,
+   "warn_price": 0.996,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC011200-00",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 853.521,
+   "warn_price": 0.04,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC011200-00",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 853.521,
+   "warn_price": 0.04,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC011230-30",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 660.273,
+   "warn_price": 0.048,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC011315-15",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 680.567,
+   "warn_price": 0.045,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC011400-00",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 759.294,
+   "warn_price": 0.9,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC011400-00",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 785.547,
+   "warn_price": 0.23,
+   "status": "MOVED",
+   "lead_s": 6.427,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26DEC011400-00",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 839.278,
+   "warn_price": 0.77,
+   "status": "MOVED",
+   "lead_s": 2.339,
+   "move_dollars": 0.06
+  },
+  {
+   "market": "KXBTC15M-26DEC011415-15",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 830.037,
+   "warn_price": 0.981,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC011415-15",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 847.957,
+   "warn_price": 0.997,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC011415-15",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 814.46,
+   "warn_price": 0.05,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC011415-15",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 814.46,
+   "warn_price": 0.05,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC011430-30",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 729.624,
+   "warn_price": 0.081,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC011430-30",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 801.109,
+   "warn_price": 0.08,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC011430-30",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 783.09,
+   "warn_price": 0.95,
+   "status": "MOVED",
+   "lead_s": 32.693,
+   "move_dollars": 0.025
+  },
+  {
+   "market": "KXBTC15M-26DEC011430-30",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 840.184,
+   "warn_price": 0.998,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC011445-45",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 782.0,
+   "warn_price": 0.83,
+   "status": "MOVED",
+   "lead_s": 5.495,
+   "move_dollars": 0.03
+  },
+  {
+   "market": "KXBTC15M-26DEC011445-45",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 853.056,
+   "warn_price": 0.969,
+   "status": "MOVED",
+   "lead_s": 3.885,
+   "move_dollars": 0.023
+  },
+  {
+   "market": "KXBTC15M-26DEC011445-45",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 774.924,
+   "warn_price": 0.47,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC011445-45",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 834.971,
+   "warn_price": 0.075,
+   "status": "MOVED",
+   "lead_s": 1.36,
+   "move_dollars": 0.035
+  },
+  {
+   "market": "KXBTC15M-26DEC011530-30",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 782.353,
+   "warn_price": 0.87,
+   "status": "MOVED",
+   "lead_s": 1.945,
+   "move_dollars": 0.054
+  },
+  {
+   "market": "KXBTC15M-26DEC011530-30",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 752.474,
+   "warn_price": 0.24,
+   "status": "MOVED",
+   "lead_s": 6.224,
+   "move_dollars": 0.11
+  },
+  {
+   "market": "KXBTC15M-26DEC011545-45",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 753.127,
+   "warn_price": 0.71,
+   "status": "MOVED",
+   "lead_s": 14.888,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26DEC011545-45",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 790.396,
+   "warn_price": 0.2,
+   "status": "MOVED",
+   "lead_s": 1.951,
+   "move_dollars": 0.06
+  },
+  {
+   "market": "KXBTC15M-26DEC011545-45",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 838.489,
+   "warn_price": 0.71,
+   "status": "MOVED",
+   "lead_s": 1.124,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26DEC011600-00",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 745.747,
+   "warn_price": 0.067,
+   "status": "MOVED",
+   "lead_s": 6.097,
+   "move_dollars": 0.031
+  },
+  {
+   "market": "KXBTC15M-26DEC011600-00",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 778.845,
+   "warn_price": 0.942,
+   "status": "MOVED",
+   "lead_s": 19.863,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26DEC011630-30",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 778.763,
+   "warn_price": 0.931,
+   "status": "MOVED",
+   "lead_s": 10.24,
+   "move_dollars": 0.04
+  },
+  {
+   "market": "KXBTC15M-26DEC011630-30",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 766.707,
+   "warn_price": 0.2,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC011645-45",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 756.427,
+   "warn_price": 0.13,
+   "status": "MOVED",
+   "lead_s": 55.712,
+   "move_dollars": 0.1
+  },
+  {
+   "market": "KXBTC15M-26DEC011645-45",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 816.597,
+   "warn_price": 0.19,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC011645-45",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 779.544,
+   "warn_price": 0.926,
+   "status": "MOVED",
+   "lead_s": 61.317,
+   "move_dollars": 0.021
+  },
+  {
+   "market": "KXBTC15M-26DEC011645-45",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 839.621,
+   "warn_price": 0.94,
+   "status": "MOVED",
+   "lead_s": 2.368,
+   "move_dollars": 0.027
+  },
+  {
+   "market": "KXBTC15M-26DEC011700-00",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 794.963,
+   "warn_price": 0.967,
+   "status": "MOVED",
+   "lead_s": 11.21,
+   "move_dollars": 0.021
+  },
+  {
+   "market": "KXBTC15M-26DEC011700-00",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 778.956,
+   "warn_price": 0.059,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC011730-30",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 729.926,
+   "warn_price": 0.2,
+   "status": "MOVED",
+   "lead_s": 1.018,
+   "move_dollars": 0.03
+  },
+  {
+   "market": "KXBTC15M-26DEC011730-30",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 780.126,
+   "warn_price": 0.969,
+   "status": "MOVED",
+   "lead_s": 14.37,
+   "move_dollars": 0.022
+  },
+  {
+   "market": "KXBTC15M-26DEC011800-00",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 778.708,
+   "warn_price": 0.992,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC011815-15",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 718.524,
+   "warn_price": 0.3,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC011815-15",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 781.36,
+   "warn_price": 0.977,
+   "status": "MOVED",
+   "lead_s": 15.934,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26DEC011945-45",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 849.617,
+   "warn_price": 0.3,
+   "status": "MOVED",
+   "lead_s": 2.103,
+   "move_dollars": 0.23
+  },
+  {
+   "market": "KXBTC15M-26DEC011945-45",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 849.617,
+   "warn_price": 0.3,
+   "status": "MOVED",
+   "lead_s": 2.103,
+   "move_dollars": 0.23
+  },
+  {
+   "market": "KXBTC15M-26DEC011945-45",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 865.671,
+   "warn_price": 0.906,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC011945-45",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 865.671,
+   "warn_price": 0.906,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC012000-00",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 779.808,
+   "warn_price": 0.944,
+   "status": "MOVED",
+   "lead_s": 18.123,
+   "move_dollars": 0.026
+  },
+  {
+   "market": "KXBTC15M-26DEC012000-00",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 736.35,
+   "warn_price": 0.13,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC012045-45",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 777.412,
+   "warn_price": 0.61,
+   "status": "MOVED",
+   "lead_s": 1.243,
+   "move_dollars": 0.08
+  },
+  {
+   "market": "KXBTC15M-26DEC012045-45",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 823.146,
+   "warn_price": 0.28,
+   "status": "MOVED",
+   "lead_s": 23.559,
+   "move_dollars": 0.18
+  },
+  {
+   "market": "KXBTC15M-26DEC012045-45",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 805.295,
+   "warn_price": 0.67,
+   "status": "MOVED",
+   "lead_s": 1.858,
+   "move_dollars": 0.21
+  },
+  {
+   "market": "KXBTC15M-26DEC012045-45",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 839.043,
+   "warn_price": 0.85,
+   "status": "MOVED",
+   "lead_s": 3.083,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26DEC012115-15",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 779.906,
+   "warn_price": 0.68,
+   "status": "MOVED",
+   "lead_s": 77.54,
+   "move_dollars": 0.12
+  },
+  {
+   "market": "KXBTC15M-26DEC012115-15",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 840.277,
+   "warn_price": 0.49,
+   "status": "MOVED",
+   "lead_s": 1.402,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26DEC012115-15",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 789.939,
+   "warn_price": 0.48,
+   "status": "MOVED",
+   "lead_s": 2.377,
+   "move_dollars": 0.04
+  },
+  {
+   "market": "KXBTC15M-26DEC012115-15",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 844.821,
+   "warn_price": 0.55,
+   "status": "MOVED",
+   "lead_s": 4.255,
+   "move_dollars": 0.03
+  },
+  {
+   "market": "KXBTC15M-26DEC012130-30",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 794.513,
+   "warn_price": 0.22,
+   "status": "MOVED",
+   "lead_s": 43.51,
+   "move_dollars": 0.07
+  },
+  {
+   "market": "KXBTC15M-26DEC012130-30",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 839.682,
+   "warn_price": 0.12,
+   "status": "MOVED",
+   "lead_s": 2.872,
+   "move_dollars": 0.12
+  },
+  {
+   "market": "KXBTC15M-26DEC012130-30",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 780.842,
+   "warn_price": 0.84,
+   "status": "MOVED",
+   "lead_s": 11.201,
+   "move_dollars": 0.04
+  },
+  {
+   "market": "KXBTC15M-26DEC012130-30",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 854.354,
+   "warn_price": 0.84,
+   "status": "MOVED",
+   "lead_s": 1.414,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26DEC012215-15",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 780.877,
+   "warn_price": 0.95,
+   "status": "MOVED",
+   "lead_s": 28.47,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26DEC012215-15",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 840.244,
+   "warn_price": 0.98,
+   "status": "MOVED",
+   "lead_s": 11.566,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26DEC012215-15",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 745.955,
+   "warn_price": 0.029,
+   "status": "MOVED",
+   "lead_s": 10.775,
+   "move_dollars": 0.033
+  },
+  {
+   "market": "KXBTC15M-26DEC012215-15",
+   "side": "DOWN",
+   "window_s": 60,
+   "warn_t": 823.19,
+   "warn_price": 0.089,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC012230-30",
+   "side": "UP",
+   "window_s": 120,
+   "warn_t": 732.331,
+   "warn_price": 0.24,
+   "status": "MOVED",
+   "lead_s": 4.3,
+   "move_dollars": 0.02
+  },
+  {
+   "market": "KXBTC15M-26DEC012230-30",
+   "side": "UP",
+   "window_s": 60,
+   "warn_t": 796.083,
+   "warn_price": 0.16,
+   "status": "CENSORED",
+   "lead_s": null,
+   "move_dollars": null
+  },
+  {
+   "market": "KXBTC15M-26DEC012230-30",
+   "side": "DOWN",
+   "window_s": 120,
+   "warn_t": 779.521,
+   "warn_price": 0.87,
+   "status": "MOVED",
+   "lead_s": 1.013,
+   "move_dollars": 0.02
+  }
+ ]
+}

@@ -118,6 +118,14 @@ evidence of rollover across at least three consecutive closes, not of settled ou
 **Unresolved:** the cause of the silent worker exits. Next step is to read `logs/*_supervised.err` after the next
 exit. The starter's Startup launcher is in place. A reboot test was not run (owner forbids restarting Windows).
 
+**Later finding (18:19–18:25 UTC):** the feature recorder stopped writing heartbeats at 18:19:14 with
+2,562,230 records processed and rss 74.8 MB. The supervisor stopped it as stale (heartbeat age 345.8 s) and relaunched it
+at 18:25:00. The new error log is still empty, so this is a silent hang, not a crash. The likely cause is that one
+`mon.step()` call processes the whole backlog before returning, so the heartbeat stops during the catch-up. The
+catch-up volume is visible in the counts (302,069 records, then 2.27 M within a minute). This is the bounded-processing
+problem the owner flagged. The fix (cap records per step and checkpoint between steps) is in the recorder in
+`wt-road90-pr49`, not yet implemented.
+
 **Telegram:** FINAL 5 MIN is delivering (88 `SENT` in the last 24 h, latest 8 minutes before the check). No other
 category was restored, and no test message was sent in this pass.
 

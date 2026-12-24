@@ -100,3 +100,45 @@ def test_four_specialists_fit_and_calibrate_with_matching_feature_schema():
         assert history.probability(cal[-2][1], name, model) == 1.
     outside_late_scope = (.15, *cal[-1][1][1:])
     assert history.probability(outside_late_scope, "low_price_late", models["low_price_late"]) is None
+
+
+def test_preregistered_operating_points_preserve_unresolved_and_use_first_warning_per_market():
+    from research_road94_selective import Row
+
+    rows = [
+        Row("A", 0., 30, "UP", (.001,), .20, (1, 1, 1, 1), 0, 30., .15, 16.),
+        Row("A", 0., 35, "DOWN", (.08,), .3, (1, 1, 1, 1), 0, 30., .14, 16.),
+        Row("B", 900., 30, "DOWN", (.006,), .2, (1, None, None, None), None, None, None, None),
+        Row("C", 1800., 30, "UP", (.001,), .2, (1, 1, 1, 1), 0, 31., .15, 16.),
+    ]
+    got = history.operating_points(rows, [.83, .95, .91, None], 5, include_price_bands=True)
+    assert list(got) == ["0.80", "0.85", "0.90", "0.94"]
+    assert got["0.90"]["precision_conservative"] == .5
+    assert got["0.90"]["unresolved_warnings"] == 1
+    assert got["0.90"]["precision_goal_diagnostics"] == dict.fromkeys(got, None)
+    assert got["0.80"]["recall"] == .5
+    assert got["0.80"]["price_bands"]["≤0.1%"]["warning_markets"] == 1
+    assert got["0.94"]["price_bands"]["≤0.1%"]["warning_markets"] == 0
+
+
+def test_subpenny_admission_honors_displayed_liquidity_and_round_trip_fees():
+    from research_road94_flip_appreciation import economic_target
+    from research_scalp_execution_audit import price
+
+    row = {"t": 10., "quote_age": 0., "ub": .0005, "ua": .001, "ubs": 4., "uas": 1.}
+    assert price(row, "UP", 10., entry=True) == .001
+    assert price(dict(row, uas=.5), "UP", 10., entry=True) is None
+    assert not economic_target(.001, .031, 1., .005)
+    assert economic_target(.001, .032, 1., .005)
+
+
+def test_missing_features_leave_subpenny_decisions_in_checkpoint_coverage(tmp_path):
+    labels = [[.09, [1, None, None, None], None, None, None, None]] * len(history.MANUAL)
+    with closing(history.open_cache(tmp_path/"coverage.sqlite", {"phase": "fixture"})) as db:
+        with db:
+            db.execute("INSERT INTO markets VALUES (0, 'X', 1)")
+            db.execute("INSERT INTO decisions VALUES (0, 'UP', 30, 'null', ?, .0005, NULL, .001)",
+                       (json.dumps(labels),))
+        report = history.assess(db, {})
+        assert report["entry_price_coverage"]["≤0.1%"] == {"decisions": 1, "missing_features": 1}
+        assert report["execution"]["5"]["eligible_rows"] == 1

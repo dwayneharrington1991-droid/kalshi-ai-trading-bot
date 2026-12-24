@@ -8,7 +8,12 @@ from pathlib import Path
 
 import pytest
 
-MAIN = Path(os.environ.get("ROAD90_MAIN_SCRIPTS", "C:/Users/dj_he/kalshi-bot-dev/wt-pr21/scripts"))
+MAIN = os.environ.get("ROAD90_MAIN_SCRIPTS")
+if MAIN is None:
+    pytest.skip("requires the separate V0 monitor checkout via ROAD90_MAIN_SCRIPTS", allow_module_level=True)
+MAIN = Path(MAIN)
+if not (MAIN / "research_road90_flip_monitor.py").is_file():
+    raise ValueError("ROAD90_MAIN_SCRIPTS does not contain the V0 monitor")
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 os.environ["ROAD90_MAIN_SCRIPTS"] = str(MAIN)

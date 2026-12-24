@@ -174,3 +174,22 @@ category was restored, and no test message was sent in this pass.
 - **Not done:** training the four specialists on the 231-market packet (blocked on fee evidence and on PR #46
   descriptor assembly); the PR #50 pipeline on those markets; any qualified FLIP Telegram delivery (no model has passed
   its registered gates on verified data); scoring of MASTER AI, Engines A–K and FINAL 1 MIN.
+
+## Command 90317 — fee-independent base rates (gross, unvalidated)
+
+Source: `flip_specialist_outcomes_v2.jsonl` (recorder output, `fee_status` unverified). Rows with decision time on or
+after 2026-12-22 00:00 UTC only. That excludes the 90301 study windows (Dec 17–21) and the protected span. Gross appreciation
+is the modelled bid move against the entry ask, before fees. These are unconditional base rates of all specialist
+decision rows, not model predictions. The threshold of +5 cents is descriptive only, not a target.
+
+- Distinct markets in this window: about 36–40 per band, so roughly 40 markets in total. The sample is small.
+- Share of decision rows with gross appreciation of at least +5c, at 10 s / 30 s / 60 s:
+  0.1–1%: 0.1% / 0.0% / 0.1% (n≈1.8k / 1.4k / 0.9k rows, 26–32 / 21 / 14 markets);
+  1–3%: 1.2% / 1.6% / 2.1%; 3–5%: 1.5% / 5.3% / 6.7%; 5–10%: 3.7% / 7.9% / 11.5%;
+  10–20%: 8.7% / 17.9% / 24.2%; 20–100%: 10.1% / 19.9% / 28.0%.
+- Rows overlap heavily within each market. These rates are not independent-market precision.
+- No model was fitted or qualified on these numbers. The V0 rule's 74–84% figures measure a same-contract ask fade, not
+  executable appreciation, and are not reported as FLIP precision.
+
+Not done in this pass: the durable resumable checkpoint for the feature recorder (its catch-up queue is in memory, so a
+restart falls back to the newest file); the PR #51 packet with verified fees; PR #50/#53 fits; any Telegram qualification.

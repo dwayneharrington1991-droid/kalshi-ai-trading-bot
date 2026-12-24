@@ -25,10 +25,13 @@ def _items(output):
     return output if isinstance(output, list) else [output]
 
 
-def load_probability_rows(shadow_log: Path, horizon_s: float = LABEL_HORIZON_S) -> list:
-    rows = []
+def iter_probability_rows(shadow_log: Path, horizon_s: float = LABEL_HORIZON_S):
     with open(shadow_log, encoding="utf-8") as fh:
-        for line in fh:
+        while line := fh.readline(1024 * 1024 + 1):
+            if len(line) > 1024 * 1024:
+                raise ValueError("shadow row exceeds streaming budget")
+            if not line.endswith("\n"):
+                break
             if not line.strip():
                 continue
             rec = json.loads(line)
@@ -39,9 +42,12 @@ def load_probability_rows(shadow_log: Path, horizon_s: float = LABEL_HORIZON_S) 
                     continue
                 if float(o.get("horizon_s") or -1) != float(horizon_s):
                     continue                      # horizon must match the registered label
-                rows.append({"t": float(o["decision_t"]), "engine_id": o["engine_id"], "probability": float(o["probability"]),
-                             "market_ticker": o["market_ticker"], "side": o["side"], "horizon_s": float(horizon_s)})
-    return rows
+                yield {"t": float(o["decision_t"]), "engine_id": o["engine_id"], "probability": float(o["probability"]),
+                             "market_ticker": o["market_ticker"], "side": o["side"], "horizon_s": float(horizon_s)}
+
+
+def load_probability_rows(shadow_log: Path, horizon_s: float = LABEL_HORIZON_S) -> list:
+    return list(iter_probability_rows(shadow_log, horizon_s))
 
 
 def attach_ask_rise_labels(rows: list, ask_series: dict) -> list:

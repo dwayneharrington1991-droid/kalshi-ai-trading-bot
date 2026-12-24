@@ -24,16 +24,19 @@ def fit_weights(rows: list, *, train_end_t: float, scored_start_t: float, min_n_
         if r.get("label") not in (0, 1) or r.get("probability") is None:
             continue
         by_engine.setdefault(r["engine_id"], []).append(r)
-    if not by_engine:
+    groups = [(e, len(v), sum((r["probability"] - r["label"]) ** 2 for r in v) / len(v))
+              for e, v in by_engine.items()]
+    return fit_brier_stats(groups, train_end_t, min_n_per_engine)
+
+
+def fit_brier_stats(groups, train_end_t, min_n_per_engine):
+    if not groups:
         return {"status": "awaiting_data", "reason": "no labelled train rows"}
-    short = {e: len(v) for e, v in by_engine.items() if len(v) < min_n_per_engine}
+    short = {e: n for e, n, _ in groups if n < min_n_per_engine}
     if short:
         return {"status": "awaiting_data", "reason": "below minimum sample", "short": short}
-    raw = {}
-    for e, v in by_engine.items():
-        brier = sum((r["probability"] - r["label"]) ** 2 for r in v) / len(v)
-        raw[e] = 1.0 / (brier + EPS)
+    raw = {e: 1.0 / (brier + EPS) for e, _, brier in groups}
     total = sum(raw.values())
-    weights = {e: w / total for e, w in raw.items()}
-    return {"status": "fitted", "weights": weights, "fitted_on_end_t": float(train_end_t),
-            "n_train": {e: len(v) for e, v in by_engine.items()}, "claim": "fit on train split only; no accuracy claim"}
+    return {"status": "fitted", "weights": {e: w / total for e, w in raw.items()},
+            "fitted_on_end_t": float(train_end_t), "n_train": {e: n for e, n, _ in groups},
+            "claim": "fit on train split only; no accuracy claim"}

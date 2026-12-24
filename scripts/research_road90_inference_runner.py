@@ -11,6 +11,7 @@ The emitted_at field equals decision_t: this is a replay, and no wall clock is r
 from __future__ import annotations
 
 import json
+from math import ceil
 import sys
 from pathlib import Path
 
@@ -23,11 +24,14 @@ import research_road90_engine_c_adapter as EC  # noqa: E402
 SCHEMA = "road90-inference-record/1"
 
 
-def snapshot(paths, ticker: str, decision_t: float):
+def snapshot(paths, ticker: str, decision_t: float, *, grid_length=None):
     """Return (states, skipped_after_T) for one ticker using only messages received at or before decision_t."""
     book = None
     states = []
     skipped = 0
+    bucket = None
+    if grid_length is not None and not 1 <= grid_length <= 512:
+        raise ValueError("unsupported snapshot grid length")
     for path in sorted(paths):
         for rec in BK.iter_records(Path(path)):
             rtype = rec.get("type")
@@ -54,10 +58,23 @@ def snapshot(paths, ticker: str, decision_t: float):
                 continue
             if not book.valid:
                 states.clear()          # no window may span an invalid period
+                bucket = None
                 continue
             lv = TN.levels_if_valid(book)
             if lv is not None:
-                states.append((received, lv))
+                if grid_length is None:
+                    states.append((received, lv))
+                else:
+                    # Preserve the last actual receipt at every integer grid
+                    # point, including the state preceding the first point.
+                    next_bucket = max(1 - grid_length, ceil(received - decision_t))
+                    if states and received < states[-1][0]:
+                        raise ValueError("out-of-order receipt in shadow snapshot")
+                    if next_bucket == bucket:
+                        states[-1] = received, lv
+                    else:
+                        states.append((received, lv))
+                        bucket = next_bucket
     return states, skipped
 
 
@@ -68,8 +85,9 @@ def load_predictors() -> tuple:
     return manifest, loaded
 
 
-def run(paths, ticker: str, decision_t: float, out: Path | None = None, preloaded: tuple | None = None) -> dict:
-    states, skipped = snapshot(paths, ticker, decision_t)
+def run(paths, ticker: str, decision_t: float, out: Path | None = None, preloaded: tuple | None = None,
+        snapshot_fn=None) -> dict:
+    states, skipped = (snapshot_fn or snapshot)(paths, ticker, decision_t)
     manifest, loaded = preloaded if preloaded is not None else load_predictors()
     outputs = []
     for name in manifest["architectures"]:

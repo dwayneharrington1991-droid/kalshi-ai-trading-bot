@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import gzip
 import json
-import zlib
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
@@ -78,21 +77,27 @@ class Book:
 def iter_records(path: Path):
     """Yield records from a recording file. A partially written last line is ignored; files still
     being written are read up to their last complete flush."""
-    raw = path.read_bytes()
-    if raw[:2] != b"\x1f\x8b":
-        text = raw.decode("utf-8", "replace")          # plain-text .jsonl (previously raised zlib.error)
-    else:
+    with path.open("rb") as raw:
+        signature = raw.read(2)
+        raw.seek(0)
+        stream = gzip.GzipFile(fileobj=raw) if signature == b"\x1f\x8b" else raw
         try:
-            text = gzip.decompress(raw).decode("utf-8")
-        except (OSError, EOFError, zlib.error):
-            text = zlib.decompressobj(16 + zlib.MAX_WBITS).decompress(raw).decode("utf-8", "replace")
-    lines = text.split("\n")
-    for line in lines[:-1]:  # the final element is an incomplete line or empty
-        if line.strip():
-            try:
-                yield json.loads(line)
-            except json.JSONDecodeError:
-                continue
+            while line := stream.readline(1024 * 1024 + 1):
+                if len(line) > 1024 * 1024:
+                    raise ValueError("recording row exceeds streaming budget")
+                if not line.endswith(b"\n"):
+                    break
+                if line.strip():
+                    try:
+                        yield json.loads(line)
+                    except (UnicodeDecodeError, json.JSONDecodeError):
+                        continue
+        except EOFError:
+            if not path.name.endswith(".partial"):
+                raise
+        finally:
+            if stream is not raw:
+                stream.close()
 
 
 def replay(paths) -> dict:

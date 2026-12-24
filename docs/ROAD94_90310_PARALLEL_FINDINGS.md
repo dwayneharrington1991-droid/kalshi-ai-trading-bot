@@ -22,20 +22,20 @@ I did not re-enable MINUTE-6 delivery. Doing so would contradict the owner polic
 
 | Window | Directional calls (coverage of all decisions) | Settled | MINUTE-6 hit vs official | Matched favourite baseline (market mid) | Matched BTC-vs-threshold baseline |
 |---|---|---|---|---|---|
-| 24 h | 12 (13.8%) | 8 | 8/8 = 100.0% | 8/8 = 100.0% | 100.0% |
-| 72 h | 48 (17.3%) | 44 | 42/44 = 95.5% | 95.5% | 95.5% |
-| 7 d | 113 (17.2%) | 109 | 100/109 = 91.7% | 91.7% | 91.7% |
-| All history | 545 (18.2%) | see note | see note | see note | see note |
+| 24 h | 12 (13.8%) | 12 | 12/12 = 100.0% | 100.0% | 100.0% |
+| 72 h | 48 (17.3%) | 48 | 46/48 = 95.8% | 95.8% | 95.8% |
+| 7 d | 113 (17.2%) | 113 | 104/113 = 92.0% | 92.0% | 92.0% |
+| All history | 545 (18.2%) | 545 | 489/545 = 89.7% | 89.7% | 89.7% |
 
-- Call-level check: every directional call (205 of 205 settled at the time of the check) agrees with the market favourite
-  at decision time, and with the BTC-vs-threshold sign. MINUTE-6 is effectively restating the favoured side.
-- Market favourite was right on 185 of 205 settled directional calls (90.2%). The UP base rate of those markets was
-  48.8% (all history at the time of the check).
-- Calibration (consensus confidence bins, settled directional calls): 0.7–0.8: 85.0% (n=40); 0.8–0.9: 88.5% (n=122);
-  0.9–1.0: 100.0% (n=43). These bins are high because the markets were already priced at the same side.
+- Call-level check (all 545 settled directional calls): every call agrees with the market favourite at decision time
+  (mid of Kalshi UP bid/ask above 0.5), and with the BTC-vs-threshold sign. MINUTE-6 is restating the favoured side.
+- The stored outcome column agrees with the official settlement on all 545 calls (0 conflicts).
+- Market favourite was right on 489 of 545 (89.7%). Settled UP base rate 48.8% for all history.
+- Calibration (consensus confidence bins, all 545 settled calls): 0.7–0.8: 81.9% (n=105); 0.8–0.9: 88.7% (n=326);
+  0.9–1.0: 100.0% (n=114). These bins are high because the markets were already priced at the same side.
 - Timing: lock 5.0–53.6 s after cutoff, all 3,002 locked before close. No lookahead found in the timestamps.
-- Note: the all-history row is provisional. The official-settlement fetch for all 3,002 tickers was still running at
-  the time of writing (2,403 finalized).
+- Coverage: 545 of 3,002 decisions (18.2%) were directional; the rest were WAIT.
+- Official settlement: all 3,002 MINUTE-6 tickers finalized via the public Kalshi endpoint, read at 18:22 UTC.
 
 Conclusion: no evidence that MINUTE-6 adds information beyond the Kalshi favourite. The 92% figure is not a validated
 edge and must not be presented as one.
@@ -128,9 +128,11 @@ category was restored, and no test message was sent in this pass.
 - Protected-span check: no eligible file starts before the 2026-12-17 18:00 UTC boundary. The one file starting
   nearest the boundary, `ws_1797532356`, begins 1,956 s after it. The file just before it, `ws_1797528756`, overlaps
   the boundary and is not in the list.
-- Market count: running over the 64 files (`market_count_90310.json`, written on completion). Each file holds about
-  4–5 KXBTC15M markets. These are markets observed in the recordings, not eligible training markets. Eligibility
-  still needs official settlement evidence attached per market.
+- Market count: 231 unique KXBTC15M markets appear in the 64 files (per-file 1–5). Official settlement via the public
+  Kalshi endpoint: all 231 finalized (114 YES, 117 NO), read 18:23 UTC. Those are the markets that have settlement
+  evidence for the packet. Still missing for the packet: verified fee documents, receipt and exchange clock
+  verification per market, depth fields and immutable digests. The count is in `market_count_90310.json` in the scratchpad
+  (not committed).
 - Fee evidence: none. The FLIP outcome ledger's `fee_status` field reads `unverified_official_schedule_not_retrieved`.
   The official PDF needs a manual download (owner action). PR #51's exporter stays blocked until then.
 

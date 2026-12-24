@@ -1,0 +1,143 @@
+# ROAD 94 — COMMAND 90310 parallel execution findings (2026-12-24, UTC)
+
+Research only. No trading, no production change, no fee value invented. Counts below were read from production with
+read-only queries (sqlite `mode=ro`) and recomputed locally. Official outcomes are from the public Kalshi market
+endpoint (`result`, `status`), not from production tables.
+
+## Priority 1 — MINUTE-6 FINAL
+
+**Answer: MINUTE-6 FINAL is not reaching Telegram, and this is by owner policy, not a fault.**
+
+- `telegram_policy.py` (owner policy 2026-12-02, live copy in `/home/opc/dual-ai-alerts`) lists "minute-6 four-line
+  updates" as legacy. The only authorised prediction kinds are FIRST 6 MIN, FINAL 5 MIN, BUY SIGNAL and SELL SIGNAL.
+- `minute6_runner.py` records each decision, then sends through the policy wrapper. The policy refuses it, and the row
+  becomes `POLICY_SUPPRESSED`.
+- Deliveries: 966 `SENT`, all dated 2026-11-26 to 2026-12-02. Every row since 2026-12-02 is `POLICY_SUPPRESSED`
+  (2,031 rows). Last `SENT` at 2026-12-02 23:21 UTC.
+- The earlier accuracy claims (93.3% / 92.5% / 92.2%) are therefore accuracy of recorded, unsent decisions.
+
+I did not re-enable MINUTE-6 delivery. Doing so would contradict the owner policy.
+
+### Measured accuracy (decisions with official settlement, directional UP/DOWN calls only)
+
+| Window | Directional calls (coverage of all decisions) | Settled | MINUTE-6 hit vs official | Matched favourite baseline (market mid) | Matched BTC-vs-threshold baseline |
+|---|---|---|---|---|---|
+| 24 h | 12 (13.8%) | 8 | 8/8 = 100.0% | 8/8 = 100.0% | 100.0% |
+| 72 h | 48 (17.3%) | 44 | 42/44 = 95.5% | 95.5% | 95.5% |
+| 7 d | 113 (17.2%) | 109 | 100/109 = 91.7% | 91.7% | 91.7% |
+| All history | 545 (18.2%) | see note | see note | see note | see note |
+
+- Call-level check: every directional call (205 of 205 settled at the time of the check) agrees with the market favourite
+  at decision time, and with the BTC-vs-threshold sign. MINUTE-6 is effectively restating the favoured side.
+- Market favourite was right on 185 of 205 settled directional calls (90.2%). The UP base rate of those markets was
+  48.8% (all history at the time of the check).
+- Calibration (consensus confidence bins, settled directional calls): 0.7–0.8: 85.0% (n=40); 0.8–0.9: 88.5% (n=122);
+  0.9–1.0: 100.0% (n=43). These bins are high because the markets were already priced at the same side.
+- Timing: lock 5.0–53.6 s after cutoff, all 3,002 locked before close. No lookahead found in the timestamps.
+- Note: the all-history row is provisional. The official-settlement fetch for all 3,002 tickers was still running at
+  the time of writing (2,403 finalized).
+
+Conclusion: no evidence that MINUTE-6 adds information beyond the Kalshi favourite. The 92% figure is not a validated
+edge and must not be presented as one.
+
+## Priority 3 — shadow decisions (62,989 bid-direction decisions)
+
+Production `scalp_horizons.scoreboard` run read-only on `scalp/horizons.sqlite3` with the service's interpreter:
+
+| Window | Horizon | Eligible | Correct | Wrong | Wait | Accuracy | Coverage |
+|---|---|---|---|---|---|---|---|
+| 7 d | 120 s | 33,942 | 9,167 | 8,383 | 4,860 | 52.2% | 75.1% |
+| 7 d | 180 s | 31,326 | 6,643 | 5,967 | 3,064 | 52.7% | 77.2% |
+| 7 d | 240 s | 28,708 | 5,268 | 4,811 | 2,568 | 52.3% | 76.4% |
+| 7 d | 300 s | 26,104 | 4,892 | 4,347 | 2,627 | 52.9% | 74.7% |
+| All | 120 s | 111,120 | 36,820 | 32,397 | 13,589 | 53.2% | 80.1% |
+| All | 240 s | 94,026 | 26,633 | 22,769 | 10,238 | 53.9% | 79.3% |
+
+The 24 h and 72 h windows are in `/tmp/score_shadow.json` on the host. No horizon shows a clear edge over a coin flip.
+Shadow accuracy is not a validated predictive result.
+
+## Priority 3 — FIRST 6 MIN returns WAIT
+
+- Model `first6-logit-v0-20261122` (`vendor/src/signals_display/first6.py`). Its own docstring says the out-of-sample
+  result was 69/128 = 53.9%, Brier 0.2485 equal to the base rate, "no measurable skill".
+- Output p_up for all 3,002 openings lies between 0.4497 and 0.4561. The intercept is -0.188 and the feature weights
+  are 0.001–0.003, so the prediction is essentially constant. The WAIT band is 0.45–0.55 with threshold 0.55.
+- So WAIT is the correct output of a model with no skill. It is not a plumbing bug. Lowering the threshold would
+  manufacture calls, which the owner ruled out.
+- Next step for real improvement: retrain only on eligible, unprotected data (see priority 2), then score prospectively.
+
+## Priority 3 — dual-AI categories (sent.sqlite3, read-only)
+
+Previously reported numbers stand, with the column-mapping caveat in the earlier summary. Matched baselines for AI #1,
+AI #2 and COMBINED have not been computed in this pass. MASTER AI, Engines A–K, FINAL 1 MIN, BUY, SELL and FLIP
+were not scored in this pass.
+
+## Priority 4 — dynamic target defect
+
+Reproduced on production (`scalp.sqlite3`, table `events`, kind `TARGET_PREDICTION_OUTCOME`, execution version
+`causal-quotes-v2`):
+
+- Last 7 days: 4,012 labelled outcomes, all 4,012 with identical flags across 30/60/120/240 s.
+- All history: 70,624 labelled, 61,664 identical (87.3%), 8,960 differ (horizons expire at different times).
+- Writer: `scripts/smart_scalp_service.py`, `EXECUTION_VERSION = "causal-quotes-v2"`, file modified 2026-12-07 00:35 UTC
+  on the host.
+
+**Root cause (code, `tp_exit_step`):** one `net` value per quote is shared by all horizons. The first crossing sets one
+arrival time. Every pending horizon then resolves from the same post-arrival quote. Horizons differ only when one
+expires first.
+
+**Correction (isolated, separate version):** `scripts/research_road90_target_relabel_90310.py`, label version
+`horizon-confirm-v3`. Each horizon is evaluated on its own deadline: crossing, then confirmation after latency, stop
+before confirmation sets False, no observed quote is None. Tests:
+`tests/test_research_road90_target_relabel_90310.py` (8 synthetic cases, all pass). Original outcome rows are not
+rewritten. The net function must be supplied from verified fee evidence; none is verified.
+
+Not done: applying the corrected labeller to the production ledger, and PR #51's horizon-hit audit on the corrected
+ledger. Both need the fee decision first.
+
+## Priority 5 — worker restart safety and rollover
+
+**Crash loop found and partly fixed.** Between 17:55 and 18:13 UTC the V0 monitor and feature recorder were relaunched
+repeatedly. The supervisor logged "3 relaunches within 900 s; not relaunching in a loop" and blocked both workers. The
+feature recorder was also stopped as stale twice (heartbeat ages 539 s and 722 s).
+
+- Worker stdout and stderr were sent to `DEVNULL`, so the cause left no trace.
+- Probes: the V0 monitor survived 170 s and 45 s runs with default arguments. The feature recorder survived a 150 s
+  run, but once exited with code 1 and no output. The root cause of the silent exits is not yet identified.
+- Change made: `scripts/research_road90_flip_supervisor.py` now appends worker output to
+  `~/.kalshi-research/logs/<worker>_supervised.out|.err`. Test: `tests/test_road90_supervisor_logs_90310.py`. The 90286
+  supervisor tests still pass (10 total).
+- Supervisor restarted (only my two processes, 19556 and 28452, were stopped). The new one was started by
+  `scripts/road90_start_flip_supervisor.ps1`, which tested the start path. The workers were not restarted by hand;
+  the new supervisor adopted them (`blocked: []` at 18:17:53 UTC).
+
+**Rollover.** The V0 monitor ledger (`flip_v0.jsonl`) and the specialist outcome ledger have rows for consecutive
+markets (suffixes DEC241245, DEC241300, DEC241315, DEC241330). Both ledgers were written at 18:17:59 UTC. This is
+evidence of rollover across at least three consecutive closes, not of settled outcomes for all of them.
+
+**Unresolved:** the cause of the silent worker exits. Next step is to read `logs/*_supervised.err` after the next
+exit. The starter's Startup launcher is in place. A reboot test was not run (owner forbids restarting Windows).
+
+**Telegram:** FINAL 5 MIN is delivering (88 `SENT` in the last 24 h, latest 8 minutes before the check). No other
+category was restored, and no test message was sent in this pass.
+
+## Priority 2 — training packet components (not requiring the fee document)
+
+- `~/.kalshi-research/training_eligible.json` lists 64 files at 2026-12-24 17:55 UTC (the earlier note said 61; the
+  marker has grown). All 64 exist.
+- Protected-span check: no eligible file starts before the 2026-12-17 18:00 UTC boundary. The one file starting
+  nearest the boundary, `ws_1797532356`, begins 1,956 s after it. The file just before it, `ws_1797528756`, overlaps
+  the boundary and is not in the list.
+- Market count: running over the 64 files (`market_count_90310.json`, written on completion). Each file holds about
+  4–5 KXBTC15M markets. These are markets observed in the recordings, not eligible training markets. Eligibility
+  still needs official settlement evidence attached per market.
+- Fee evidence: none. The FLIP outcome ledger's `fee_status` field reads `unverified_official_schedule_not_retrieved`.
+  The official PDF needs a manual download (owner action). PR #51's exporter stays blocked until then.
+
+## Not done in this pass
+
+- PR #51 packet build and PR #50 fits: blocked on the fee document.
+- Four specialist fits, the separate executable appreciation study, and freezing before prospective testing.
+- Bounded loader integration and the memory fix: the Road90TrainingRun 20-minute limit is still a stopgap.
+- Scoring BUY, SELL, FLIP, FINAL 1 MIN, MASTER AI and Engines A–K.
+- Applying the corrected labeller to the production ledger.

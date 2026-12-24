@@ -102,9 +102,17 @@ def _kill(pid: int, script: str, processes: list[dict]) -> bool:
 
 
 def _launch(w: Worker) -> int:
-    proc = subprocess.Popen([sys.executable, "-u", *w.args], cwd=str(w.cwd), env={**os.environ, **w.env},
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                            creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
+    # 90310: worker output goes to append-only log files (it used to go to DEVNULL, so silent exits had no trace)
+    log_dir = HOME / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    out = open(log_dir / f"{w.name}_supervised.out", "ab")
+    err = open(log_dir / f"{w.name}_supervised.err", "ab")
+    try:
+        proc = subprocess.Popen([sys.executable, "-u", *w.args], cwd=str(w.cwd), env={**os.environ, **w.env},
+                                stdout=out, stderr=err, creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
+    finally:
+        out.close()                       # the child keeps its own inherited handles
+        err.close()
     return proc.pid
 
 

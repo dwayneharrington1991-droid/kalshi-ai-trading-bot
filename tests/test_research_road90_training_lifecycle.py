@@ -37,7 +37,9 @@ def test_full_lifecycle_fits_evaluates_registers_and_never_overwrites(tmp_path, 
     monkeypatch.setitem(TR.CONTEXT_BY_ENGINE, "B", 130.0)
     shadow, series, marker = build_fixture(tmp_path)
     out = tmp_path / "out"
-    first = TR.one_run(ask_series_fn=lambda files: series, shadow_dir=shadow, out_dir=out, marker=marker, min_n=50, protected=[])
+    args = dict(ask_series_fn=lambda files: series, shadow_dir=shadow, out_dir=out, marker=marker,
+                min_n=50, protected=[], worker_lock=tmp_path / "worker.lock")
+    first = TR.one_run(**args)
     assert first["status"] == "fitted" and first["fitted"] is True
     reg = json.loads((out / first["registration"]).read_text(encoding="utf-8"))
     assert reg["weights"]["J"] > reg["weights"]["B"]
@@ -46,7 +48,7 @@ def test_full_lifecycle_fits_evaluates_registers_and_never_overwrites(tmp_path, 
     assert ev["brier_master"] < 0.1                          # synthetic fixture only; checks the mechanics
     assert ev["after_fee_profit"].startswith("not measured")
     assert len(ev["calibration"]) == 5
-    second = TR.one_run(ask_series_fn=lambda files: series, shadow_dir=shadow, out_dir=out, marker=marker, min_n=50, protected=[])
+    second = TR.one_run(**args)
     assert second["run_id"] != first["run_id"]
     assert len(list(out.glob("registration_*.json"))) == 2   # earlier registration kept
 
@@ -54,5 +56,5 @@ def test_full_lifecycle_fits_evaluates_registers_and_never_overwrites(tmp_path, 
 def test_no_eligible_marker_means_no_fit_even_with_rows(tmp_path):
     shadow, series, _ = build_fixture(tmp_path)
     s = TR.one_run(ask_series_fn=lambda files: series, shadow_dir=shadow, out_dir=tmp_path / "o", protected=[],
-                   marker=tmp_path / "missing.json", min_n=50)
+                   marker=tmp_path / "missing.json", min_n=50, worker_lock=tmp_path / "worker.lock")
     assert s["fitted"] is False

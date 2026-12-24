@@ -8,6 +8,7 @@ Price series come from the eligible recordings (research_road90_ask_series). Wit
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -17,6 +18,8 @@ import research_road90_training_orchestrator as TO  # noqa: E402
 import research_road90_master_fit as MF  # noqa: E402
 import research_road90_labelled_loader as LL  # noqa: E402
 import research_road90_ask_series as AS  # noqa: E402
+from research_road90_training_cache import train  # noqa: E402
+from research_road90_worker_budget import HOME_LOCK, set_memory_limit, worker_slot  # noqa: E402
 
 HOME = Path.home() / ".kalshi-research"
 MARKER = HOME / "training_eligible.json"
@@ -88,18 +91,33 @@ def evaluate_holdout(rows: list, weights: dict, cut: float) -> dict:
             "after_fee_profit": "not measured: no executable exit labels"}
 
 
-def one_run(ask_series_fn=default_ask_series, shadow_dir: Path = SHADOW_DIR, out_dir: Path = OUT_DIR,
-            marker: Path = MARKER, min_n: int = MF.MIN_N_DEFAULT, protected=None) -> dict:
+def one_run(ask_series_fn=None, shadow_dir: Path = SHADOW_DIR, out_dir: Path = OUT_DIR,
+            marker: Path = MARKER, min_n: int = MF.MIN_N_DEFAULT, protected=None, *,
+            recording_dir: Path = RECORD_DIR, worker_lock: Path = HOME_LOCK) -> dict:
+    import research_road90_eligibility as ELIG
+
+    if ELIG.emergency_stopped():
+        return {"status": "emergency_stop", "fitted": False}
+    with worker_slot(worker_lock) as acquired:
+        if not acquired:
+            return {"status": "skipped_duplicate", "fitted": False}
+        return _train(ask_series_fn, shadow_dir, out_dir, marker, min_n, protected, recording_dir)
+
+
+def _train(ask_series_fn, shadow_dir, out_dir, marker, min_n, protected, recording_dir):
     if protected is None:
         import research_road90_eligibility as ELIG
         protected = ELIG.load_protected()
+    files = json.loads(marker.read_text(encoding="utf-8")).get("eligible_files", []) if marker.exists() else []
+    if ask_series_fn is None:
+        return TO.run_once(lambda: protected is not None and bool(files), lambda: files,
+                           lambda eligible: train(eligible, recording_dir, shadow_dir, out_dir, protected,
+                                                  row_windows_clear, min_n), out_dir)
+
     def eligible():
-        if not marker.exists():
-            return False
-        return bool(json.loads(marker.read_text(encoding="utf-8")).get("eligible_files"))
+        return bool(files)
 
     def load_rows():
-        files = json.loads(marker.read_text(encoding="utf-8")).get("eligible_files", [])
         logs = sorted(Path(shadow_dir).glob("shadow_*.jsonl"))
         rows = LL.build_training_rows(logs, ask_series_fn(files))
         return exclude_protected(rows, protected)
@@ -120,4 +138,5 @@ def one_run(ask_series_fn=default_ask_series, shadow_dir: Path = SHADOW_DIR, out
 
 
 if __name__ == "__main__":
+    set_memory_limit(os.environ.get("ROAD90_TRAIN_MEMORY_MIB", "1536"))
     print(json.dumps(one_run(), indent=1))

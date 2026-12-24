@@ -14,35 +14,48 @@ sys.path.insert(0, str(HERE))
 import research_road90_book as BK  # noqa: E402
 
 
-def top_series_from_recordings(paths) -> dict:
-    """{ticker: [(receipt_time, yes_bid, yes_ask), ...]} from valid two-sided books only."""
-    books: dict = {}
-    series: dict = {}
+def iter_top_series(paths, books, allowed=None, *, row_allowed=None):
+    """Stream valid quotes, carrying books across chronological file boundaries."""
     for path in sorted(paths):
         for rec in BK.iter_records(Path(path)):
             rtype = rec.get("type")
             received = float(rec.get("received_at", 0.0))
             msg = rec.get("msg") or {}
+            if row_allowed is not None and not row_allowed(received):
+                books.clear()
+                continue
             if rtype in ("gap_invalidated", "connected"):
-                for b in books.values():
-                    b.invalidate()
+                for book in books.values():
+                    book.invalidate()
                 continue
             tk = msg.get("market_ticker")
-            if not tk:
+            if not tk or (allowed is not None and not allowed(tk)):
                 continue
+            if rtype not in ("orderbook_snapshot", "orderbook_delta"):
+                continue
+            if tk not in books:
+                for key in list(books):
+                    if received - (books[key].last_received or 0) >= 900:
+                        del books[key]
+                if len(books) >= 64:
+                    raise ValueError("concurrent orderbook budget exceeded")
+            book = books.setdefault(tk, BK.Book(tk))
             if rtype == "orderbook_snapshot":
-                book = books.setdefault(tk, BK.Book(tk))
                 book.apply_snapshot(msg, received)
-            elif rtype == "orderbook_delta":
-                book = books.setdefault(tk, BK.Book(tk))
+            else:
                 if str(rec.get("seq_status", "")).startswith("gap") or rec.get("seq_status") == "reset-or-duplicate":
                     book.invalidate()
                 book.apply_delta(msg, received)
-            else:
-                continue
-            top = books[tk].top()
+            top = book.top()
             if top is not None:
-                series.setdefault(tk, []).append((received, float(top["bid"]), float(top["ask"])))
+                yield tk, received, float(top["bid"]), float(top["ask"])
+
+
+def top_series_from_recordings(paths) -> dict:
+    """{ticker: [(receipt_time, yes_bid, yes_ask), ...]} from valid two-sided books only."""
+    series = {}
+    for tk, t, bid, ask in iter_top_series(paths, {}):
+        series.setdefault(tk, []).append((t, bid, ask))
     return series
 
 

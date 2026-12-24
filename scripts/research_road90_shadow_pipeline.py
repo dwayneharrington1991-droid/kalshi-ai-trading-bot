@@ -46,9 +46,9 @@ def _top_of_book(paths, ticker: str, t: float, snapshot_fn=INR.snapshot):
     return {"bid": float(levels[0, 0]), "bid_depth": float(levels[0, 1]), "ask": float(levels[0, 2])}
 
 
-def _sell_tick(paths, ticker: str):
+def _sell_tick(paths, ticker: str, snapshot_fn):
     def fn(tick: dict) -> dict:
-        tob = _top_of_book(paths, ticker, float(tick["t"]))
+        tob = _top_of_book(paths, ticker, float(tick["t"]), snapshot_fn)
         if tob is None:
             return {"component": "sell_watch", "status": "no_valid_book", "research_only": True, "manual_only": True}
         state = SW.sell_watch_state(tob["bid"], tob["ask"], tob["bid_depth"], entry_price=None, reversal_flag=False)
@@ -86,11 +86,11 @@ def _master_tick(ticker: str):
     return fn
 
 
-def _neural_tick(paths, ticker: str, runner=INR.run, preloaded=None):
+def _neural_tick(paths, ticker: str, runner=INR.run, preloaded=None, snapshot_fn=None):
     def fn(tick: dict) -> list:
         t = float(tick["t"])
         if runner is INR.run and preloaded is not None:
-            rec = runner(paths, ticker, t, preloaded=preloaded)   # checkpoints loaded once per worker (90186)
+            rec = runner(paths, ticker, t, preloaded=preloaded, snapshot_fn=snapshot_fn)
         else:
             rec = runner(paths, ticker, t)
         return rec["outputs"]
@@ -99,21 +99,22 @@ def _neural_tick(paths, ticker: str, runner=INR.run, preloaded=None):
 
 
 def run_pipeline(paths, ticker: str, ticks: list, price_forecasters: dict, *, run_id: str, out_dir: Path,
-                 neural_runner=INR.run, length: int = 128) -> dict:
+                 neural_runner=INR.run, length: int = 128, snapshot_fn=None) -> dict:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     log = out_dir / f"shadow_{run_id}.jsonl"
     if log.exists():
         raise FileExistsError(f"refusing to overwrite existing run log {log.name}")
     engines = {}
+    reader = snapshot_fn or INR.snapshot
     for name, forecast_fn in price_forecasters.items():
         engines[f"price:{name}"] = PS.make_tick_fn(paths, ticker, forecast_fn, horizon_s=60.0, step_s=1.0,
-                                                  length=length, side="yes", model_digest=None)
+                                                  length=length, side="yes", model_digest=None, snapshot_fn=reader)
     preloaded = INR.load_predictors() if neural_runner is INR.run else None
-    engines["neural_engine_c"] = _neural_tick(paths, ticker, neural_runner, preloaded)
+    engines["neural_engine_c"] = _neural_tick(paths, ticker, neural_runner, preloaded, reader)
     engines["engine_j"] = _engine_j_tick(ticker)
     engines["master"] = _master_tick(ticker)
-    engines["sell_watch"] = _sell_tick(paths, ticker)
+    engines["sell_watch"] = _sell_tick(paths, ticker, reader)
     engines["flip_advance"] = _flip_tick()
     res = SH.run_shadow(ticks, engines, log)
     manifest = {"run_id": run_id, "ticker": ticker, "ticks": len(ticks), "log": log.name,

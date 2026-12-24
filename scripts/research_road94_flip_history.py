@@ -7,6 +7,7 @@ from collections import defaultdict
 from contextlib import closing
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import sqlite3
 
@@ -20,6 +21,7 @@ from research_road94_dynamic_horizon import PRICE_BANDS, PRICE_EDGES
 from research_road94_flip_intelligence import FAMILIES, MIN_CLASS_MARKETS, causal_features, fit_family, in_scope, raw_scores
 from research_road94_flip_roster import ENTRY_REACTION, with_lead
 from research_road94_recorded_labels import FEATURE_NAMES
+from research_road90_worker_budget import set_memory_limit, worker_slot
 from research_road94_selective import (MANUAL, MIN_DAYS, MIN_MARKETS, Row, brier_diagnostics, first_warnings, fit_diagnostics,
                                       metrics, score_diagnostics)
 from research_road94_selective_kalshi import cases, load_phase, protocol_sha256 as target_protocol, target_for
@@ -310,4 +312,10 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if os.environ.get("SLEDGEHAMMER_OFFBOX_WORKER") != "1" or Path("/home/opc/dual-ai-alerts").exists():
+        raise SystemExit("run only on the acknowledged off-box research worker")
+    with worker_slot() as acquired:
+        if not acquired:
+            raise SystemExit("another off-box research job owns the shared worker slot")
+        set_memory_limit(os.environ.get("ROAD90_FLIP_MEMORY_MIB", "1536"))
+        main()

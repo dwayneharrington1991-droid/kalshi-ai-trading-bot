@@ -55,7 +55,8 @@ def test_replays_each_delay_with_existing_pr48_label(monkeypatch):
     from types import SimpleNamespace
     from research_road94_selective import Row
 
-    sample = SimpleNamespace(ask=.02, bid=.01, peak=.10, fee_multiplier=0., opened=900., side="UP", t=60)
+    sample = SimpleNamespace(ask=.02, bid=.01, peak=.10, fee_multiplier=0., opened=900., side="UP", t=60,
+                             prior_rebound=False)
     monkeypatch.setattr(history, "cases", lambda *_: {30: [(sample, [], [])]})
     monkeypatch.setattr(history, "target_for", lambda *_: .09)
     monkeypatch.setattr(history, "causal_features", lambda *_: (.02,)*16)
@@ -142,3 +143,117 @@ def test_missing_features_leave_subpenny_decisions_in_checkpoint_coverage(tmp_pa
         report = history.assess(db, {})
         assert report["entry_price_coverage"]["≤0.1%"] == {"decisions": 1, "missing_features": 1}
         assert report["execution"]["5"]["eligible_rows"] == 1
+
+
+def test_direct_peak_fits_from_early_quote_paths_only():
+    from datetime import datetime, timezone
+
+    epoch = 1800000000
+
+    def book(i, jump):
+        opening = epoch + 900*i
+        iso = lambda seconds: datetime.fromtimestamp(seconds, timezone.utc).isoformat()
+        rows = []
+        for t in range(121):
+            bid = .02 if t < 50 else jump
+            ask = bid + .01
+            rows.append(dict(t=t, quote_age=0., ub=bid, ua=ask, db=1-ask, da=1-bid,
+                             ubs=4., uas=4., dbs=4., das=4.))
+        return {"ticker": f"SYNTHETIC-{i}", "opens_at": iso(opening), "closes_at": iso(opening+900),
+                "fee_multiplier": 1., "rows": rows}
+
+    early = [book(i, .06+i*.01) for i in range(6)]
+    peak = history.fit_direct_peak(iter(early + [book(6, .90)]), 30, epoch+6*900)
+    assert peak == history.fit_direct_peak(iter(early + [book(6, .05)]), 30, epoch+6*900)
+    assert len(peak["coef"]) == 15
+    with pytest.raises(ValueError, match="insufficient observed peak"):
+        history.fit_direct_peak(iter(early[:5]), 30, epoch+6*900)
+
+
+def test_visible_rebound_remains_a_miss_with_each_usable_lead(monkeypatch):
+    from types import SimpleNamespace
+    from research_road94_selective import Row
+
+    later = Row("X", 0., 30, "UP", (), .09, (1, 1, 1, 1), 0, 45., .07, 25.)
+    monkeypatch.setattr(history, "classify_appreciation", lambda *_: later)
+    already_moved = history.pre_onset_outcome(SimpleNamespace(prior_rebound=True), [], [], .09, 5, 0)
+    for lead in (10, 15, 20):
+        assert history.with_lead(already_moved, lead).usable == 0
+        assert history.with_lead(later, lead).usable == 1
+
+
+def test_training_support_reports_insufficient_distinct_markets_and_data_loss(tmp_path):
+    positive = [[.09, [1, 1, 1, 1], 0, 40., .01, 15.]] * len(history.MANUAL)
+    unresolved = [[.09, [1, 1, 1, None], None, None, None, 15.]] * len(history.MANUAL)
+    vector = json.dumps([.001, .0005, .06, *([.04]*13)])
+    with closing(history.open_cache(tmp_path/"support.sqlite", {"phase": "fixture"})) as db:
+        with db:
+            db.execute("INSERT INTO markets VALUES (0, 'X', 1)")
+            db.executemany("INSERT INTO decisions VALUES (0,'UP',?,?,?,.0005,NULL,.001)",
+                           [(810, vector, json.dumps(positive)), (815, vector, json.dumps(positive)),
+                            (820, vector, json.dumps(unresolved)), (825, "null", json.dumps(unresolved))])
+        report = history.phase_support(db)
+    assert report["economic_rows"] == 4
+    assert report["missing_feature_rows"] == 1
+    assert report["families"]["low_price_late"] == {"positive_markets": 1, "negative_markets": 0, "unresolved_rows": 1}
+
+
+def test_direct_cli_freezes_without_shadow_or_external_target_and_assesses_without_refit(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    from hashlib import sha256
+    import sys
+
+    from research_sledgehammer_cohort import Registry
+
+    base = 1800000000
+    boundary = base + 6*900
+    spans = {"fit": (base, base+20*900), "calibration": (base+20*900, base+40*900),
+             "prospective": (base+50*900, base+60*900)}
+    registry_path = tmp_path/"registry.json"
+    reg = {"road94_flip_history": {"protocol_sha256": "fixture", "target": history.TARGET, "horizon_s": 30,
+           "slippage_fraction_per_fill": .005, "score_cutoffs": list(history.SCORE_CUTS),
+           "target_source": history.DIRECT_MODE, "peak_fit_end": datetime.fromtimestamp(boundary, timezone.utc).isoformat()}}
+    registry_path.write_text(json.dumps(reg), encoding="utf-8")
+    registry_digest = sha256(registry_path.read_bytes()).hexdigest()
+    config = tmp_path/"packet.json"
+    config.write_text(json.dumps({"schema": "road94-selective-packet/1", "registry": str(registry_path),
+                                 "registry_sha256": registry_digest,
+                                 "packets": {phase: {"quotes_sha256": "fixture "+phase} for phase in spans}}),
+                      encoding="utf-8")
+    config_sha = sha256(config.read_bytes()).hexdigest()
+    monkeypatch.setattr(history, "preflight", lambda: None)
+    monkeypatch.setattr(history, "registry", lambda *_: Registry(registry_digest, spans, base-900))
+    monkeypatch.setattr(history, "protocol_sha256", lambda: "fixture")
+    monkeypatch.setattr(history, "utc_now", lambda: base+45*900)
+    phases = []
+
+    def phase_input(config, plan, phase, now):
+        phases.append(phase)
+        return phase
+
+    def checkpoint(db, phase, *_):
+        if phase == "fit":
+            with db:
+                db.executemany("INSERT INTO markets VALUES (?,?,1)", [(base+i*900, f"M{i}") for i in range(12)])
+
+    monkeypatch.setattr(history, "load_phase", phase_input)
+    monkeypatch.setattr(history, "checkpoint", checkpoint)
+    monkeypatch.setattr(history, "fit_direct_peak", lambda *_: {"polar": "fixture coefficients"})
+    artifact = tmp_path/"model.json"
+    options = ["--config", str(config), "--config-sha256", config_sha, "--checkpoint-dir", str(tmp_path/"cache")]
+    monkeypatch.setattr(sys, "argv", ["replay", "freeze", *options, "--out", str(artifact)])
+    history.main()
+    assert phases == ["fit", "fit", "calibration"]
+    saved = json.loads(artifact.read_text())
+    assert saved["target_source"] == history.DIRECT_MODE
+    assert saved["unfitted_families"] == sorted(history.FAMILIES)
+    assert saved["phase_support"]["fit"]["economic_rows"] == 0
+
+    results = tmp_path/"assessment.json"
+    monkeypatch.setattr(history, "utc_now", lambda: base+61*900)
+    monkeypatch.setattr(history, "fit_direct_peak", lambda *_: pytest.fail("read or fitted development data again"))
+    monkeypatch.setattr(sys, "argv", ["replay", "assess", *options, "--out", str(results), "--model", str(artifact),
+                                    "--model-sha256", sha256(artifact.read_bytes()).hexdigest()])
+    history.main()
+    assert phases == ["fit", "fit", "calibration", "prospective"]
+    assert json.loads(results.read_text())["results"]["execution"]["5"]["status"] == "no_economic_opportunities"

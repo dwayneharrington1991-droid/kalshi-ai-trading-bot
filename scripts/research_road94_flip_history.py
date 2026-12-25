@@ -5,6 +5,7 @@ import argparse
 from bisect import bisect_left
 from collections import defaultdict
 from contextlib import closing
+from dataclasses import replace
 from hashlib import sha256
 import json
 import os
@@ -13,10 +14,12 @@ import sqlite3
 
 import numpy as np
 
+from export_road94_kalshi_recordings import FLIP_90301
 from registry_fingerprints import closure
 from research_engine_c_streamed import preflight
 from research_road90_phase2_master_runner import _json_bytes, _new_file, _num, _pinned
 from research_road94_flip_appreciation import TARGET, classify_appreciation, economic_target
+from research_road90_official_settlement import iso_epoch
 from research_road94_dynamic_horizon import PRICE_BANDS, PRICE_EDGES
 from research_road94_flip_intelligence import FAMILIES, MIN_CLASS_MARKETS, causal_features, fit_family, in_scope, raw_scores
 from research_road94_flip_roster import ENTRY_REACTION, with_lead
@@ -24,11 +27,13 @@ from research_road94_recorded_labels import FEATURE_NAMES
 from research_road90_worker_budget import set_memory_limit, worker_slot
 from research_road94_selective import (MANUAL, MIN_DAYS, MIN_MARKETS, Row, brier_diagnostics, first_warnings, fit_diagnostics,
                                       metrics, score_diagnostics)
-from research_road94_selective_kalshi import cases, load_phase, protocol_sha256 as target_protocol, target_for
-from research_sledgehammer_cohort import registry, utc_now
+from research_road94_selective_kalshi import (HORIZONS, cases, load_phase, protocol_sha256 as target_protocol,
+                                             target_for, target_model)
+from research_sledgehammer_cohort import registry, span, utc_now
 from research_xex import cluster_ci
 
 SCHEMA = "road94-flip-history/2"
+DIRECT_MODE = "direct_quote_fit"
 SCORE_CUTS = (.80, .85, .90, .94)
 V0_ABLATION = "two_book_without_v0_threshold"
 MAX_FIT_ROWS = 150_000
@@ -70,11 +75,21 @@ def replay_market(market, horizon, peak, slippage):
         if not economic_target(sample.ask, target, sample.fee_multiplier, slippage):
             continue
         vector = causal_features(sample, tape, times, target)
-        outcomes = [classify_appreciation(sample, tape, times, target, d, slippage) for d in MANUAL]
+        outcomes = [pre_onset_outcome(sample, tape, times, target, d, slippage) for d in MANUAL]
         rows.append((sample.opened, sample.side, sample.t, json.dumps(vector, allow_nan=False),
                      json.dumps([list((r.target, r.labels, r.adverse, r.eta, r.net, r.lead)) for r in outcomes],
                                 allow_nan=False), sample.bid, sample.peak, sample.ask))
     return bool(candidates), rows
+
+
+def pre_onset_outcome(sample, tape, times, target, delay, slippage):
+    row = classify_appreciation(sample, tape, times, target, delay, slippage)
+    if sample.prior_rebound:
+        # This marker comes from the decision-time prefix. In contrast,
+        # sample.developing can depend on a later reversal confirmation.
+        entry, touch, _, retained = row.labels
+        return replace(row, labels=(entry, touch, 0, retained), lead=None)
+    return row
 
 
 def checkpoint(db, markets, horizon, peak, slippage):
@@ -122,6 +137,54 @@ def fit_models(fit, calibration):
         if model := fit_family(*data, width):
             result[name] = model
     return result
+
+
+def phase_support(db, minimum=None):
+    primary = MANUAL.index(ENTRY_REACTION)
+    admitted = missing = 0
+    families = {name: {"positive": set(), "negative": set(), "unresolved_rows": 0} for name in FAMILIES}
+    for vector, outcomes in read_rows(db, minimum=minimum):
+        admitted += 1
+        if vector is None:
+            missing += 1
+            continue
+        row = outcomes[primary]
+        for name, counts in families.items():
+            if not in_scope(name, vector):
+                continue
+            if row.usable is None:
+                counts["unresolved_rows"] += 1
+            else:
+                counts["positive" if row.usable else "negative"].add(row.market)
+    return {"economic_rows": admitted, "missing_feature_rows": missing,
+            "families": {name: {"positive_markets": len(cell["positive"]), "negative_markets": len(cell["negative"]),
+                                "unresolved_rows": cell["unresolved_rows"]} for name, cell in families.items()}}
+
+
+def fit_direct_peak(markets, horizon, boundary):
+    """Reuse PR #46's price estimator on the early fit partition alone."""
+    sampled = set()
+
+    def known_paths():
+        count = 0
+        for market in markets:
+            if iso_epoch(market["closes_at"]) > boundary:
+                continue
+            if len(market["rows"]) > MAX_MARKET_QUOTES:
+                raise ValueError("market quote limit exceeded")
+            for sample, _, _ in cases((market,)).get(horizon, ()):
+                if sample.peak is None:
+                    continue
+                count += 1
+                if count > MAX_FIT_ROWS:
+                    raise ValueError("peak fit exceeds decision cap; register a smaller window")
+                sampled.add(sample.market)
+                yield sample, None, None
+
+    peak = target_model(known_paths())
+    if peak is None or len(sampled) < 6:
+        raise ValueError("insufficient observed peak paths across early fit markets")
+    return peak
 
 
 def probability(vector, name, model):
@@ -224,8 +287,8 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("mode", choices=("freeze", "assess"))
     for field in ("config", "target-freeze", "model"):
-        p.add_argument("--"+field, type=Path, required=field != "model")
-        p.add_argument("--"+field+"-sha256", required=field != "model")
+        p.add_argument("--"+field, type=Path, required=field == "config")
+        p.add_argument("--"+field+"-sha256", required=field == "config")
     p.add_argument("--checkpoint-dir", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
     a = p.parse_args()
@@ -242,19 +305,49 @@ def main():
     cal_end, pros_start = plan.spans["calibration"][1], plan.spans["prospective"][0]
     protocol = protocol_sha256()
     slippage, horizon = spec["slippage_fraction_per_fill"], spec["horizon_s"]
-    if (spec["protocol_sha256"] != protocol or spec["target"] != TARGET or spec.get("score_cutoffs") != list(SCORE_CUTS)
+    if (spec["protocol_sha256"] != protocol or spec["target"] != TARGET or horizon not in HORIZONS
+            or spec.get("score_cutoffs") != list(SCORE_CUTS)
             or not _num(slippage) or not 0 <= slippage <= .05):
         raise ValueError("invalid historical replay registration")
-    frozen = json.loads(_pinned(a.target_freeze, a.target_freeze_sha256, 5_000_000))
     development = {s: {k: v for k, v in config["packets"][s].items() if k.endswith("_sha256")}
                    for s in ("fit", "calibration")}
-    if (frozen.get("schema") != "road94-selective-freeze/1" or frozen.get("registry_sha256") != plan.digest
-            or frozen.get("protocol_sha256") != target_protocol() or frozen.get("packets") != development
-            or not cal_end <= frozen["frozen_at"] < pros_start or frozen["frozen_at"] > now):
-        raise ValueError("target freeze does not match development packet and registered clocks")
-    peak = frozen["models"][str(horizon)]["peak_model"]
+    artifact = None
+    if a.mode == "freeze" and not cal_end <= now < pros_start:
+        raise ValueError("training must finish before prospective opening")
+    if a.mode == "assess":
+        if now < plan.spans["prospective"][1] or a.model is None or a.model_sha256 is None:
+            raise ValueError("assessment requires a pre-window model and matured prospective cohort")
+        artifact = json.loads(_pinned(a.model, a.model_sha256, 5_000_000))
+    source = spec.get("target_source", "pr46_freeze")
+    boundary = None
+    if source == DIRECT_MODE:
+        if a.target_freeze is not None or a.target_freeze_sha256 is not None:
+            raise ValueError("direct quote mode does not accept an external target freeze")
+        excluded_from, excluded_to = span(FLIP_90301)
+        if any(start < excluded_to and excluded_from < end for start, end in plan.spans.values()):
+            raise ValueError("90301 FLIP study is reserved for its original protocol")
+        boundary = iso_epoch(spec["peak_fit_end"])
+        if not plan.spans["fit"][0] < boundary < plan.spans["fit"][1] or boundary % 900:
+            raise ValueError("peak fit boundary must be a quarter-hour inside fit")
+        peak = (artifact["peak_model"] if artifact is not None else
+                fit_direct_peak(load_phase(config, plan, "fit", now), horizon, boundary))
+    elif source == "pr46_freeze":
+        if a.target_freeze is None or a.target_freeze_sha256 is None:
+            raise ValueError("registered PR #46 target freeze and digest are required")
+        frozen = json.loads(_pinned(a.target_freeze, a.target_freeze_sha256, 5_000_000))
+        if (frozen.get("schema") != "road94-selective-freeze/1" or frozen.get("registry_sha256") != plan.digest
+                or frozen.get("protocol_sha256") != target_protocol() or frozen.get("packets") != development
+                or not cal_end <= frozen["frozen_at"] < pros_start or frozen["frozen_at"] > now):
+            raise ValueError("target freeze does not match development packet and registered clocks")
+        peak = frozen["models"].get(str(horizon), {}).get("peak_model")
+        if peak is None:
+            raise ValueError("PR #46 produced no peak artifact; use a new registered direct quote cohort")
+    else:
+        raise ValueError("unregistered target source")
+    peak_digest = sha256(_json_bytes(peak)).hexdigest()
     binding = {"config": a.config_sha256, "protocol": protocol, "target_freeze": a.target_freeze_sha256,
-               "registry": plan.digest, "horizon": horizon, "features": list(FEATURE_NAMES), "score_cutoffs": list(SCORE_CUTS)}
+               "registry": plan.digest, "horizon": horizon, "features": list(FEATURE_NAMES), "score_cutoffs": list(SCORE_CUTS),
+               "target_source": source, "peak_fit_end": boundary, "peak_sha256": peak_digest, "development": development}
 
     def prepare(phase):
         cache = a.checkpoint_dir / (phase+".sqlite")
@@ -264,16 +357,17 @@ def main():
         return cache
 
     if a.mode == "freeze":
-        if not cal_end <= now < pros_start:
-            raise ValueError("training must finish before prospective opening")
         a.checkpoint_dir.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(prepare("fit"))) as fit:
             opens = [r[0] for r in fit.execute("SELECT opened FROM markets WHERE sampled ORDER BY opened")]
             if len(opens) < 12:
                 raise ValueError("insufficient fit markets")
-            training = fit_rows(fit, minimum=opens[len(opens)//2])
+            minimum = boundary if boundary is not None else opens[len(opens)//2]
+            training = fit_rows(fit, minimum=minimum)
+            fit_support = phase_support(fit, minimum=minimum)
         with closing(sqlite3.connect(prepare("calibration"))) as cal:
             calibration = fit_rows(cal)
+            cal_support = phase_support(cal)
         models = fit_models(training, calibration)
         ablation = fit_family(training, calibration, 11) if "two_book_spike" in models else None
         training_rows = [row for row, _ in training]
@@ -288,11 +382,9 @@ def main():
         report = dict(binding, schema=SCHEMA, artifact="frozen_specialists", frozen_at=finished, families=models,
                       peak_model=peak, horizon_s=horizon, slippage=slippage, diagnostics=diagnostics, v0_ablation=ablation,
                       unfitted_families=sorted(set(FAMILIES)-models.keys()),
-                      fit_rows=len(training), calibration_rows=len(calibration))
+                      fit_rows=len(training), calibration_rows=len(calibration),
+                      phase_support={"fit": fit_support, "calibration": cal_support})
     else:
-        if now < plan.spans["prospective"][1] or a.model is None or a.model_sha256 is None:
-            raise ValueError("assessment requires a pre-window model and matured prospective cohort")
-        artifact = json.loads(_pinned(a.model, a.model_sha256, 5_000_000))
         if (artifact.get("schema") != SCHEMA or artifact.get("artifact") != "frozen_specialists"
                 or any(artifact.get(k) != v for k, v in binding.items() if k != "config")
                 or artifact.get("peak_model") != peak or artifact.get("horizon_s") != horizon
